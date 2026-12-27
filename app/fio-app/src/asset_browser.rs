@@ -63,8 +63,9 @@ pub const HIDDEN_TOOL_TEXTURES: [&str; 2] = ["tools/gravity.jpg", "tools/trigger
 /// The flags of a cable's Bunting (`cables::Flags`): chosen in its form, and
 /// nothing for a brush.
 pub const BUNTING_TEXTURES: [&str; 2] = ["bunting_orange_green.png", "bunting_vintage.png"];
-/// `ENGINE_ONLY_MODELS`.
-pub const ENGINE_ONLY_MODELS: [&str; 1] = ["assets/models/barrel_shard.obj"];
+/// Models Fio puts there itself: a barrel's debris, and the stand that shows
+/// a Player Start (and, by its preset, a team's flag).
+pub const ENGINE_ONLY_MODELS: [&str; 2] = ["assets/models/barrel_shard.obj", "assets/models/menu_stand.obj"];
 /// `gameplay_sounds()` (each `sound_key`): the sounds the engine plays by
 /// itself, which the Audio tab leaves out. Held against Python's set by the
 /// `asset_browser` fixture.
@@ -1223,6 +1224,7 @@ mod tests {
         assert!(!is_wet_decal("assets/textures/wet.png"));
         assert!(is_preset_only_model("assets/models/Oil_Drum_Grey.obj"));
         assert!(is_preset_only_model("assets/models/barrel_shard.obj"));
+        assert!(is_preset_only_model(fio_entities::prop::STAND_MODEL_PATH));
         assert!(!is_preset_only_model("assets/models/ball.obj"));
         assert_eq!(scaled_keep_aspect(512, 256, 180, 90), (180, 90));
         assert_eq!(scaled_keep_aspect(300, 200, 90, 90), (90, 60));

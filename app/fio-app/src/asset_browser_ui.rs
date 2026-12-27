@@ -37,6 +37,8 @@ use std::sync::Arc;
 const TREE_W: (f32, f32) = (96.0, 180.0);
 const TREE_ROW_H: f32 = 22.0;
 const LIST_ROW_H: f32 = 24.0;
+/// The Maps tab's button above its list.
+const SWITCH_H: f32 = 28.0;
 /// The memory kept for thumbnails (`asset_thumbnails` 100 MB LRU).
 const THUMB_BYTES: usize = 100 << 20;
 
@@ -672,7 +674,8 @@ impl App {
         };
         self.action_strip(ui, strip);
         match self.ui.assets.tab {
-            2 => self.maps_tab(ui, rest),
+            // (Nothing is in the strip here.)
+            2 => self.maps_tab(ui, rest.union(strip.intersect(body))),
             t => {
                 let at = asset_tab(t).unwrap();
                 let mut grid = rest;
@@ -887,24 +890,8 @@ impl App {
                 ui.painter()
                     .line_segment([c - vec2(0.0, s), c + vec2(0.0, s)], Stroke::new(2.0, col));
             }
-            2 => {
-                // Python's "Showing: Maps" link, as a toggle.
-                let packages = self.ui.assets.maps_packages;
-                let label = if packages { "Packages" } else { "Maps" };
-                let r = next(ui, label, 3.0);
-                let tip = if packages {
-                    "Showing packages: click for maps"
-                } else {
-                    "Showing maps: click for packages"
-                };
-                if crate::qt::vertical_button(ui, r, id.with("maps-link"), label, false, true, tip)
-                    .0
-                    .clicked()
-                {
-                    self.ui.assets.maps_packages = !packages;
-                    self.ui.assets.maps = None;
-                }
-            }
+            // Maps: its button is above the list ([`App::maps_tab`]).
+            2 => {}
             _ => {
                 // Audio: Python's "Showing: Sounds" link, as a toggle.
                 let music = self.ui.assets.audio_mode == "music";
@@ -1407,6 +1394,23 @@ impl App {
 
     pub(crate) fn maps_tab(&mut self, ui: &mut egui::Ui, rest: Rect) {
         let f = crate::qt::font(ui);
+        // Above the list (owner): the other of the two lists.
+        let packages = self.ui.assets.maps_packages;
+        let top = Rect::from_min_size(
+            rest.min + vec2(6.0, 0.0),
+            vec2(rest.width() - 12.0, SWITCH_H),
+        );
+        let rest = Rect::from_min_max(pos2(rest.min.x, top.max.y + 6.0), rest.max);
+        let (text, tip) = if packages {
+            ("Switch to map view", "Shows the maps of this project instead, for example fortress.json: a double click opens one in the editor")
+        } else {
+            ("Switch to package view", "Shows the game packages instead, for example Multiplayer.fiopak: a double click plays one")
+        };
+        let id = ui.scope_id().with("maps-switch");
+        if crate::qt::button(ui, top, id, text, false).on_hover_text(tip).clicked() {
+            self.ui.assets.maps_packages = !packages;
+            self.ui.assets.maps_changed();
+        }
         // The project's, and where this Fio keeps the user's (Rust only: a
         // built one's exports and saved maps are outside it).
         let folders = |packages: bool| match packages {

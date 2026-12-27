@@ -431,7 +431,8 @@ fn it_plays_from_the_packages_folder() {
     a.ui.assets.maps_changed();
     let ctx = egui::Context::default();
     let rest = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 200.0));
-    let pos = egui::pos2(40.0, 8.0);
+    // (Its button is above the list.)
+    let pos = egui::pos2(40.0, 42.0);
     for (n, pressed) in [None, None, Some(true), Some(false), Some(true), Some(false)]
         .into_iter()
         .enumerate()
@@ -2160,5 +2161,50 @@ fn the_bots_brains_are_open_to_look_at() {
     let names = |m: fio_app::minds::Minds| m.minds.into_iter().map(|m| m.name).collect::<Vec<_>>();
     assert!(!live);
     assert_eq!(names(after.unwrap()), names(minds));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Who has played in many arenas has bots that know a lot, and none of it
+/// may cost the match more than Fio lets a game do in a tick.
+#[test]
+fn bots_that_know_many_arenas_play_on() {
+    let _one = one_package();
+    let dir = folder("multiplayer-much");
+    let project = dir.join("multiplayer");
+    crate::example_game_tests::copy(&example("multiplayer"), &project);
+    let data = project.join("game/data");
+    let places = |of: &str| {
+        let one = |n: usize| format!("\"{of} {n}\":20");
+        (0..20).map(one).collect::<Vec<_>>().join(",")
+    };
+    let page = format!(
+        r#"{{"visited":9,"knowledge":45,"knows":{{{0}}},"won near":{{{0}}},"lost near":{{{0}}}}}"#,
+        places("Ammo")
+    );
+    let maps = (0..16).map(|n| format!("\"arena{n}\":{page}"));
+    let maps = maps.collect::<Vec<_>>().join(",");
+    let known = std::fs::read_to_string(data.join("practice.json")).unwrap();
+    let known = fio_json::parse(&known).unwrap();
+    let minds = known.get("minds").and_then(Value::as_object).unwrap();
+    let mind = |bot: &str| format!(r#""{bot}":{{"experience":900,"maps":{{"courtyard":{page},{maps}}}}}"#);
+    let minds: Vec<_> = minds.iter().map(|(bot, _)| mind(bot.as_str())).collect();
+    let known = format!(r#"{{"minds":{{{}}}}}"#, minds.join(","));
+    std::fs::write(data.join("practice.json"), known).unwrap();
+    let rules = std::fs::read_to_string(data.join("match.txt")).unwrap();
+    std::fs::write(data.join("match.txt"), rules + "\n\nmenu no\nmode free\nbots 8\n").unwrap();
+    let map = project.join("maps/courtyard.json");
+    let ed = fio_editor::Editor::open(&map, fio_editor::default_registry(None), crate::new_context());
+    let mut a = crate::headless_app(ed.unwrap(), project);
+    a.nav_map_changed();
+    a.toggle_play();
+    run(&mut a, 12 * 60);
+    let game = a.session.as_ref().unwrap().game.as_ref().unwrap();
+    assert!(game.running(), "{}", a.ui.status);
+    a.toggle_play();
+    let said = crate::game_memory::said_in(&a.memory_file().unwrap()).expect("it is remembered");
+    let mind = said.get("minds").and_then(Value::as_object).unwrap();
+    let (_, mind) = mind.iter().next().unwrap();
+    let maps = mind.get("maps").and_then(Value::as_object).unwrap();
+    assert_eq!(maps.iter().count(), 17, "all of it is written");
     std::fs::remove_dir_all(dir).unwrap();
 }

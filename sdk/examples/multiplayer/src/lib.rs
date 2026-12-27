@@ -299,6 +299,8 @@ struct Multiplayer {
     supplies: Vec<Lies>,
     /// What each bot knows of every arena, as Fio remembers it.
     book: Book,
+    /// It is being written for Fio.
+    writes: bool,
     /// What the bots weigh with, and every other one if it is to be another
     /// way (`rules.rs`).
     rules: [Rules; 2],
@@ -1839,8 +1841,7 @@ impl Multiplayer {
     }
 
     /// Fio counts who walks where over the navigation, bots and players
-    /// alike: what is known of that by now, and what each bot makes of it by
-    /// how it fared there.
+    /// alike: what is known of that by now.
     fn learn(&mut self, fio: &Fio) {
         let number = |who, key: &str| fio.value(who, key)?.trim().parse::<f32>().ok();
         // (A bot is told of the ways of its own kind: in the air, or on foot.)
@@ -1859,37 +1860,65 @@ impl Multiplayer {
         self.warm = warm
             .map(|s| number(s.who, "heat").unwrap_or_default())
             .collect();
-        let named: Vec<_> = self.busy.iter().map(|b| self.landmark(b.0)).collect();
+    }
+
+    /// What bot `i` makes of the busy places by how it fared there, and of
+    /// what wires gave it.
+    fn weighs(&mut self, fio: &Fio, i: usize) {
+        let f = &self.fighters[i];
+        if !f.bot || f.out {
+            return;
+        }
         let mut dice = fio_dice::Random::new((fio.random() * 1e15) as u64);
         let mut unit = || dice.unit();
-        for f in self.fighters.iter_mut().filter(|f| f.bot && !f.out) {
-            let of = |place: &Option<String>, what| {
+        let chance = |busy: &([f64; 3], f32)| {
+            let place = self.landmark(busy.0);
+            let of = |what| {
                 let place = place.as_deref();
                 place.map_or(0, |p| lessons::count(&f.mind.knows, what, p))
             };
-            let chance = |place| {
-                let (won, lost) = (of(place, lessons::WON), of(place, lessons::LOST));
-                lessons::draw(won, lost, &mut unit)
+            lessons::draw(of(lessons::WON), of(lessons::LOST), &mut unit)
+        };
+        let chances = self.busy.iter().map(chance).collect();
+        let f = &mut self.fighters[i];
+        f.mind.chances = chances;
+        // What a wire taught it, or made it forget, counts for now.
+        if f.here() && f.bare == 0 {
+            let has = fio.property(f.who, "inventory").unwrap_or_default();
+            let mut has = lessons::carried(&has);
+            // (And a weapon that a wire gave it, or took.)
+            let got = |gun, arm| {
+                if has.get(gun).is_some_and(|n| *n > 0) {
+                    arm
+                } else {
+                    0
+                }
             };
-            f.mind.chances = named.iter().map(chance).collect();
-            // What a wire taught it, or made it forget, counts for now.
-            if f.here() && f.bare == 0 {
-                let has = fio.property(f.who, "inventory").unwrap_or_default();
-                let mut has = lessons::carried(&has);
-                // (And a weapon that a wire gave it, or took.)
-                let got = |gun, arm| {
-                    if has.get(gun).is_some_and(|n| *n > 0) {
-                        arm
-                    } else {
-                        0
-                    }
-                };
-                f.arms = got("gun2", brain::SHOTGUN) | got("gun3", brain::ROCKETS);
-                has.retain(|k, n| *n > 0 && !matches!(&**k, "gun1" | "gun2" | "gun3" | "ammo"));
-                f.mind.knows = has;
-            }
+            f.arms = got("gun2", brain::SHOTGUN) | got("gun3", brain::ROCKETS);
+            has.retain(|k, n| *n > 0 && !matches!(&**k, "gun1" | "gun2" | "gun3" | "ammo"));
+            f.mind.knows = has;
         }
-        fio.remember(&self.book.text(&self.arena, lessons::LONGEST));
+    }
+
+    /// What is learned every [`LEARN`] ticks, a little in each of the first:
+    /// how busy it is where, then what each bot makes of it, then what Fio is
+    /// to remember. All in one tick is more than Fio lets a game do, once they
+    /// know a few arenas.
+    fn step_learning(&mut self, fio: &Fio) {
+        match (self.ticks % LEARN) as usize {
+            0 => {
+                self.learn(fio);
+                self.writes = true;
+            }
+            n if n <= self.fighters.len() => self.weighs(fio, n - 1),
+            _ if self.writes => {
+                if let Some(book) = self.book.write(&self.arena, lessons::LONGEST) {
+                    self.writes = false;
+                    fio.remember(&book);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Have bot `i` do as it wants. A monster goes for an enemy before it
@@ -2015,8 +2044,8 @@ impl Multiplayer {
         if self.flags_on() {
             self.step_flags(fio);
         }
-        if self.phase == Phase::Fighting && self.ticks % LEARN == 0 {
-            self.learn(fio);
+        if self.phase == Phase::Fighting {
+            self.step_learning(fio);
         }
         if self.phase == Phase::Fighting && self.ticks % THINK == 0 {
             self.ask(fio);

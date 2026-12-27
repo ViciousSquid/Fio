@@ -18,7 +18,7 @@
 //! sampling). One tried often gets about what it earned; one hardly tried may
 //! get anything.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fio_json::{Map, Value};
 
@@ -92,9 +92,19 @@ pub fn lets_off(items: &Items, who: &str) -> Option<(String, i64)> {
 type Pages = BTreeMap<String, Items>;
 
 /// What all of them know, everywhere.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Book {
     bots: BTreeMap<String, Pages>,
+    /// Each bot's page of each arena as it was last written, and which have
+    /// changed since; of none, under "".
+    written: BTreeMap<(String, String), String>,
+    changed: BTreeSet<(String, String)>,
+}
+
+impl PartialEq for Book {
+    fn eq(&self, other: &Book) -> bool {
+        self.bots == other.bots
+    }
 }
 
 /// What the numbers of a book are, for who reads it: Fio's Bot Brains window
@@ -115,12 +125,6 @@ const ABOUT: [(&str, &str); 8] = [
     ("lost near", "Fights lost near this place"),
     ("maps", "What it knows of each arena"),
 ];
-
-/// The part of `map` called `key`, made if it has none.
-fn part<'a>(map: &'a mut Map, key: &str) -> &'a mut Map {
-    let part = map.entry_or_insert_with(key, || Value::Object(Map::new()));
-    part.as_object_mut().expect("only parts are asked for")
-}
 
 /// The numbers in `of`, by name.
 fn numbers(of: Option<&Value>) -> impl Iterator<Item = (&str, i64)> {
@@ -163,15 +167,27 @@ impl Book {
         book
     }
 
-    /// As [`Book::json`], and no longer than `longest`: for that the arenas
-    /// played least are forgotten, other than `here`.
-    pub fn text(&mut self, here: &str, longest: usize) -> String {
-        loop {
-            let text = self.json();
-            if text.len() <= longest || !self.forgets_an_arena(here) {
-                return text;
+    /// The book as JSON, once all of it is written: one page a call, since
+    /// all of them at once are more than Fio lets a game do in a tick. `None`:
+    /// there is more to write. It is no longer than `longest`: for that the
+    /// arenas played least are forgotten, other than `here`.
+    pub fn write(&mut self, here: &str, longest: usize) -> Option<String> {
+        if let Some((bot, arena)) = self.changed.pop_first() {
+            let page = self.page(&bot, &arena);
+            self.written.insert((bot, arena), page);
+        }
+        if !self.changed.is_empty() {
+            return None;
+        }
+        let long: usize = self.written.values().map(String::len).sum();
+        if long <= longest {
+            let text = bound(&self.written);
+            if text.len() <= longest {
+                return Some(text);
             }
         }
+        let forgets = self.forgets_an_arena(here);
+        (!forgets).then(|| bound(&self.written))
     }
 
     /// False: there is none but `here`.
@@ -194,6 +210,7 @@ impl Book {
         let Some((arena, _)) = played.into_iter().min_by_key(|p| p.1) else {
             return false;
         };
+        self.written.retain(|of, _| of.1 != arena);
         for pages in self.bots.values_mut() {
             pages.remove(&arena);
             for items in pages.values_mut() {
@@ -205,36 +222,48 @@ impl Book {
         true
     }
 
-    /// As JSON: by bot, and in it by arena.
-    pub fn json(&self) -> String {
-        let (mut all, mut minds) = (Map::new(), Map::new());
-        for (key, says) in ABOUT {
-            part(&mut all, "about").insert(key, Value::Str(says.into()));
-        }
-        for (bot, pages) in &self.bots {
-            let mind = part(&mut minds, bot);
-            for (arena, items) in pages {
-                for (name, n) in items {
-                    let n = Value::Int(i64::from(*n));
-                    let kinds = [AGGRO, VISITED, KNOWLEDGE, KNOWS, WON, LOST];
-                    let kind = kinds.iter().find_map(|k| Some((*k, name.strip_prefix(k)?)));
-                    let to = match kind {
-                        None => mind.insert(name.as_str(), n),
-                        Some((AGGRO, who)) => part(mind, AGGRO.trim_end()).insert(who, n),
-                        Some((of @ (VISITED | KNOWLEDGE), arena)) => {
-                            part(part(mind, "maps"), arena).insert(of.trim_end(), n)
-                        }
-                        Some((of, place)) => {
-                            let page = part(part(mind, "maps"), arena);
-                            part(page, of.trim_end()).insert(place, n)
-                        }
-                    };
-                    debug_assert!(to.is_none(), "{name} twice");
+    /// What `bot` knows of `arena`, or of none, as the inside of an object.
+    fn page(&self, bot: &str, arena: &str) -> String {
+        let of = |page| self.bots.get(bot).and_then(|p| p.get(page));
+        let mut text = String::new();
+        let mut one = |name: &str, n: Option<&u32>| {
+            if let Some(n) = n {
+                quoted(&mut text, name);
+                text += &format!(":{n},");
+            }
+        };
+        let all = of("");
+        let kinds: &[&str] = if arena.is_empty() {
+            one(EXPERIENCE, all.and_then(|a| a.get(EXPERIENCE)));
+            &[AGGRO]
+        } else {
+            for of in [VISITED, KNOWLEDGE] {
+                let n = all.and_then(|a| a.get(&format!("{of}{arena}")));
+                one(of.trim_end(), n);
+            }
+            &[KNOWS, WON, LOST]
+        };
+        for kind in kinds {
+            let from = (*kind).to_string();
+            let items = of(arena).into_iter().flat_map(|a| a.range(from.clone()..));
+            let items = items.map_while(|(name, n)| Some((name.strip_prefix(kind)?, n)));
+            let mut open = false;
+            for (name, n) in items {
+                if !open {
+                    quoted(&mut text, kind.trim_end());
+                    text += ":{";
+                    open = true;
                 }
+                quoted(&mut text, name);
+                text += &format!(":{n},");
+            }
+            if open {
+                text.pop();
+                text += "},";
             }
         }
-        all.insert("minds", Value::Object(minds));
-        fio_json::dumps_compact(&Value::Object(all))
+        text.pop();
+        text
     }
 
     /// What `bot` knows, in `arena`.
@@ -251,9 +280,73 @@ impl Book {
     /// learned since is lost from here.
     pub fn learn(&mut self, bot: &str, arena: &str, item: &str, by: i64) {
         let page = if of_a_place(item) { arena } else { "" };
+        // (Where it is written: what is counted of an arena is beside what is
+        // known of its places.)
+        let of = [VISITED, KNOWLEDGE]
+            .iter()
+            .find_map(|k| item.strip_prefix(k));
+        self.changed.insert((bot.into(), of.unwrap_or(page).into()));
         let pages = self.bots.entry(bot.into()).or_default();
         change(pages.entry(page.into()).or_default(), item, by);
     }
+}
+
+/// `text` with `name` after it, as JSON has a name.
+fn quoted(text: &mut String, name: &str) {
+    if name
+        .bytes()
+        .all(|b| (b' '..127).contains(&b) && !matches!(b, b'"' | b'\\'))
+    {
+        *text += "\"";
+        *text += name;
+        *text += "\"";
+    } else {
+        *text += &fio_json::dumps_compact(&Value::Str(name.into()));
+    }
+}
+
+/// A book of these pages: by bot, and of each by arena.
+fn bound(pages: &BTreeMap<(String, String), String>) -> String {
+    let mut about = Map::new();
+    for (key, says) in ABOUT {
+        about.insert(key, Value::Str(says.into()));
+    }
+    let about = fio_json::dumps_compact(&Value::Object(about));
+    let mut text = format!("{{\"about\":{about},\"minds\":{{");
+    let (mut of, mut maps) = (None, false);
+    // (A bot's page of no arena is its first: "" comes before any name.)
+    for ((bot, arena), page) in pages.iter().filter(|p| !p.1.is_empty()) {
+        if of != Some(bot) {
+            if of.is_some() {
+                text += if maps { "}}," } else { "}," };
+            }
+            quoted(&mut text, bot);
+            text += ":{";
+            (of, maps) = (Some(bot), false);
+            if arena.is_empty() {
+                text += page;
+                continue;
+            }
+        }
+        if maps {
+            text += ",";
+        } else {
+            text += if text.ends_with(":{") {
+                "\"maps\":{"
+            } else {
+                ",\"maps\":{"
+            };
+            maps = true;
+        }
+        quoted(&mut text, arena);
+        text += ":{";
+        text += page;
+        text += "}";
+    }
+    if of.is_some() {
+        text += if maps { "}}" } else { "}" };
+    }
+    text + "}}"
 }
 
 /// One draw of how good a place is that has won and lost so often: the
@@ -276,6 +369,18 @@ pub fn carried(text: &str) -> Items {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// All of it, however many calls it takes: one for each page, and one for
+    /// each arena that is forgotten.
+    fn text(book: &mut Book, here: &str, longest: usize) -> String {
+        let calls = 4 * (book.changed.len() + 1);
+        let text = (0..calls).find_map(|_| book.write(here, longest));
+        text.expect("it is written in the end")
+    }
+
+    fn json(book: &Book) -> String {
+        text(&mut book.clone(), "", usize::MAX)
+    }
 
     #[test]
     fn a_place_that_pays_is_given_more_chances_but_never_all() {
@@ -300,7 +405,7 @@ mod tests {
         book.learn("Rook", "crossfire", "knows Health West", 1);
         book.learn("Vex", "courtyard", "aggro Rook", 1);
         book.learn("Vex", "courtyard", "aggro Rook", -1);
-        let book = Book::read(&book.json());
+        let book = Book::read(&json(&book));
         let here = book.knows("Rook", "courtyard");
         assert_eq!((here[EXPERIENCE], here["knows Health West"]), (61, 2));
         let there = book.knows("Rook", "fortress");
@@ -335,7 +440,7 @@ mod tests {
         ] {
             book.learn("Rook", "courtyard", item, n);
         }
-        let text = book.json();
+        let text = json(&book);
         assert_eq!(Book::read(&text), book);
         let all = fio_json::parse(&text).unwrap();
         let rook = all.get("minds").and_then(|m| m.get("Rook")).unwrap();
@@ -398,7 +503,7 @@ mod tests {
                     book.learn(bot, "courtyard", &format!("{AGGRO}{who}"), 1);
                 }
             }
-            book.json().len()
+            json(&book).len()
         };
         let day = play(0..24);
         let long = play(24..1000);
@@ -422,14 +527,34 @@ mod tests {
                 book.learn(bot, arena, &format!("{KNOWS}Ammo {}", "x".repeat(200)), 1);
             }
         }
-        let all = book.json().len();
-        assert_eq!(book.text("here", all).len(), all);
-        assert!(book.text("here", all - 1).len() < all);
+        let all = json(&book).len();
+        assert_eq!(text(&mut book, "here", all).len(), all);
+        assert!(text(&mut book, "here", all - 1).len() < all);
         let knows = |of: &str| book.knows("Vex", of).len();
         // (What it says of both that are left, and what is of the one.)
         assert_eq!((knows("often"), knows("here"), knows("seldom")), (5, 5, 4));
         // Never the one being played, however short it should be.
-        assert!(book.text("here", 1).contains("knowledge") && book.knows("Vex", "here").len() == 3);
+        assert!(
+            text(&mut book, "here", 1).contains("knowledge")
+                && book.knows("Vex", "here").len() == 3
+        );
+    }
+
+    #[test]
+    fn it_is_written_a_page_at_a_time_and_only_what_is_new() {
+        let mut book = Book::default();
+        for bot in ["Rook", "Vex", "Wasp"] {
+            book.learn(bot, "here", "knows Ammo", 1);
+        }
+        let all = [(); 3].map(|()| book.write("here", LONGEST).is_some());
+        assert_eq!(all, [false, false, true]);
+        assert!(book.write("here", LONGEST).is_some());
+        book.learn("Vex", "here", "knows Ammo", 4);
+        let text = book.write("here", LONGEST).expect("only one has changed");
+        let read = Book::read(&text);
+        for (bot, n) in [("Rook", 1), ("Vex", 5), ("Wasp", 1)] {
+            assert_eq!(read.knows(bot, "here")["knows Ammo"], n);
+        }
     }
 
     #[test]
