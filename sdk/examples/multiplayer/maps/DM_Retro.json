@@ -173622,7 +173622,17 @@
     "hd_haze_falloff": 0.0008,
     "radiosity": true
    },
-   "io_connections": []
+   "io_connections": [
+    {
+     "output": "OnPlayerSpawn",
+     "target": "Office air",
+     "input": "RunCommand",
+     "parameter": "ambient 0.18 0.172 0.158",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "0c8ef878-d743-58cd-8be5-3bdd475d5342"
+    }
+   ]
   },
   {
    "type": "playerstart",
@@ -210898,6 +210908,22 @@
      -40.0,
      0.0
     ]
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    -500.0,
+    -160.0,
+    0.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "Office air",
+    "id": "0c8ef878-d743-58cd-8be5-3bdd475d5342",
+    "io_enabled": true,
+    "command": ""
    },
    "io_connections": []
   },
