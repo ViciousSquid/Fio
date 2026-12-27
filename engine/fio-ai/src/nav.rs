@@ -916,7 +916,7 @@ impl Room<'_> {
         }
         let (lo, hi) = body::box_of(feet, wide, tall, step);
         !walls.each(lo, hi, &mut |b| {
-            if !b.meets(lo, hi) {
+            if !b.meets(lo, hi) || (step > 0.0 && b.climbs(lo, hi)) {
                 return false;
             }
             if is_door(b) {

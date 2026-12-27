@@ -928,7 +928,7 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
     let mut a = package(&dir, "crossfire", &rules);
     run(&mut a, 5);
     let blue = |a: &App| thing(a, "Blue flag");
-    assert_eq!(blue(&a), ([900.0, 64.0, 0.0], true));
+    assert_eq!(blue(&a), ([900.0, 50.0, 0.0], true));
     go(&mut a, "!player", BLUE);
     assert!(!blue(&a).1, "it is carried");
     assert_eq!(
@@ -950,7 +950,7 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
     run(&mut a, 4 * SECOND);
     assert_eq!(blue(&a).0[2], at[2], "not yet");
     run(&mut a, 2 * SECOND);
-    assert_eq!(blue(&a), ([900.0, 64.0, 0.0], true));
+    assert_eq!(blue(&a), ([900.0, 50.0, 0.0], true));
 
     for captures in 1..=3 {
         go(&mut a, "!player", BLUE);

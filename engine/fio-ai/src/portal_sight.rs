@@ -14,6 +14,8 @@
 //! scalar path's for every count -- the two agree but for the rounding of
 //! NumPy's matrix product.
 
+use fio_physics::portal_holes::HOLE_FRONT;
+use fio_physics::SpatialGrid;
 use fio_world::Handle;
 
 type P3 = [f64; 3];
@@ -21,6 +23,10 @@ type Basis = [[f64; 3]; 3];
 
 /// The image must be nearer than the target by this share to be taken.
 pub const PREFER: f64 = 0.98;
+
+/// How far a turned or angled wall may come before the opening in it: such
+/// a wall and its portal are seldom set in one plane to the unit.
+const ANGLED_FRONT: f64 = 8.0;
 
 /// One open aperture: `portal` (the entrance) and its partner.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -198,6 +204,33 @@ impl PortalSight {
             reach += n[j] * (centre - ao[j]) + n[j].abs() * (b[3 + j] - b[j]) * 0.5;
         }
         reach
+    }
+
+    /// Whether the solid at `row` (its bounds: `b`) stands before pair `k`'s
+    /// opening, in the way of a body that fills `lo..hi`. The wall the
+    /// portal is in does not: not by its box, or, turned or angled, not by
+    /// what of itself is where the body is.
+    pub fn in_front(
+        &self,
+        k: usize,
+        grid: &SpatialGrid,
+        row: u32,
+        b: &[f64; 6],
+        lo: &P3,
+        hi: &P3,
+    ) -> bool {
+        if self.front(k, b) <= HOLE_FRONT {
+            return false;
+        }
+        let s = &self.pairs[k];
+        let n = s.a_basis[2];
+        let square = n.iter().filter(|v| v.abs() > 1e-6).count() == 1;
+        if square && grid.row_shape(row).is_none() {
+            return true;
+        }
+        let at = n[0] * s.a_pos[0] + n[1] * s.a_pos[1] + n[2] * s.a_pos[2];
+        let body = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+        grid.reaches_past(row, &body, n, at + ANGLED_FRONT)
     }
 
     /// One agent of `near(points, pad)`: whether `point` is within `pad` of

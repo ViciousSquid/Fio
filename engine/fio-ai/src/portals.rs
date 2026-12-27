@@ -12,7 +12,6 @@
 
 use fio_geometry::kinds::PASS_MONSTERS;
 use fio_math::{det, Vec3};
-use fio_physics::portal_holes::HOLE_FRONT;
 use fio_physics::SpatialGrid;
 use fio_world::Handle;
 
@@ -96,7 +95,7 @@ pub(crate) fn mouth_clear(
     }
     let lo = [mx - margin, my, mz - margin];
     let hi = [mx + margin, my + 128.0, mz + margin];
-    Ok(!each_box(grid, &lo, &hi, |b, _| {
+    Ok(!each_box(grid, &lo, &hi, |row, b, _| {
         hi[0] > b[0]
             && lo[0] < b[3]
             && hi[1] > b[1]
@@ -105,7 +104,7 @@ pub(crate) fn mouth_clear(
             && lo[2] < b[5]
             && m.pairs
                 .iter()
-                .all(|&k| sight.front(k as usize, b) > HOLE_FRONT)
+                .all(|&k| sight.in_front(k as usize, grid, row, b, &lo, &hi))
     }))
 }
 
