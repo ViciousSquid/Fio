@@ -958,7 +958,11 @@ fn shade_hd(i: VO) -> vec4<f32> {
             // like a colour.
             radiance = lin.rgb * pow(max(a.w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
-        if (dot(n, l) <= 0.0) { continue; }
+        // (Nor does a lamp behind the face light the grooves of its material
+        // that lean over to it: they would shine as lines on a dark wall.)
+        let faces = dot(ng, l);
+        if (dot(n, l) <= 0.0 || faces <= 0.0) { continue; }
+        radiance *= smoothstep(0.0, 0.05, faces);
         // A lamp that sends this place no light, as beside a spot's cone,
         // adds nothing: neither its shadow nor its shine is worked out.
         if (shadow.edges.z < 0.5 && all(radiance == vec3<f32>(0.0))) { continue; }
@@ -966,7 +970,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
         // material's mapped normal.
         var lit = 1.0;
         let si = shadow_slot(k);
-        if (si >= 0) { lit = cookie_lit(k, 1.0 - point_shadow_hd(si, to, lights.l[6 * k + 1].w, max(dot(ng, l), 0.0))); }
+        if (si >= 0) { lit = cookie_lit(k, 1.0 - point_shadow_hd(si, to, lights.l[6 * k + 1].w, faces)); }
         result += lit * fio_light(sf, l, radiance);
       }
     }
