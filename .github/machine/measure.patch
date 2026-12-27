@@ -1,0 +1,28 @@
+--- a/app/fio-app/src/main.rs	2026-12-27 02:48:36.017192137 +0000
++++ b/app/fio-app/src/main.rs	2026-12-27 02:48:36.139735647 +0000
+@@ -1441,8 +1441,8 @@
+             .map(|i| {
+                 let t = i as f32 / n as f32;
+                 let mut c = self.cam;
+-                c.yaw += t * std::f32::consts::TAU;
+-                c.pitch += 0.25 * (t * std::f32::consts::TAU * 2.0).sin();
++                c.yaw += 0.02 * (t * std::f32::consts::TAU).sin();
++                c.pitch += 0.01 * (t * std::f32::consts::TAU * 2.0).sin();
+                 c
+             })
+             .collect();
+--- a/app/fio-app/src/no_window.rs	2026-12-27 02:48:36.021192137 +0000
++++ b/app/fio-app/src/no_window.rs	2026-12-27 02:48:36.139910282 +0000
+@@ -161,6 +161,12 @@
+                 "fio-app: 3D view written to {name} ({}x{})",
+                 c.width, c.height
+             );
++            if let Some((n, w, h)) = self.opts.bench {
++                println!("view {name}");
++                for _ in 0..3 {
++                    self.run_bench(n, w, h);
++                }
++            }
+         }
+         println!("fio-app: rendered {} frames, exiting", self.frames);
+         Ok(())
