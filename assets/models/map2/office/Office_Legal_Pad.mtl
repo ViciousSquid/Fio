@@ -1,0 +1,10 @@
+# Pictures made of CC0 photographs by Poly Haven.
+newmtl pad
+illum 2
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.04 0.04 0.04
+Ns 8
+d 1
+map_Kd Office_Legal_Pad_Texture.webp
+

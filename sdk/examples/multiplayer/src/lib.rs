@@ -98,10 +98,9 @@ const KIT: &str = "kit";
 /// It is to have so many places to come back at.
 const PLACES: usize = 8;
 const FEW: usize = 6;
-/// Those to choose from without teams: `Player` is as in Settings. (No
-/// marine in a hood: he looks like the hazmat man.)
-const CHARACTERS: [(&str, &str); 7] = [
-    ("Yours", "Player"),
+/// Those to choose from without teams. (Nobody twice: no marine in a hood, who
+/// looks like the hazmat man, and none as in Settings, who is one of these.)
+const CHARACTERS: [(&str, &str); 6] = [
     ("Marine", "Marine, Helmet"),
     ("No helmet", "Marine, No helmet"),
     ("Brute", "Brute"),
@@ -1651,7 +1650,6 @@ impl Multiplayer {
         self.write(fio, MENU, "Whose", &whose);
         let hint = match names[look].0 {
             "Flyer" | "Angel" => "Look where you want to go. Space up, C down. Touch to bite.",
-            "Yours" => "As in Settings > Appearance.",
             _ => "",
         };
         self.write(fio, MENU, "Hint", hint);

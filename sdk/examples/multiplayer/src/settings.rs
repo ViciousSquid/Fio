@@ -10,7 +10,7 @@ pub const MOST_BOTS: usize = 8;
 /// The most players Fio has.
 pub const PLAYERS: usize = 8;
 /// Each cast's looks, as they are kept: where there is a choice.
-const LOOKS: [&str; 3] = ["looks", "team_looks", "flying_looks"];
+const LOOKS: [&str; 3] = ["fighters", "team_looks", "flying_looks"];
 
 /// One of a few, that the menu goes through and a file has by a word.
 macro_rules! choice {
@@ -297,13 +297,15 @@ impl Settings {
             "time_limit" => self.time_limit = number()? as u32,
             "side" => self.side = usize::from(number()? as usize == 1),
             "humans" => self.humans = (number()? as usize).clamp(1, 2),
-            "looks" | "team_looks" | "flying_looks" => {
-                let cast = LOOKS.iter().position(|l| *l == name)?;
+            // (`looks` is of when the first was "Yours", as in Settings.)
+            "looks" | "fighters" | "team_looks" | "flying_looks" => {
+                let cast = LOOKS.iter().position(|l| *l == name).unwrap_or(0);
+                let gone = usize::from(name == "looks");
                 let all = &mut self.looks[cast];
                 for (look, word) in all.iter_mut().zip(value.split(' ')) {
                     // (One of before, when there were more, is the last.)
                     let chosen: usize = word.parse().ok()?;
-                    *look = chosen.min(crate::CASTS[cast].len() - 1);
+                    *look = chosen.saturating_sub(gone).min(crate::CASTS[cast].len() - 1);
                 }
             }
             "colours" => {

@@ -1,0 +1,10 @@
+# Pictures made of CC0 photographs by Poly Haven.
+newmtl binder
+illum 2
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.1 0.1 0.1
+Ns 20
+d 1
+map_Kd Office_Binder_Texture.webp
+

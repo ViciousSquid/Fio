@@ -546,7 +546,7 @@ fn draw_characters(painter: &egui::Painter, (at, place): (Rect, usize), g: &Scre
             tools.names.insert(key.clone(), texture(&ctx, "gui_name", &p, false));
         }
         let t = &tools.names[&key];
-        let line = if terminal { high * 0.5 } else { (look_tile::ROOM[1] - 9.0) * scale };
+        let line = if terminal { high * 0.5 } else { ((look_tile::ROOM[1] - 9.0) * scale).max(high * 0.5 + 6.0 * scale) };
         let on = Rect::from_center_size(pos2(r.center().x, r.max.y - line), t.resolution_vec2() / ppp);
         let level = strength * if chosen || hovered { 1.0 } else { look_tile::FAINT[0] };
         painter.with_clip_rect(r.intersect(painter.clip_rect())).image(t.id(), on, WHOLE, Color32::WHITE.gamma_multiply(level));

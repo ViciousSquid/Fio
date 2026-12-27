@@ -572,6 +572,10 @@ pub(crate) fn set_to(a: &mut App, title: &str) -> Option<String> {
     if let Some(slider) = on_screen(a, "Menu", &format!("{row}Value")) {
         return Some(slider);
     }
+    // (The arena is a list that opens.)
+    if row == "Arena" {
+        return on_screen(a, "Menu", "ArenaPickName");
+    }
     let (all, at) = picks(a, row);
     Some(all[at].clone())
 }
@@ -587,6 +591,14 @@ fn turn(a: &mut App, title: &str, way: &str) {
     }
     let (all, at) = picks(a, row);
     press(a, &format!("{row}{}", by(at, all.len()) + 1));
+}
+
+/// Chooses the arena called `name` from the menu's list.
+fn choose_arena(a: &mut App, name: &str) {
+    press(a, "ArenaPick");
+    let is = |n: &usize| on_screen(a, "Menu", &format!("Arena{n}Name")).as_deref() == Some(name);
+    let at = (1..=6).find(is).unwrap_or_else(|| panic!("no {name}"));
+    press(a, &format!("Arena{at}"));
 }
 
 /// The menu comes first; what it is set to is what is played.
@@ -781,7 +793,6 @@ fn a_character_is_chosen_for_each_player() {
     press(&mut a, "Next");
     let shown = |who: &str| {
         let all = [
-            "Yours: Player",
             "Marine: Marine, Helmet",
             "No helmet: Marine, No helmet",
             "Brute: Brute",
@@ -799,30 +810,30 @@ fn a_character_is_chosen_for_each_player() {
         });
         all.to_vec()
     };
-    assert_eq!(tiles(&mut a), shown("Yours: Player"));
-    press(&mut a, "Look6");
+    assert_eq!(tiles(&mut a), shown("Marine: Marine, Helmet"));
+    press(&mut a, "Look5");
     assert_eq!(tiles(&mut a), shown("Flyer: Flyer"));
     // The flyer, the hazmat man and the marine have a colour to pick; each
     // keeps his own.
     press(&mut a, "Colour8");
     let purple = "Flyer: Flyer, #8020c0";
     assert_eq!(tiles(&mut a), shown(purple));
-    press(&mut a, "Look5");
+    press(&mut a, "Look4");
     press(&mut a, "Colour7");
     let blue = tiles(&mut a);
     assert_eq!(
-        blue[4..],
+        blue[3..],
         ["*Hazmat: Hazmat, #3c73e1", purple, "Angel: Angel"]
     );
     press(&mut a, "Colour4");
-    assert_eq!(tiles(&mut a)[4], "*Hazmat: Hazmat", "his own orange");
-    press(&mut a, "Look6");
+    assert_eq!(tiles(&mut a)[3], "*Hazmat: Hazmat", "his own orange");
+    press(&mut a, "Look5");
     press(&mut a, "Colour1");
-    press(&mut a, "Look7");
+    press(&mut a, "Look6");
     press(&mut a, "Colour3");
-    assert_eq!(tiles(&mut a)[6], "*Angel: Angel, #d73c32");
+    assert_eq!(tiles(&mut a)[5], "*Angel: Angel, #d73c32");
     press(&mut a, "Colour2");
-    press(&mut a, "Look2");
+    press(&mut a, "Look1");
     assert_eq!(tiles(&mut a), shown("Marine: Marine, Helmet"));
     press(&mut a, "CharacterBack");
     turn(&mut a, "MODE", "More");
@@ -897,7 +908,12 @@ fn another_arena_goes_on_with_what_was_chosen() {
     run(&mut a, 10);
     press(&mut a, "Host");
     turn(&mut a, "BOT SKILL", "More");
-    turn(&mut a, "ARENA", "Less");
+    // An arena made for flags is as good for a deathmatch: the mode stays.
+    choose_arena(&mut a, "CTF TUNNEL");
+    assert_eq!(set_to(&mut a, "MODE").as_deref(), Some("DEATHMATCH"));
+    choose_arena(&mut a, "FORTRESS");
+    turn(&mut a, "MODE", "More");
+    turn(&mut a, "MODE", "More");
     let shown: Vec<_> = ["ARENA", "MODE", "BOTS"]
         .map(|r| set_to(&mut a, r).unwrap())
         .into();
@@ -924,8 +940,7 @@ fn another_arena_goes_on_with_what_was_chosen() {
     tap(&mut a, KeyCode::KeyR);
     assert_eq!(arena(&a), "fortress");
     tap(&mut a, KeyCode::KeyM);
-    turn(&mut a, "ARENA", "Less");
-    turn(&mut a, "ARENA", "Less");
+    choose_arena(&mut a, "COURTYARD");
     press(&mut a, "Next");
     press(&mut a, "Play");
     a.poll_saves(true);
