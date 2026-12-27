@@ -923,8 +923,8 @@ const ROUNDS: usize = 12;
 const LOOKS: usize = 3_000_000;
 const EACH: [usize; 2] = [2_000, 12_000];
 /// And through each opening it has a way to, so many; no more than these.
-const THROUGH: usize = 400;
-const MOST: usize = 40_000;
+const THROUGH: usize = 200;
+const MOST: usize = 24_000;
 /// What is so near a face that was seen is likely to be seen as well.
 const NEAR: f64 = 400.0;
 
@@ -1999,7 +1999,10 @@ impl Check {
                 let close = |p: &DVec3| p.distance_squared(mid) < 4.0 * NEAR * NEAR;
                 let each = if round == 0 || near.iter().any(close) { each } else { each / 8 };
                 let (to, each) = match ways.get(&(i, f)) {
-                    Some(w) if !w.is_empty() => (w.as_slice(), each.max((w.len() * THROUGH).min(MOST))),
+                    Some(w) if !w.is_empty() => {
+                        let most = if round == 0 { MOST } else { MOST / 8 };
+                        (w.as_slice(), each.max((w.len() * THROUGH).min(most)))
+                    }
                     _ => (all.as_slice(), each),
                 };
                 let mid = mid - plan.space.lo + face.at.n;
