@@ -268,6 +268,7 @@ impl App {
             self.say(ToastLevel::Success, format!("Loaded package: {name}"));
         } else {
             self.enter_kiosk();
+            self.curtain_down();
         }
         self.tell_package_code();
     }

@@ -356,8 +356,8 @@ fn prowl(bot: &Bot, busy: &Busy, seen: &[P3], is: &Rules) -> f32 {
     calm.min(away) * likes * pays * near * if taken { 0.7 } else { 1.0 }
 }
 
-/// Below this much health there is nothing it wants more than to mend.
-const NEXT_TO_DEAD: f32 = 30.0;
+/// With this much health or less there is nothing it wants more than to mend.
+const NEXT_TO_DEAD: f32 = 20.0;
 
 fn nearest_health(bot: &Bot, supplies: &[Supply]) -> Option<(f32, u8)> {
     let mends = supplies.iter().filter(|s| s.kind == Kind::Health);
@@ -387,7 +387,7 @@ fn must(
     }
     // Next to dead: out of it whatever its odds, to the nearest health it
     // knows of, however far; else away from whoever is about, to look for some.
-    if bot.health < NEXT_TO_DEAD {
+    if bot.health <= NEXT_TO_DEAD {
         let near = nearest_health(bot, supplies).map(|n| Want::Supply(n.1));
         return near.or_else(|| {
             let clear = |b: &Busy| {
@@ -636,7 +636,7 @@ mod tests {
             at: [4000.0, 0.0, 0.0],
             ..HEALTH
         };
-        assert_eq!(choose(&hurt(25.0), &[far], &[], &[]), Want::Supply(4));
+        assert_eq!(choose(&hurt(20.0), &[far], &[], &[]), Want::Supply(4));
         assert_eq!(choose(&hurt(90.0), &[far], &[], &[]), Want::Fight);
         // It knows of none: away from who is there, not towards them.
         let place = |x| Busy {
@@ -646,7 +646,7 @@ mod tests {
         };
         let busy = [place(300.0), place(-900.0)];
         let foe = [[200.0, 0.0, 0.0]];
-        assert_eq!(choose(&hurt(25.0), &[], &busy, &foe), Want::Prowl(1));
+        assert_eq!(choose(&hurt(20.0), &[], &busy, &foe), Want::Prowl(1));
         // The flag in its hands still goes home.
         let carries = Bot {
             task: Task::Carry,

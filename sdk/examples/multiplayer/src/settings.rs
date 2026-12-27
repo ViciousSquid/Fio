@@ -184,7 +184,7 @@ impl Default for Settings {
             mode: Mode::Free,
             arena: 0,
             bots: 4,
-            mixed: false,
+            mixed: true,
             skill: Skill::Normal,
             limits: [0, 0, 10],
             time_limit: 900,
@@ -382,14 +382,6 @@ impl Settings {
         self.limits[self.mode.on_foot() as usize]
     }
 
-    /// The first of the arenas the menu shows: there is room for
-    /// [`crate::ARENAS_SHOWN`], and the chosen one is among them.
-    fn first_arena(&self, arenas: &[Arena]) -> usize {
-        let all = arenas.len().max(self.arena + 1);
-        let last = all.saturating_sub(crate::ARENAS_SHOWN);
-        self.arena.saturating_sub(1).min(last)
-    }
-
     /// The menu's row `row` is set to the `at`th it can be. False: no such
     /// row.
     pub fn set_row(&mut self, row: &str, at: usize, arenas: &[Arena]) -> bool {
@@ -399,8 +391,7 @@ impl Settings {
         match row {
             "Game" => self.game = of(With::ALL, at),
             "Mode" => self.mode = of(Mode::ALL, at),
-            "Arena" => self.choose(self.first_arena(arenas) + at, arenas),
-            "Map" => self.choose(at, arenas),
+            "Arena" => self.choose(at, arenas),
             "Bots" => self.bots = at.min(MOST_BOTS),
             "Kinds" => self.mixed = at > 0,
             "Skill" => self.skill = of(&SKILLS, at),
@@ -419,17 +410,12 @@ impl Settings {
         let Some(to) = arenas.get(arena).filter(|_| arena != self.arena) else {
             return;
         };
-        let from = std::mem::replace(&mut self.arena, arena);
-        // (Nobody has said what a map of the player's own is best with.)
-        if to.own && arenas.get(from).is_some_and(|a| a.own) {
-            return;
-        }
-        // As it is best with, until somebody says otherwise. (Who flies goes
-        // on flying.)
-        let flies = self.mode.flies();
-        (self.mode, self.bots) = (to.mode, to.bots);
-        if flies {
-            self.mode = self.mode.in_the_air();
+        self.arena = arena;
+        // As many bots as it is best with. The mode stays: every arena can be
+        // played in each. (Nobody has said how many are best in a map of the
+        // player's own.)
+        if !to.own {
+            self.bots = to.bots;
         }
     }
 
@@ -465,18 +451,11 @@ impl Settings {
             let humans = loud(["1", "2, split screen"].into_iter());
             rows.push(pick("Humans", "PLAYERS HERE", humans, self.humans - 1));
         }
-        let first = self.first_arena(arenas);
-        let all = first..arenas.len().max(self.arena + 1);
-        let titles = all.take(crate::ARENAS_SHOWN).map(|i| {
+        let titles = (0..arenas.len().max(self.arena + 1)).map(|i| {
             let title = arenas.get(i).map_or("This map", |a| &a.title);
             title.to_uppercase()
         });
-        rows.push(pick("Arena", "ARENA", titles.collect(), self.arena - first));
-        if arenas.len() > crate::ARENAS_SHOWN {
-            // (There are more than one sees: to go along them quickly.)
-            let at = format!("{} OF {}", self.arena + 1, arenas.len().max(self.arena + 1));
-            rows.push(slide("Map", "ALL MAPS", self.arena, at));
-        }
+        rows.push(pick("Arena", "ARENA", titles.collect(), self.arena));
         let modes = loud(Mode::ALL.iter().map(|m| m.title()));
         rows.push(pick("Mode", "MODE", modes, place(Mode::ALL, self.mode)));
         if self.teams() {
@@ -584,7 +563,6 @@ mod tests {
     fn every_row_is_set_to_all_it_shows_and_is_kept() {
         let mut shipped = shipped();
         // All that ships is seen at once; with the player's own, not all.
-        assert!(shipped.len() <= crate::ARENAS_SHOWN);
         shipped.extend(own_maps("Mine\nYours"));
         let all = Settings {
             game: With::Local,
@@ -594,18 +572,11 @@ mod tests {
         };
         let names = |s: &Settings| s.rows(&shipped).iter().map(|r| r.name).collect::<Vec<_>>();
         assert_eq!(names(&all), crate::ROWS);
-        // As many as are seen at once need no row to go along them.
-        let few = &shipped[..crate::ARENAS_SHOWN];
-        assert!(all.rows(few).iter().all(|r| r.name != "Map"));
         for row in all.rows(&shipped) {
-            // (The next test goes along more of them.)
-            let arenas = if row.name == "Arena" { few } else { &shipped };
-            let row = all.rows(arenas).into_iter().find(|r| r.name == row.name);
-            let row = row.unwrap();
+            let arenas = &shipped;
             let many = match &row.shown {
                 Shown::Pick { options, .. } => options.len(),
                 Shown::Slide { .. } if row.name == "Bots" => MOST_BOTS + 1,
-                Shown::Slide { .. } if row.name == "Map" => arenas.len(),
                 Shown::Slide { .. } => 6,
             };
             let mut seen = Vec::new();
@@ -639,7 +610,7 @@ mod tests {
         let names = |s: &Settings| s.rows(&arenas).iter().map(|r| r.name).collect::<Vec<_>>();
         assert_eq!(
             names(&s),
-            ["Game", "Arena", "Map", "Mode", "Bots", "Limit", "Time"]
+            ["Game", "Arena", "Mode", "Bots", "Limit", "Time"]
         );
         assert!(!s.two());
         s.set_row("Game", 1, &arenas);
@@ -650,15 +621,17 @@ mod tests {
         // An arena brings what it is best with; the same again does not.
         let mut s = Settings::default();
         s.set_row("Arena", 1, &arenas);
-        assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Flags, 7));
+        assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Free, 7));
         s.bots = 3;
         s.set_row("Arena", 1, &arenas);
         assert_eq!((s.arena, s.bots), (1, 3));
         // In the air it is the same game, to the same score.
         s.mode = Mode::Flying;
         assert!(!s.teams() && s.limit() == 0);
+        // Another arena is played as the last one was.
         s.set_row("Arena", 3, &arenas);
-        assert_eq!(s.mode, Mode::FlyingFlags);
+        assert_eq!(s.mode, Mode::Flying);
+        s.mode = Mode::FlyingFlags;
         assert!(s.teams() && s.limit() == 10);
     }
 
@@ -673,24 +646,21 @@ mod tests {
         assert_eq!(titles, ["My hall", "SHOWCASE", "old key test"]);
         assert_eq!(arenas[first + 1].file, "_SHOWCASE");
         let mut s = Settings::default();
-        s.set_row("Map", 1, &arenas);
-        assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Flags, 7));
-        s.set_row("Map", first, &arenas);
-        assert_eq!((s.arena, s.mode, s.bots), (first, Mode::Free, 4));
+        s.set_row("Arena", 1, &arenas);
+        assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Free, 7));
+        s.set_row("Arena", first, &arenas);
+        assert_eq!((s.arena, s.mode, s.bots), (first, Mode::Free, 7));
         (s.mode, s.bots) = (Mode::Teams, 7);
-        s.set_row("Arena", 4, &arenas);
+        s.set_row("Arena", first + 1, &arenas);
         assert_eq!((s.arena, s.mode, s.bots), (first + 1, Mode::Teams, 7));
-        s.set_row("Map", 99, &arenas);
+        s.set_row("Arena", 99, &arenas);
         assert_eq!(s.arena, first + 1);
     }
 
-    /// More arenas than there is room for: those beside the chosen one; and a
-    /// map that is none of them stands at the end.
+    /// The list has them all; a map that is none of them stands at the end.
     #[test]
-    fn the_menu_goes_along_a_long_list_of_arenas() {
-        let text: String = (0..9)
-            .map(|i| format!("a{i} free 2 A{i}: some words\n"))
-            .collect();
+    fn the_list_has_every_arena() {
+        let text: String = (0..9).map(|i| format!("a{i} free 2 A{i}: some words\n")).collect();
         let (arenas, wrong) = arenas(&text);
         assert!(wrong.is_empty() && arenas[5].about == "some words");
         let shown = |s: &Settings| match s.rows(&arenas).remove(1).shown {
@@ -698,16 +668,9 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let mut s = Settings::default();
-        assert_eq!(shown(&s), ("A0 A1 A2 A3 A4 A5".into(), 0));
-        s.set_row("Arena", 2, &arenas);
-        assert_eq!(shown(&s), ("A1 A2 A3 A4 A5 A6".into(), 1));
-        for _ in 0..6 {
-            s.set_row("Arena", 5, &arenas);
-        }
-        assert_eq!(shown(&s), ("A3 A4 A5 A6 A7 A8".into(), 5));
+        s.set_row("Arena", 8, &arenas);
+        assert_eq!(shown(&s), ("A0 A1 A2 A3 A4 A5 A6 A7 A8".into(), 8));
         s.arena = 9;
-        assert_eq!(shown(&s), ("A4 A5 A6 A7 A8 THIS MAP".into(), 5));
-        s.set_row("Arena", 0, &arenas);
-        assert_eq!(s.arena, 4);
+        assert_eq!(shown(&s), ("A0 A1 A2 A3 A4 A5 A6 A7 A8 THIS MAP".into(), 9));
     }
 }

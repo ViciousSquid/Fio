@@ -478,23 +478,29 @@ pub use fio_format::level::{
 pub const BALL_NUMBERS_MODEL_PATH: &str = "assets/models/ball_numbers.obj";
 
 /// `OIL_BARREL_VARIANTS`: the Oil Barrel's Variant list, each a model file.
-/// (Owner, 2026-12-27: worn paint in six looks, all the same barrel.)
-pub const OIL_BARREL_VARIANTS: [(&str, &str); 6] = [
+/// (Owner, 2026-12-27: worn paint in five looks, all the same barrel.)
+pub const OIL_BARREL_VARIANTS: [(&str, &str); 5] = [
     ("Blue", DEFAULT_MODEL_PATH),
     ("Orange", "assets/models/Oil_Drum_Orange.obj"),
     ("Avocado", "assets/models/Oil_Drum_Avocado.obj"),
     ("Black", "assets/models/Oil_Drum_Black.obj"),
     ("White", "assets/models/Oil_Drum_White.obj"),
-    ("Rusted", "assets/models/Oil_Drum_Grey.obj"),
 ];
+
+/// What a full barrel weighs, in kilograms, until it is given another mass.
+pub const BARREL_MASS: f64 = 190.0;
 
 /// The barrel that explodes: always red, with a fire sign, and no other is.
 pub const RED_BARREL: &str = "assets/models/Oil_Drum_Red.obj";
 
+/// The grey barrel of older maps: blue now.
+const GREY_BARREL: &str = "assets/models/Oil_Drum_Grey.obj";
+
 /// Whether the model is a barrel, whichever.
 pub fn is_barrel(model_path: &str) -> bool {
     let key = model_key(Some(&s(model_path)));
-    key == RED_BARREL || OIL_BARREL_VARIANTS.iter().any(|(_, p)| *p == key)
+    [RED_BARREL, GREY_BARREL].contains(&&*key)
+        || OIL_BARREL_VARIANTS.iter().any(|(_, p)| *p == key)
 }
 
 /// The model a barrel is drawn with: red if it `explosive`s and only then;
@@ -541,6 +547,7 @@ fn oil_barrel_settings(path: &str) -> Vec<(&'static str, Value)> {
         ("bounciness", f(0.0)),
         ("scale", fv(&[1.0, 1.0, 1.0])),
         ("carry_distance", f(55.0)),
+        ("mass", f(BARREL_MASS)),
     ]
 }
 
@@ -571,10 +578,7 @@ pub fn model_settings(model_path: &str) -> Option<Vec<(&'static str, Value)>> {
     if key == BALL_NUMBERS_MODEL_PATH {
         return Some(ball_settings(BALL_NUMBERS_MODEL_PATH, 2.0));
     }
-    OIL_BARREL_VARIANTS
-        .iter()
-        .find(|(_, p)| *p == key)
-        .map(|(_, p)| oil_barrel_settings(p))
+    is_barrel(&key).then(|| oil_barrel_settings(&key))
 }
 
 /// `oil_barrel_variant(model_path)`: which one it is, or `None` when it is
@@ -585,7 +589,7 @@ pub fn oil_barrel_variant(model_path: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, p)| *p == key)
         .map(|(n, _)| *n)
-        .or_else(|| (key == RED_BARREL).then_some(OIL_BARREL_VARIANTS[0].0))
+        .or_else(|| is_barrel(&key).then_some(OIL_BARREL_VARIANTS[0].0))
 }
 
 /// `model_preset_name(model_path)`: the Presets entry showing it (every
@@ -714,7 +718,7 @@ pub fn set_physics(props: &mut Map, enabled: bool) -> bool {
 /// prop_physics it starts as a newly placed one does
 /// ([`prop_physics_defaults`]), with the material its model brings
 /// ([`model_settings`]: the Ball rolls and bounces, a barrel topples) and
-/// the standard mass scaled with its volume ([`scaled_mass`]); made a Prop
+/// its (or the standard) mass scaled with its volume ([`scaled_mass`]); made a Prop
 /// it loses every physics setting. Returns whether it changed (`false`:
 /// already the kind asked for). The caller holds it to Props and sets the
 /// record's `type`.
@@ -742,11 +746,11 @@ pub fn convert_prop(props: &mut Map, physics: bool) -> bool {
         props.insert(*k, v.clone());
     }
     physics_collision_shape(props);
-    if !material.iter().any(|(k, _)| *k == "mass") {
-        let one = fv(&[1.0, 1.0, 1.0]);
-        let mass = scaled_mass(&f(STANDARD_MASS), Some(&one), props.get("scale"));
-        props.insert("mass", mass);
-    }
+    let mass = material.iter().find(|(k, _)| *k == "mass");
+    let mass = mass.map_or(f(STANDARD_MASS), |m| m.1.clone());
+    let one = fv(&[1.0, 1.0, 1.0]);
+    let mass = scaled_mass(&mass, Some(&one), props.get("scale"));
+    props.insert("mass", mass);
     if !props.contains_key("topples") {
         let topples = model.truthy() && topples_by_default(Some(&model));
         props.insert("topples", b(topples));
@@ -929,7 +933,7 @@ mod model_tests {
         assert_eq!(model_preset_name("assets/models/crate.obj"), None);
         assert_eq!(
             oil_barrel_variant("assets/models/Oil_Drum_Grey.obj"),
-            Some("Rusted")
+            Some("Blue")
         );
         assert_eq!(oil_barrel_variant("assets/models/ball.obj"), None);
         let grey = model_settings("assets/models/Oil_Drum_Grey.obj").unwrap();

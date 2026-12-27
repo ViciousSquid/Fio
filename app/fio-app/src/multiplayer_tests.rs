@@ -2479,18 +2479,23 @@ fn who_spectates_sees_what_a_bot_sees_and_has() {
     }
     assert!(looked > 5 && a.scene.watched == Some(first));
     // From behind: the one it is, seen from some way off.
-    a.press_use();
+    let space = |a: &mut App| {
+        a.keys.insert(KeyCode::Space);
+        frames(a, 2);
+        a.keys.remove(&KeyCode::Space);
+        frames(a, 2);
+    };
+    space(&mut a);
     frames(&mut a, SECOND);
     assert_eq!((a.watching.at(), a.scene.watched), (Some(first), None));
     a.shot = true;
     frames(&mut a, 2);
-    a.shot = true;
-    frames(&mut a, 2);
     assert!(a.watching.at().is_some_and(|h| h != first), "the next one");
-    let cam = a.play_cam.unwrap().pos;
-    a.keys.insert(KeyCode::Space);
+    a.press_use();
     frames(&mut a, 2);
-    a.keys.remove(&KeyCode::Space);
+    assert_eq!(a.watching.at(), Some(first), "the one before");
+    let cam = a.play_cam.unwrap().pos;
+    space(&mut a);
     assert_eq!(a.watching.at(), None);
     let eye = a.session.as_ref().unwrap().eye_now().pos;
     let far = (0..3)
@@ -2670,4 +2675,44 @@ fn a_player_jumps_by_a_rocket() {
     assert!(jump < 60.0 && rocket > 250.0, "{jump} {rocket}");
     assert!((40.0..75.0).contains(&health), "{health}");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Who dies reads who did it and with what, and is told no more once back.
+/// What a hit took is over the head of whoever it hit; no ? and ! there.
+#[test]
+fn who_dies_reads_who_did_it_and_with_what() {
+    let _one = one_package();
+    let dir = folder("multiplayer-dead");
+    let rules = [("menu", "no"), ("bots", "1"), ("time_limit", "0")];
+    let mut a = package(&dir, "courtyard", &rules);
+    run(&mut a, 4 * SECOND);
+    let s = a.session.as_ref().unwrap();
+    assert!(s.no_alert_marks && s.hurt_numbers.on);
+    let bot = rows(&mut a).into_iter().find(|r| r.bot).unwrap().name;
+    let state = state(&mut a);
+    let line = |l: &str| l.starts_with("fighter\t") && l.contains(&bot);
+    let id = state.lines().find(|l| line(l)).unwrap();
+    let id = id.split('\t').nth(1).unwrap();
+    command(&mut a, &format!("hurt {id} 14"));
+    run(&mut a, 2);
+    let took: Vec<_> = a.session.as_ref().unwrap().hurt_numbers.shown().collect();
+    assert!(took.iter().any(|(_, l)| l[0].took == 14), "{took:?}");
+    assert!(!a.watching.dying());
+    // (A bot's shot may miss.)
+    for _ in 0..50 {
+        if !a.watching.dying() {
+            command(&mut a, &format!("hurt !player 500 by {id} with bullet"));
+            frames(&mut a, 6);
+        }
+    }
+    let said = format!("Killed by {bot} with Pistol");
+    assert_eq!(a.watching.death(), Some(&*said));
+    assert!(a.watching.at().is_some());
+    // They stay dead until they click.
+    frames(&mut a, 8 * SECOND);
+    assert!(a.watching.dying());
+    a.shot = true;
+    frames(&mut a, 30);
+    let s = a.session.as_ref().unwrap();
+    assert!(!a.watching.dying() && s.players[0].vitals.health == 100.0);
 }

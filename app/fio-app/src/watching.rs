@@ -63,6 +63,9 @@ pub(crate) struct Watching {
     name: String,
     shown: f64,
     has: Option<Has>,
+    /// A player is dead and sees their killer from behind (`deathcam`): what
+    /// is said of it.
+    death: Option<String>,
     /// The right button and Space, until the next frame.
     pub(crate) right: bool,
     space: bool,
@@ -78,6 +81,23 @@ impl Watching {
     /// Somebody spectates.
     pub(crate) fn on(&self) -> bool {
         !self.who.is_empty()
+    }
+
+    /// A dead player watches their killer, or where they lie.
+    pub(crate) fn dying(&self) -> bool {
+        self.death.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn death(&self) -> Option<&str> {
+        self.death.as_deref()
+    }
+
+    /// `killer`, if anybody, is followed from behind at once, and `said`.
+    fn die(&mut self, killer: Option<Handle>, said: &str) {
+        *self = Watching::default();
+        self.go(killer, true);
+        self.death = Some(said.into());
     }
 
     /// Who is watched.
@@ -110,10 +130,11 @@ impl Watching {
         self.has = None;
     }
 
-    /// The one after who is watched; `first` if nobody is.
-    fn next(&self, first: Option<Handle>) -> Option<Handle> {
+    /// The one after who is watched, or before; `first` if nobody is.
+    fn next(&self, first: Option<Handle>, after: bool) -> Option<Handle> {
+        let many = self.who.len();
         match self.at.and_then(|h| self.who.iter().position(|w| *w == h)) {
-            Some(i) => Some(self.who[(i + 1) % self.who.len()]),
+            Some(i) => Some(self.who[(i + if after { 1 } else { many - 1 }) % many]),
             None => first.or(self.who.first().copied()),
         }
     }
@@ -122,24 +143,19 @@ impl Watching {
     /// is looked at as one flies about.
     pub(crate) fn ask(&mut self, asks: Asks, first: Option<Handle>, dt: f64) {
         self.shown += dt;
+        // (The dead only look round.)
+        let asks = match self.death {
+            Some(_) => Asks { mouse: asks.mouse, ..Asks::default() },
+            None => asks,
+        };
+        // Space goes from their eyes to behind them, and on to free flight.
         if asks.free && self.at.is_some() {
-            return self.go(None, false);
+            let to = self.at.filter(|_| !self.behind);
+            return self.go(to, to.is_some());
         }
-        if asks.left {
-            // (From behind one it is that one's eyes first.)
-            let to = if self.behind {
-                self.at
-            } else {
-                self.next(first)
-            };
-            self.go(to, false);
-        } else if asks.right {
-            let to = if self.at.is_some() && !self.behind {
-                self.at
-            } else {
-                self.next(first)
-            };
-            self.go(to, true);
+        if asks.left || asks.right {
+            let to = self.next(first, asks.left);
+            self.go(to, self.behind);
         }
         let (dx, dy) = asks.mouse;
         if self.behind && (dx, dy) != (0.0, 0.0) {
@@ -182,35 +198,24 @@ impl Watching {
             .clamp(0.0, 1.0)
     }
 
+    /// What the keys do, beside the mouse's buttons.
     fn controls(&self) -> String {
-        let own: &[&str] = match (self.at.is_some(), self.behind) {
-            (false, _) => &[
-                "Left click: a player's eyes",
-                "Right click: follow a player",
-            ],
-            (_, false) => &[
-                "Left click: next player",
-                "Right click: from behind",
-                "Space: fly free",
-            ],
-            (_, true) => &[
-                "Mouse: look round",
-                "Right click: next player",
-                "Left click: their eyes",
-                "Space: fly free",
-            ],
+        let space = match (self.at.is_some(), self.behind) {
+            (false, _) => "",
+            (_, false) => "Space: from behind",
+            (_, true) => "Space: fly free",
         };
-        let more = Some(&self.more[..]).filter(|m| !m.is_empty());
-        own.iter()
-            .copied()
-            .chain(more)
-            .collect::<Vec<_>>()
-            .join("      ")
+        let own = [space, &self.more];
+        let own: Vec<&str> = own.into_iter().filter(|t| !t.is_empty()).collect();
+        own.join("      ")
     }
 
     /// The name and the controls, over the Play view.
     pub(crate) fn draw(&self, painter: &Painter, view: Rect) {
         let alpha = self.alpha() as f32;
+        if let Some(said) = &self.death {
+            return draw_death(painter, view, said, &self.name, self.shown);
+        }
         if !self.on() || alpha <= 0.0 {
             return;
         }
@@ -218,8 +223,8 @@ impl Watching {
         let unit = view.height() / 720.0;
         let text = |up: f32, size: f32, text: &str, colour: Color32| {
             // (No wider than the view.)
-            let wide = text.len() as f32 * size * 0.5;
-            let font = FontId::proportional(
+            let wide = text.len() as f32 * size * 0.4;
+            let font = terminal(
                 size * unit * (view.width() * 0.94 / (wide * unit).max(1.0)).min(1.0),
             );
             let at = view.center_bottom() - vec2(0.0, up * unit);
@@ -238,9 +243,76 @@ impl Watching {
         } else {
             "Spectating"
         };
-        text(118.0, 34.0, title, Color32::from_rgb(255, 150, 40));
-        text(90.0, 18.0, &self.controls(), Color32::WHITE);
+        text(122.0, 44.0, title, Color32::from_rgb(255, 150, 40));
+        text(44.0, 22.0, &self.controls(), Color32::WHITE);
+        // The two buttons, each beside what it does.
+        let font = terminal(30.0 * unit);
+        let (high, gap) = (38.0 * unit, 8.0 * unit);
+        let ink = |c: Color32| c.gamma_multiply(alpha);
+        let said = ["Next player", "Previous player"].map(|t| {
+            painter.layout_no_wrap(t.into(), font.clone(), ink(Color32::WHITE))
+        });
+        let wide = |n: usize| high + gap + said[n].size().x;
+        let between = 40.0 * unit;
+        let mut x = view.center().x - (wide(0) + between + wide(1)) / 2.0;
+        let y = view.bottom() - 92.0 * unit;
+        for (n, words) in said.iter().enumerate() {
+            let icon = Rect::from_center_size(egui::pos2(x + high / 2.0, y), vec2(high, high));
+            crate::key_hud::draw_mouse_button_icon(painter, icon, alpha, n == 0);
+            let at = egui::pos2(x + high + gap, y - words.size().y / 2.0);
+            let shade = ink(Color32::BLACK);
+            painter.galley_with_override_text_color(
+                at + vec2(2.0, 2.0) * unit,
+                words.clone(),
+                shade,
+            );
+            painter.galley(at, words.clone(), Color32::WHITE);
+            x += wide(n) + between;
+        }
     }
+}
+
+/// The font of Multiplayer's menu.
+fn terminal(size: f32) -> FontId {
+    FontId::new(size, egui::FontFamily::Name("terminal".into()))
+}
+
+/// The same of the killer's name below, which goes after eight seconds.
+fn name_of_killer(t: f64) -> f64 {
+    (9.0 - t).clamp(0.0, 1.0)
+}
+
+/// How much is seen of DEAD and who did it, `t` seconds after: they are out
+/// of the killer's way before long.
+fn words_of_death(t: f64) -> f64 {
+    (4.0 - t).clamp(0.0, 1.0)
+}
+
+/// DEAD, who did it and with what, and the click that brings one back: with
+/// nothing behind it.
+fn draw_death(painter: &Painter, view: Rect, said: &str, killer: &str, t: f64) {
+    let words = words_of_death(t);
+    painter.ctx().request_repaint();
+    let unit = view.height() / 720.0;
+    let ink = |down: f32, size: f32, text: &str, colour: Color32, alpha: f64| {
+        // (No wider than the view.)
+        let wide = text.chars().count() as f32 * size * 0.4 * unit;
+        let size = size * unit * (view.width() * 0.94 / wide.max(1.0)).min(1.0);
+        let at = view.center() + vec2(0.0, down * unit);
+        let font = terminal(size);
+        let shade = at + vec2(2.0, 2.0) * unit;
+        painter.text(shade, Align2::CENTER_CENTER, text, font.clone(), Color32::BLACK.gamma_multiply(alpha as f32));
+        painter.text(at, Align2::CENTER_CENTER, text, font, colour.gamma_multiply(alpha as f32))
+    };
+    ink(-250.0, 124.0, "DEAD", Color32::from_rgb(232, 34, 24), words);
+    ink(-180.0, 40.0, said, Color32::WHITE, words);
+    // (Who is followed: for a little longer.)
+    ink(222.0, 44.0, killer, Color32::from_rgb(255, 150, 40), name_of_killer(t));
+    let word = ink(264.0, 32.0, "     to respawn", Color32::WHITE, 1.0);
+    let high = 40.0 * unit;
+    let at = egui::pos2(word.left() + 14.0 * unit, word.center().y);
+    let icon = Rect::from_center_size(at, vec2(high, high));
+    crate::key_hud::draw_mouse_button_icon(painter, icon, 1.0, true);
 }
 
 fn props(world: &World, h: Handle) -> Option<&fio_json::Map> {
@@ -303,15 +375,48 @@ impl App {
         self.watching.see(all, more.trim());
     }
 
+    /// `deathcam <killer or none> [| what is said]`, `deathcam off`.
+    pub(crate) fn cmd_deathcam(&mut self, a: &str) {
+        if !self.require_play("deathcam") {
+            return;
+        }
+        let (who, said) = a.split_once('|').unwrap_or((a, ""));
+        if let Some(s) = self.session.as_mut() {
+            s.deathcam = who.trim() != "off";
+        }
+        match who.trim() {
+            "" => self.log("Error", "Usage: deathcam <killer or none> [| what is said], deathcam off   (example: deathcam Gooch | Killed by Gooch with Pistol)"),
+            "off" => {
+                if self.watching.dying() {
+                    self.watching = Watching::default();
+                }
+            }
+            who => {
+                let killer = match fio_app::console::find_object(&self.ed.world, who) {
+                    Some(fio_world::ObjectRef::Thing(h)) => Some(h),
+                    _ => None,
+                };
+                self.watching.die(killer, said.trim());
+            }
+        }
+    }
+
     /// The frame's buttons, mouse and keys, if somebody spectates: what is
     /// left of them is the free flight's.
     pub(crate) fn feed_watching(
         &mut self,
+        s: &mut fio_sim::session::PlaySession,
         held: &mut fio_sim::session::Held,
         mouse: &mut (f64, f64),
         dt: f64,
     ) {
-        if !self.watching.on() {
+        if self.watching.dying() {
+            // A click is the game's: it brings them back.
+            if std::mem::take(&mut self.shot) {
+                s.queue_game_key(0, "Mouse1", true);
+                s.queue_game_key(0, "Mouse1", false);
+            }
+        } else if !self.watching.on() {
             return;
         }
         let space = std::mem::replace(&mut self.watching.space, held.jump);
@@ -407,7 +512,8 @@ impl App {
     }
 
     pub(crate) fn watched_has(&self) -> Option<Has> {
-        self.watching.at.and(self.watching.has)
+        let w = &self.watching;
+        w.at.filter(|_| !w.dying()).and(w.has)
     }
 }
 
@@ -432,6 +538,10 @@ mod tests {
             right: true,
             ..Asks::default()
         };
+        let space = Asks {
+            free: true,
+            ..Asks::default()
+        };
         let seen = |w: &Watching| (w.at, w.behind);
         w.ask(left, Some(who[2]), 0.1);
         assert_eq!(
@@ -441,23 +551,23 @@ mod tests {
         w.ask(left, Some(who[2]), 0.1);
         assert_eq!(seen(&w), (Some(who[0]), false));
         w.ask(right, None, 0.1);
-        assert_eq!((seen(&w), w.unseen()), ((Some(who[0]), true), None));
-        w.ask(right, None, 0.1);
-        assert_eq!(seen(&w), (Some(who[1]), true));
+        assert_eq!(seen(&w), (Some(who[2]), false));
+        // Space: from behind, where the buttons do the same, and away.
+        w.ask(space, None, 0.1);
+        assert_eq!((seen(&w), w.unseen()), ((Some(who[2]), true), None));
         w.ask(left, None, 0.1);
-        assert_eq!(seen(&w), (Some(who[1]), false));
+        assert_eq!(seen(&w), (Some(who[0]), true));
+        w.ask(space, None, 0.1);
+        assert_eq!(seen(&w), (None, false));
+        w.ask(left, None, 0.1);
+        assert_eq!(seen(&w), (Some(who[0]), false));
+        w.ask(right, None, 0.1);
         // Who leaves the match is watched no more.
         w.see(who[..1].to_vec(), "");
         assert_eq!(seen(&w), (None, false));
         w.ask(right, None, 0.1);
-        w.ask(
-            Asks {
-                free: true,
-                ..Asks::default()
-            },
-            None,
-            0.1,
-        );
+        w.ask(space, None, 0.1);
+        w.ask(space, None, 0.1);
         assert_eq!(w.at, None);
         w.see(Vec::new(), "");
         assert!(!w.on());
@@ -468,14 +578,7 @@ mod tests {
     fn the_camera_goes_back_behind_five_seconds_after_the_mouse() {
         let mut w = Watching::default();
         w.see(all(1), "");
-        w.ask(
-            Asks {
-                right: true,
-                ..Asks::default()
-            },
-            None,
-            0.0,
-        );
+        w.go(Some(all(1)[0]), true);
         let at = [0.0; 3];
         assert_eq!(w.turned(at, 1.0, 0.0, 0.1), [1.0, DOWN]);
         w.ask(
@@ -500,6 +603,27 @@ mod tests {
             last = a;
         }
         assert!((last - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_dead_follow_their_killer_and_look_round_only() {
+        let mut w = Watching::default();
+        let killer = all(1)[0];
+        w.die(Some(killer), "Killed by Gooch with Pistol");
+        assert_eq!([0.0, 3.0, 3.5, 9.0].map(words_of_death), [1.0, 1.0, 0.5, 0.0]);
+        assert_eq!([0.0, 8.0, 8.5, 9.0].map(name_of_killer), [1.0, 1.0, 0.5, 0.0]);
+        assert!(w.dying() && !w.on() && w.at() == Some(killer));
+        assert_eq!(w.unseen(), None);
+        w.turned([0.0; 3], 1.0, 0.0, 0.01);
+        let asks = Asks {
+            left: true,
+            right: true,
+            free: true,
+            mouse: (100.0, 0.0),
+        };
+        w.ask(asks, None, 0.01);
+        assert!(w.at() == Some(killer) && w.behind);
+        assert_ne!(w.turned([0.0; 3], 1.0, 0.0, 0.01)[0], 1.0);
     }
 
     #[test]

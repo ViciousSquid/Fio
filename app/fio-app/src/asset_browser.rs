@@ -304,7 +304,8 @@ pub fn is_preset_only_model(rel: &str) -> bool {
         Some(i) => &rel[i..],
         None => rel,
     };
-    fio_entities::prop::oil_barrel_variant(rel).is_some() || ENGINE_ONLY_MODELS.contains(&key)
+    // (With them their pictures: the property editor puts them on.)
+    key.starts_with("assets/models/Oil_Drum") || ENGINE_ONLY_MODELS.contains(&key)
 }
 
 /// A model tile's border colour by file type: GLB orange, OBJ green.
@@ -677,7 +678,7 @@ pub fn list(index: &AssetIndex, spec: &Spec, folder: &str, pack: Option<&str>, l
     rels.into_iter()
         .filter(|r| has_ext(r, exts))
         .map(|r| (join(folder, &r), r))
-        .filter(|(full, _)| !never_listed(full) && !(kind == Kind::Model && is_preset_only_model(full)))
+        .filter(|(full, _)| !never_listed(full) && !is_preset_only_model(full))
         .map(|(full, r)| Item::new(basename(&r).to_string(), full, kind))
         .collect()
 }
@@ -1222,6 +1223,7 @@ mod tests {
         assert!(is_wet_decal("assets/textures/decals/Wet_floor.png"));
         assert!(!is_wet_decal("assets/textures/wet.png"));
         assert!(is_preset_only_model("assets/models/Oil_Drum_Grey.obj"));
+        assert!(is_preset_only_model("assets/models/Oil_Drum_White_Texture.webp"));
         assert!(is_preset_only_model("assets/models/barrel_shard.obj"));
         assert!(is_preset_only_model(fio_entities::prop::STAND_MODEL_PATH));
         assert!(!is_preset_only_model("assets/models/ball.obj"));

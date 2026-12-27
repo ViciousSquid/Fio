@@ -261,7 +261,7 @@ impl KeyHud {
         alpha: f32,
     ) {
         if label == "RMB" {
-            draw_mouse_button_icon(painter, cap, alpha);
+            draw_mouse_button_icon(painter, cap, alpha, false);
             return;
         }
         if let Some(tex) = self.blank_key(painter.ctx(), root) {
@@ -591,7 +591,8 @@ fn text_width(painter: &Painter, text: &str, font: FontId) -> f32 {
 /// right button highlighted red, matching the in-world control artwork.
 /// Its complete visible bounds stay inside the same cap-height slot used
 /// by the existing keyboard-key pictures.
-fn draw_mouse_button_icon(painter: &Painter, cap: Rect, alpha: f32) {
+/// `left`: the left button instead, everything the other way round.
+pub(crate) fn draw_mouse_button_icon(painter: &Painter, cap: Rect, alpha: f32, left_button: bool) {
     let fade = |colour: Color32| colour.gamma_multiply(alpha);
     let h = cap.height();
     let body_h = h * 0.84;
@@ -603,21 +604,22 @@ fn draw_mouse_button_icon(painter: &Painter, cap: Rect, alpha: f32) {
     let bottom = centre.y + body_h * 0.5;
     let middle = top + body_h * 0.52;
     let radius = body_w * 0.5;
+    let turned = |x: f32| if left_button { 2.0 * centre.x - x } else { x };
     let mouse = Rect::from_min_max(pos2(left, top), pos2(right, bottom));
 
     // Mouse shell and the red, rounded upper-right button.
     painter.rect_filled(mouse, radius, fade(Color32::from_rgb(76, 77, 79)));
     let mut red_button = Vec::with_capacity(12);
     red_button.push(pos2(centre.x, top));
-    red_button.push(pos2(right - radius, top));
+    red_button.push(pos2(turned(right - radius), top));
     for step in 0..=8 {
         let angle = -std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_2 * step as f32 / 8.0;
         red_button.push(pos2(
-            right - radius + radius * angle.cos(),
+            turned(right - radius + radius * angle.cos()),
             top + radius + radius * angle.sin(),
         ));
     }
-    red_button.push(pos2(right, middle));
+    red_button.push(pos2(turned(right), middle));
     red_button.push(pos2(centre.x, middle));
     painter.add(egui::Shape::convex_polygon(
         red_button,
@@ -650,22 +652,22 @@ fn draw_mouse_button_icon(painter: &Painter, cap: Rect, alpha: f32) {
     let rays = Stroke::new((h * 0.055).max(1.0), fade(Color32::from_rgb(70, 70, 72)));
     painter.line_segment(
         [
-            pos2(right + h * 0.025, top + h * 0.08),
-            pos2(right + h * 0.15, top - h * 0.015),
+            pos2(turned(right + h * 0.025), top + h * 0.08),
+            pos2(turned(right + h * 0.15), top - h * 0.015),
         ],
         rays,
     );
     painter.line_segment(
         [
-            pos2(right + h * 0.09, top + h * 0.25),
-            pos2(right + h * 0.23, top + h * 0.16),
+            pos2(turned(right + h * 0.09), top + h * 0.25),
+            pos2(turned(right + h * 0.23), top + h * 0.16),
         ],
         rays,
     );
     painter.line_segment(
         [
-            pos2(right + h * 0.10, top + h * 0.43),
-            pos2(right + h * 0.23, top + h * 0.43),
+            pos2(turned(right + h * 0.10), top + h * 0.43),
+            pos2(turned(right + h * 0.23), top + h * 0.43),
         ],
         rays,
     );

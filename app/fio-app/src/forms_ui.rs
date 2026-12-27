@@ -2320,7 +2320,7 @@ fn row(
             use fio_entities::prop::{oil_barrel_variant, OIL_BARREL_VARIANTS};
             label_cell(ui, "Variant", enabled);
             if b.get("explosive").is_some_and(Value::truthy) {
-                let t = "A barrel that explodes is always red, with a fire sign on it.\nUntick Explodes for the others: blue, orange, avocado, black,\nwhite and rusted.";
+                let t = "A barrel that explodes is always red, with a fire sign on it.\nUntick Explodes for the others: blue, orange, avocado, black\nand white.";
                 combo_tip(ui, "barrel-red", 120.0, &mut 0, &["Red"], false, t);
                 return;
             }

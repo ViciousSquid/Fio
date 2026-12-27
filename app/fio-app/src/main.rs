@@ -209,6 +209,7 @@ mod settings_ui;
 #[cfg(test)]
 mod settings_ui_tests;
 mod sheet2d;
+mod curtain;
 mod splash;
 mod split_screen;
 #[cfg(test)]
@@ -397,6 +398,8 @@ pub(crate) struct App {
     closed_down: bool,
     /// The map being read (`loading.rs`).
     pub(crate) loading: Option<loading::Loading>,
+    /// What hides a game until its menu is up (`curtain.rs`).
+    pub(crate) curtain: Option<curtain::Curtain>,
     /// A game package named on the command line: played once there is a
     /// window to play it in.
     package_at_start: Option<PathBuf>,
@@ -777,7 +780,7 @@ impl App {
         let ticks = run && s.gameplay.state.commands_due == 0;
         let mut mouse = std::mem::take(&mut self.mouse);
         let before = self.watching.at().and(self.play_cam);
-        self.feed_watching(&mut held, &mut mouse, if run { dt } else { 0.0 });
+        self.feed_watching(&mut s, &mut held, &mut mouse, if run { dt } else { 0.0 });
         let freed = before.filter(|_| self.watching.at().is_none());
         let (mut dx, dy) = mouse;
         dx += self.opts.turn;
@@ -1621,6 +1624,7 @@ impl App {
                 ui.ctx().request_repaint_after(next);
             }
             self.draw_ui(ui);
+            self.draw_curtain(ui.ctx());
             self.loading_panel(ui.ctx());
             self.console_log.watch_letters(ui.ctx());
         });
@@ -2160,7 +2164,9 @@ impl ApplicationHandler for App {
                 // A dead player's click does nothing (`mousePressEvent`).
                 if !self.fio_tab_click()
                     && !self.hud_click()
-                    && (!self.play_hud.state.dead || self.gui_play.points())
+                    && (!self.play_hud.state.dead
+                        || self.gui_play.points()
+                        || self.watching.dying())
                 {
                     self.shot = true;
                     self.gui_play.held = self.pointing;
@@ -2607,6 +2613,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         pointer_at: egui::Pos2::ZERO,
         closed_down: false,
         loading: None,
+        curtain: None,
         package_at_start: None,
         package: None,
         game_code: Default::default(),
@@ -3273,6 +3280,7 @@ fn main() {
         pointer_at: egui::Pos2::ZERO,
         closed_down: false,
         loading: None,
+        curtain: None,
         package_at_start: None,
         package: None,
         game_code: Default::default(),

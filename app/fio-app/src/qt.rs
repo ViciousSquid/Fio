@@ -216,6 +216,15 @@ pub fn install_fonts(ctx: &egui::Context, root: &std::path::Path, points: f32) {
     }
     defs.families
         .insert(FontFamily::Name("mono-bold".into()), mono_bold);
+    // The terminals' font, which Multiplayer's menu has: for what is said to
+    // the dead and to who watches.
+    let mut terminal = defs.families[&FontFamily::Proportional].clone();
+    if let Ok(vt) = std::fs::read(root.join("assets/fonts/VT323-Regular.ttf")) {
+        let vt = std::sync::Arc::new(egui::FontData::from_owned(vt));
+        defs.font_data.insert("VT323".into(), vt);
+        terminal.insert(0, "VT323".into());
+    }
+    defs.families.insert(FontFamily::Name("terminal".into()), terminal);
     // The Play HUD's fonts (`_HUD_FONT_FILES`), as families "hud1".."hud4"
     // falling back on the proportional ones for what they lack (the ammo's
     // infinity sign), as Qt falls back.

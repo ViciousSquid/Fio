@@ -384,6 +384,13 @@ pub struct PlaySession {
     pub ticks: u64,
     /// The players run, and walk with Shift held (`always_run`; Rust only).
     pub always_run: bool,
+    /// What hits took, over heads (`damage_numbers`; Rust only).
+    pub hurt_numbers: crate::hurt_numbers::HurtNumbers,
+    /// The dead player's camera follows their killer: a click is the game's,
+    /// whether the map lists it or not (`deathcam`; Rust only).
+    pub deathcam: bool,
+    /// No ? and ! over monsters' heads (`alert_marks off`; Rust only).
+    pub no_alert_marks: bool,
     /// What this Play's random numbers come from.
     pub seed: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
@@ -591,6 +598,15 @@ fn begin_random(
 }
 
 impl PlaySession {
+    /// `damage_numbers`: from now on, against the health everybody has now.
+    pub fn show_hurt(&mut self, world: &World, on: bool) {
+        self.hurt_numbers = Default::default();
+        self.hurt_numbers.on = on;
+        let players = self.players.iter().map(|p| p.vitals.health);
+        let monsters = self.monsters.handles();
+        self.hurt_numbers.tick(world, monsters, players, 0.0);
+    }
+
     /// From here on its random numbers are those of `seed`.
     pub fn reseed(&mut self, seed: u64) {
         self.seed = seed;
@@ -751,6 +767,9 @@ impl PlaySession {
             keys_from: crate::game_keys::giver(world),
             ticks: 0,
             always_run: false,
+            hurt_numbers: Default::default(),
+            no_alert_marks: false,
+            deathcam: false,
             clock: CLOCK_START,
             write_log,
             gameplay,
@@ -2137,6 +2156,9 @@ impl PlaySession {
             self.pickups.tick(&mut cx, TICK_DT);
             self.pickups.monsters_take(&mut cx, &mut self.monsters);
         }
+        let monsters = self.monsters.handles();
+        let players = self.players.iter().map(|p| p.vitals.health);
+        self.hurt_numbers.tick(world, monsters, players, TICK_DT);
         tally::stage("monsters: left behind");
         // What the monsters that have died carried, for this session.
         for (pos, kit) in self.monsters.left_behind(world, &mut self.write_log) {

@@ -83,7 +83,7 @@ pub const STYLES: [&str; 2] = ["modern", "terminal"];
 
 /// `GUI_INPUTS`: `(name, description, takes a parameter)`.
 pub const GUI_INPUTS: [(&str, &str, bool); 23] = [
-    ("SetGuiText", "Set an element's text (param: \"element,text\"; \\n: new line)", true),
+    ("SetGuiText", "Set an element's text (param: \"element,text\"; \\n: new line); of an image: the picture it shows", true),
     ("ShowElement", "Show an element (param: element name)", true),
     ("HideElement", "Hide an element (param: element name)", true),
     ("EnableElement", "Let a button or list be used (param: element name)", true),
@@ -1554,7 +1554,9 @@ pub fn apply_input(layout: &mut Map, input_lower: &str, param: &str) -> bool {
             let (target, text) = split_param(param);
             if let Some(i) = find_element(layout, &target) {
                 if let Some(Value::Object(e)) = elements_mut(layout).and_then(|v| v.get_mut(i)) {
-                    e.insert("text", Value::Str(text));
+                    // (An image's "text" is the picture it shows; Rust only.)
+                    let key = if kind_of(e) == "image" { "image" } else { "text" };
+                    e.insert(key, Value::Str(text));
                     changed = true;
                 }
             }

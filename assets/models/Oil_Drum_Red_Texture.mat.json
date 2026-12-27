@@ -4,11 +4,6 @@
   "emission": 1.0,
   "emission_mask": null,
   "emission_threshold": null,
-  "generated": {
-    "params_sha256": "22b989da35f752d8f1358b3a79a30ed8faaa9ba02637cd245a307e4d688aa1d3",
-    "source_sha256": "4bf6357ae1c181ef6df04c8a0d3e28e48dd0eab40f13615198b3fd0c4ebe485d",
-    "version": 1
-  },
   "height_strength": 0.5,
   "invert": false,
   "metal": 0.9,

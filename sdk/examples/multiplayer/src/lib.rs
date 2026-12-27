@@ -27,7 +27,7 @@ mod settings;
 mod spots;
 
 use brain::{Bot, Busy, Case, Kind, Supply, Task, Want};
-use fio_game_sdk::{game, Fio, Game, Hit, Near, Object};
+use fio_game_sdk::{game, Fio, Game, Hit, HitKind, Near, Object};
 use flags::{At, Event, Flag, Toucher};
 use lessons::Book;
 use mind::{Last, Mind};
@@ -154,17 +154,18 @@ const OPTIONS: [&str; 6] = [
 /// The colour of what has just been changed in the menu.
 const CHANGED: &str = "#46be64";
 /// The menu's rows for a match, from the top.
-pub const ROWS: [&str; 11] = [
-    "Game", "Humans", "Arena", "Map", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time",
+pub const ROWS: [&str; 10] = [
+    "Game", "Humans", "Arena", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time",
 ];
-/// The menu has room for as many arenas; the others come as one goes along.
+/// The list of arenas shows as many at once; the others come as one goes along.
 pub const ARENAS_SHOWN: usize = 6;
 /// Whether the row `name` is a slider, else how many buttons the map has for
 /// it.
 fn parts(name: &str) -> (bool, usize) {
     match name {
-        "Map" | "Bots" | "Limit" | "Time" => (true, 0),
-        "Arena" => (false, ARENAS_SHOWN),
+        "Bots" | "Limit" | "Time" => (true, 0),
+        // (A list that opens: [`Multiplayer::show_arenas`].)
+        "Arena" => (false, 0),
         "Mode" => (false, 5),
         "Skill" => (false, 3),
         "Side" | "Humans" | "Kinds" => (false, 2),
@@ -181,6 +182,10 @@ const LABEL: usize = 210;
 const WIDE: usize = 680;
 const PITCH: usize = 62;
 const ROOM: usize = 560;
+/// The row of the chosen arena is so much higher, for its picture; a line of
+/// the open list is so high at most.
+const TALLER: usize = 34;
+const ARENA: usize = 76;
 /// How many of `all` buttons stand side by side.
 fn a_line(all: usize) -> usize {
     match all {
@@ -208,6 +213,8 @@ const BOT_UP: f64 = 96.0;
 const PLAYER_UP: f64 = 50.0;
 const SUPPLY_UP: f64 = 50.0;
 const FLAG_UP: f64 = 50.0;
+/// A dead player who does not click is back after so many ticks.
+const PLAYER_WAITS: u32 = 30 * TICKS as u32;
 /// Whoever has a flag is this colour.
 const GOLD: &str = "[255, 200, 40]";
 /// Fio's word for the players' own side; the other team is just another.
@@ -247,6 +254,8 @@ struct Fighter {
     out: bool,
     /// Dead, and back in so many ticks.
     away: Option<u32>,
+    /// What it was last hurt with.
+    hurt_with: &'static str,
     /// Ticks for which nothing hurts it.
     safe: u32,
     /// The weapons it has besides the pistol ([`brain::SHOTGUN`]).
@@ -313,6 +322,8 @@ struct Multiplayer {
     /// As the menu has them: they count from the next match on.
     chosen: Settings,
     arenas: Vec<Arena>,
+    /// The list of them is open, from so many on.
+    listed: Option<usize>,
     // What a saved game keeps besides.
     phase: Phase,
     /// Ticks of the match so far, or since it was over.
@@ -473,6 +484,8 @@ impl Multiplayer {
         (self.settings, self.arenas) = (settings, arenas);
         fio.helpers(1);
         fio.command("always_run on");
+        fio.command("damage_numbers on");
+        fio.command("alert_marks off");
         for output in [
             "OnDeath",
             "OnPlayerDeath",
@@ -1059,6 +1072,9 @@ impl Multiplayer {
         let safe = ticks(self.settings.protection);
         let f = &mut self.fighters[i];
         (f.away, f.safe, f.arms, f.wants) = (None, safe, 0, Want::Fight);
+        if f.id == "!player" {
+            fio.command("deathcam off");
+        }
         (f.mind.view, f.mind.goes) = (None, None);
         f.bare = if f.bot { BARE } else { 0 };
         let Some((start, _, spot)) = self.spots.get(spot) else {
@@ -1099,7 +1115,11 @@ impl Multiplayer {
             return;
         }
         self.calm(fio, victim);
-        let wait = ticks(self.settings.respawn);
+        // (A player clicks to come back, and sees to it before long.)
+        let wait = match self.fighters[victim].id.as_str() {
+            "!player" => PLAYER_WAITS,
+            _ => ticks(self.settings.respawn),
+        };
         let v = &mut self.fighters[victim];
         (v.deaths, v.away) = (v.deaths + 1, Some(wait));
         let died = v.title.clone();
@@ -1117,6 +1137,20 @@ impl Multiplayer {
                 format!("{died} died")
             }
         };
+        let with = self.fighters[victim].hurt_with;
+        let said = match (killer, with) {
+            (Some(k), "") if k != victim => format!("Killed by {}", self.fighters[k].title),
+            (Some(k), _) if k != victim => {
+                format!("Killed by {} with {with}", self.fighters[k].title)
+            }
+            (_, "a fall" | "") => "Killed by a fall".into(),
+            (_, _) => format!("Killed by your own {with}"),
+        };
+        if self.fighters[victim].id == "!player" {
+            let who = killer.filter(|&k| k != victim).map(|k| &self.fighters[k].id);
+            let who = who.map_or("none", |id| id);
+            fio.command(&format!("deathcam {who} | {said}"));
+        }
         self.tell(fio, line);
         self.let_fall(fio, victim);
         self.show_status(fio);
@@ -1385,6 +1419,10 @@ impl Multiplayer {
                         lines.push(format!("Haste: {}", f.haste.div_ceil(TICKS as u32)));
                     }
                     let Some(left) = f.away else { continue };
+                    // (Fio shows who killed them, and that a click brings them back.)
+                    if f.id == "!player" {
+                        continue;
+                    }
                     let (who, are) = if f.id == "!player" {
                         ("You", "are")
                     } else {
@@ -1401,6 +1439,65 @@ impl Multiplayer {
         self.write(fio, STATUS, "status", &lines.join("\\n"));
     }
 
+    /// The chosen arena, its name and its picture, at `place`; and, when it
+    /// is open, the list of all below it. `None`: neither is to be seen.
+    fn show_arenas(&self, fio: &Fio, place: Option<[usize; 4]>) {
+        let menu = self.screens[MENU];
+        let show = |on: bool, element: &str| {
+            let input = if on { "ShowElement" } else { "HideElement" };
+            fio.input(menu, input, element);
+        };
+        let put = |element: &str, [x, y, w, h]: [usize; 4]| {
+            show(true, element);
+            fio.input(menu, "MoveElement", &format!("{element},{x},{y},{w},{h}"));
+        };
+        let line = |button: &str, picture: &str, arena: usize, [x, y, w, h]: [usize; 4]| {
+            let is = self.arenas.get(arena);
+            let file = is.map_or(&self.arena, |a| &a.file);
+            let title = is.map_or("This map", |a| &a.title).to_uppercase();
+            put(button, [x, y, w, h]);
+            let wide = (h - 8) * 16 / 9;
+            put(picture, [x + 4, y + 4, wide, h - 8]);
+            self.write(fio, MENU, picture, &format!("maps/{file}"));
+            // (The name stands beside the picture.)
+            let name = format!("{button}Name");
+            put(&name, [x + wide + 24, y, w - wide - 84, h]);
+            self.write(fio, MENU, &name, &title);
+        };
+        let Some([x, y, w, h]) = place else {
+            for element in ["ArenaPick", "ArenaPickName", "ArenaPicture", "ArenaArrow", "ArenaUp", "ArenaDown"] {
+                show(false, element);
+            }
+            for n in 1..=ARENAS_SHOWN {
+                show(false, &format!("Arena{n}"));
+                show(false, &format!("Arena{n}Picture"));
+                show(false, &format!("Arena{n}Name"));
+            }
+            return;
+        };
+        line("ArenaPick", "ArenaPicture", self.chosen.arena, [x, y, w, h]);
+        put("ArenaArrow", [x + w - 46, y + h / 2 - 11, 26, 22]);
+        let Some(from) = self.listed else { return };
+        let all = self.arenas.len();
+        let (top, seen) = (y + h + 6, all.min(ARENAS_SHOWN));
+        let high = ((TOP + ROOM - top) / seen.max(1)).min(ARENA);
+        // (Room for the two buttons, when there are more.)
+        let w = if all > seen { w - 60 } else { w };
+        for n in 0..seen {
+            let button = format!("Arena{}", n + 1);
+            let at = [x, top + n * high, w, high - 4];
+            line(&button, &format!("{button}Picture"), from + n, at);
+        }
+        if all > seen {
+            let half = seen * high / 2;
+            put("ArenaUp", [x + w + 6, top, 54, half - 4]);
+            put("ArenaDown", [x + w + 6, top + half, 54, half - 4]);
+        }
+        if let Some(n) = self.chosen.arena.checked_sub(from).filter(|n| *n < seen) {
+            fio.input(menu, "ChooseCharacter", &format!("Arena{}", n + 1));
+        }
+    }
+
     fn show_menu(&self, fio: &Fio) {
         let menu = self.screens[MENU];
         let shown = |on: bool, element: &str| {
@@ -1412,14 +1509,18 @@ impl Multiplayer {
         };
         let rows = self.chosen.rows(&self.arenas);
         let lines = |r: &Row| match &r.shown {
+            Shown::Pick { .. } if r.name == "Arena" => 1,
             Shown::Pick { options, .. } => options.len().div_ceil(a_line(options.len())),
             Shown::Slide { .. } => 1,
         };
-        let pitch = (ROOM / rows.iter().map(lines).sum::<usize>()).min(PITCH);
+        let pitch = ((ROOM - TALLER) / rows.iter().map(lines).sum::<usize>()).min(PITCH);
         let high = pitch - 12;
         let mut y = TOP;
+        self.show_arenas(fio, None);
         for name in ROWS {
-            let row = rows.iter().find(|r| r.name == name);
+            // (What is below the open list is under it.)
+            let below = y > TOP && self.listed.is_some() && !matches!(name, "Humans" | "Arena");
+            let row = rows.iter().find(|r| r.name == name && !below);
             shown(row.is_some(), &format!("{name}Label"));
             let (slides, most) = parts(name);
             if slides {
@@ -1441,6 +1542,11 @@ impl Multiplayer {
             put(&format!("{name}Label"), [LEFT, y, LABEL, high]);
             let at = LEFT + LABEL;
             match &row.shown {
+                Shown::Pick { .. } if name == "Arena" => {
+                    put("ArenaLabel", [LEFT, y, LABEL, high + TALLER]);
+                    self.show_arenas(fio, Some([at, y, WIDE, high + TALLER]));
+                    y += TALLER;
+                }
                 Shown::Slide { at: to, text } => {
                     put(name, [at, y + high / 2 - 17, WIDE - 160, 34]);
                     put(&format!("{name}Value"), [at + WIDE - 140, y, 170, high]);
@@ -1466,9 +1572,6 @@ impl Multiplayer {
         let arena = self.arenas.get(self.chosen.arena);
         let file = arena.map_or(&self.arena, |a| &a.file);
         fio.input(menu, "SetGuiBackground", &format!("maps/{file}"));
-        let (title, about) = arena.map_or(("This map", ""), |a| (&a.title, &a.about));
-        self.write(fio, MENU, "ArenaName", &title.to_uppercase());
-        self.write(fio, MENU, "ArenaAbout", about);
         // One NEXT for each: Fio hosts by the player's own press of it.
         let game = self.chosen.game;
         for (next, of) in [
@@ -1564,6 +1667,33 @@ impl Multiplayer {
     // The menu and the keys.
 
     fn pressed(&mut self, fio: &Fio, button: &str) {
+        // The list of arenas: it closes on whatever else is pressed.
+        let open = self.listed.take();
+        let last = self.arenas.len().saturating_sub(ARENAS_SHOWN);
+        match (button, open) {
+            ("ArenaPick", None) => {
+                self.listed = Some(self.chosen.arena.saturating_sub(2).min(last));
+                return self.show_menu(fio);
+            }
+            ("ArenaPick", _) => return self.show_menu(fio),
+            ("ArenaUp", Some(from)) => {
+                self.listed = Some(from.saturating_sub(ARENAS_SHOWN - 1));
+                return self.show_menu(fio);
+            }
+            ("ArenaDown", Some(from)) => {
+                self.listed = Some((from + ARENAS_SHOWN - 1).min(last));
+                return self.show_menu(fio);
+            }
+            (_, Some(from)) => {
+                let n = button.strip_prefix("Arena").and_then(|n| n.parse::<usize>().ok());
+                if let Some(n) = n {
+                    self.chosen.set_row("Arena", from + n.max(1) - 1, &self.arenas);
+                    self.show_menu(fio);
+                    return self.light(fio, "ArenaPickName");
+                }
+            }
+            _ => {}
+        }
         match button {
             "Play" => return self.go(fio),
             "Other" => self.whose = 1 - self.whose,
@@ -2618,8 +2748,16 @@ impl Game for Multiplayer {
         }
     }
 
-    fn key(&mut self, fio: &Fio, _player: Object, key: &str, down: bool) {
+    fn key(&mut self, fio: &Fio, player: Object, key: &str, down: bool) {
         match key {
+            // A click brings the dead back.
+            "Mouse1" if down && self.phase == Phase::Fighting => {
+                let me = self.place_of(player);
+                if let Some(i) = me.filter(|&i| self.fighters[i].away.is_some()) {
+                    self.bring_back(fio, i);
+                    self.show_status(fio);
+                }
+            }
             "R" if down && self.phase != Phase::Waiting => {
                 self.chosen.arena = self.settings.arena;
                 self.begin_match(fio);
@@ -2659,6 +2797,17 @@ impl Game for Multiplayer {
             let (at, now) = (shooter.floor(), self.ticks);
             self.fighters[v].mind.notice(a, at, now);
         }
+        let flies = attacker.is_some_and(|a| self.fighters[a].flies);
+        self.fighters[v].hurt_with = match (hit.kind, hit.weapon) {
+            (HitKind::Fall, _) => "a fall",
+            (_, "gun3") => "Rocket Launcher",
+            (_, "gun2") => "Shotgun",
+            (HitKind::Explosion, _) => "Exploding Barrel",
+            (HitKind::Impact | HitKind::Crush, _) => "Thrown Object",
+            (HitKind::Melee, _) => "Bite",
+            _ if flies => "Projectile",
+            _ => "Pistol",
+        };
         let bot = attacker.map(|a| &self.fighters[a]).filter(|a| a.bot);
         hit.damage * bot.map_or(1.0, |a| a.skill.damage())
     }

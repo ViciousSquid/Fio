@@ -519,6 +519,17 @@ impl Baker {
         self.map_picture.2.as_ref().map(|p| Picture::clone(p))
     }
 
+    /// What an image element shows, `w` by `h`: a picture, or that of a map
+    /// (`maps/fortress`; Rust only), cut to fit.
+    fn fitted(&mut self, name: &str, w: u32, h: u32) -> Option<Picture> {
+        if name.starts_with("maps/") {
+            let ends = fio_format::package::MAP_PICTURES;
+            let found = ends.iter().find_map(|end| self.image(&format!("{name}{end}")));
+            return found.map(|p| covering(&p, w, h));
+        }
+        self.image(name).map(|p| p.resized(w, h))
+    }
+
     /// A screen that is off, or whose image is missing: [`DARK_SCREEN`]
     /// (Rust-only, the owner's picture; Python's is one dark colour).
     fn dark(&mut self, w: u32, h: u32) -> Picture {
@@ -745,7 +756,7 @@ impl Baker {
                     symbol(pic, &name, r, rgba(tint), count);
                     return;
                 }
-                let Some(src) = self.image(&name) else {
+                let Some(mut fitted) = self.fitted(&name, (x1 - x0) as u32, (y1 - y0) as u32) else {
                     if !name.is_empty() {
                         let p = self.dark((x1 - x0) as u32, (y1 - y0) as u32);
                         pic.composite(&p, x0.round() as i32, y0.round() as i32);
@@ -754,7 +765,6 @@ impl Baker {
                     pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, [120, 120, 130, 255], 1.0);
                     return;
                 };
-                let mut fitted = src.resized((x1 - x0) as u32, (y1 - y0) as u32);
                 if tint != [255, 255, 255] {
                     for p in fitted.px.chunks_exact_mut(4) {
                         for k in 0..3 {

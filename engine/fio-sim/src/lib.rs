@@ -30,6 +30,7 @@ pub mod groups;
 pub mod gui;
 pub mod gui_edit;
 pub mod gui_models;
+pub mod hurt_numbers;
 pub mod gui_on_screen;
 pub mod gui_runtime;
 pub mod hd_sky;

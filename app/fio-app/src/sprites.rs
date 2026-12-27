@@ -2138,7 +2138,8 @@ impl Sprites {
             }
         }
         // What each alerted monster has noticed, over its head.
-        for (row, icon) in table.alerts() {
+        let alerts = table.alerts().filter(|_| !s.no_alert_marks);
+        for (row, icon) in alerts {
             let Some(name) = ALERT_ICONS.get(usize::from(icon).wrapping_sub(1)) else {
                 continue;
             };
@@ -2173,6 +2174,40 @@ impl Sprites {
             let rise = tall * 0.5 + ALERT_ICON_GAP + f64::from(ABOVE_SIZE[1]) * 0.5;
             let at = [at[0], at[1] + rise, at[2]].map(|v| v as f32);
             play.push(SpriteInstance::billboard(at, ABOVE_SIZE, t));
+        }
+        // What hits took, over the heads of those they hit.
+        for (who, lines) in s.hurt_numbers.shown() {
+            use fio_sim::hurt_numbers::Whose;
+            let there = match who {
+                Whose::Player(n) => place(n).map(|(at, tall)| (at, tall, !s.players[n].above.is_empty())),
+                Whose::Monster(h) => table.row(h).filter(|r| table.visible(*r)).map(|r| {
+                    let wears = table.worn().any(|(row, _, above)| row == r && !above.is_empty());
+                    (table.pos(r), f64::from(table.sprite_size(r)[1]), wears)
+                }),
+            };
+            let Some((at, tall, wears)) = there else {
+                continue;
+            };
+            // (All eleven are loaded at once, before the next hit.)
+            let signs: [_; 11] = std::array::from_fn(|n| tex(&hurt_picture(n)));
+            let wears = if wears { ABOVE_SIZE[1] } else { 0.0 };
+            let foot = (tall * 0.5 + ALERT_ICON_GAP) as f32 + wears;
+            let at = at.map(|v| v as f32);
+            for line in lines {
+                let up = foot + HURT_SIZE[1] * (2.5 - line.down as f32);
+                let digits = line.took.to_string();
+                let across = HURT_SIZE[0] * digits.len() as f32 * 0.5;
+                let digits = digits.bytes().map(|d| usize::from(d - b'0'));
+                for (n, sign) in std::iter::once(10).chain(digits).enumerate() {
+                    if let Some(t) = signs[sign] {
+                        play.push(SpriteInstance {
+                            alpha: line.alpha as f32,
+                            offset: [HURT_SIZE[0] * n as f32 - across, up],
+                            ..SpriteInstance::billboard(at, HURT_SIZE, t)
+                        });
+                    }
+                }
+            }
         }
         // Where a pickup that says so was: the seconds until it is back.
         for &(h, left) in s.pickups.coming_back() {
@@ -2542,6 +2577,17 @@ const COUNT_HIGH: f32 = 48.0;
 /// The picture of the digit `n` of the seconds a pickup is still away.
 pub fn count_picture(n: usize) -> String {
     format!("assets/sprites/count/{n}.png")
+}
+
+/// The size of a digit of what a hit took.
+const HURT_SIZE: [f32; 2] = [12.0, 20.0];
+
+/// The picture of the digit `n` of what a hit took; 10: the minus.
+pub fn hurt_picture(n: usize) -> String {
+    match n {
+        10 => "assets/sprites/count/hurt_minus.png".into(),
+        n => format!("assets/sprites/count/hurt_{n}.png"),
+    }
 }
 
 /// The digits of `left` seconds where a pickup `high` was: each one, its size

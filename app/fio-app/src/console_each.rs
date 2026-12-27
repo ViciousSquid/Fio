@@ -713,6 +713,33 @@ impl App {
     }
 
     /// `always_run [on|off]`: Shift is for walking.
+    /// `damage_numbers [on|off]`, `alert_marks [on|off]`: what is seen over
+    /// heads in Play.
+    pub(crate) fn cmd_marks(&mut self, cmd: &str, a: &str) {
+        if !self.require_play(cmd) {
+            return;
+        }
+        let Some(s) = self.session.as_mut() else {
+            return;
+        };
+        let hurt = cmd == "damage_numbers";
+        let is = if hurt { s.hurt_numbers.on } else { !s.no_alert_marks };
+        let on = match a.trim() {
+            "on" => true,
+            "off" => false,
+            "" => !is,
+            _ => {
+                return self.log("Error", format!("Usage: {cmd} [on|off]   (example: {cmd} on)"))
+            }
+        };
+        if hurt {
+            s.show_hurt(&self.ed.world, on);
+        } else {
+            s.no_alert_marks = !on;
+        }
+        self.log("Info", format!("{cmd}: {}", if on { "on" } else { "off" }));
+    }
+
     pub(crate) fn cmd_always_run(&mut self, a: &str) {
         if !self.require_play("always_run") {
             return;

@@ -1267,6 +1267,9 @@ impl App {
             self.nav_show_view(ui, one, two.map(|(_, half)| half));
             self.draw_big_world(&painter, one);
             self.console_pick_frame(&painter, one, point);
+            if self.watching.dying() {
+                self.play_hud.state.death = None;
+            }
             if let Some(cam) = self.play_cam {
                 self.play_hud.draw(
                     &painter,

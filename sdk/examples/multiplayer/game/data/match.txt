@@ -10,7 +10,7 @@
 game           single
 mode           free
 bots           4
-mixed          no
+mixed          yes
 skill          normal
 frag_limit     0
 team_limit     0

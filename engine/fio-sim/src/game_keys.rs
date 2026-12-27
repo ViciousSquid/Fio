@@ -201,6 +201,7 @@ impl PlaySession {
                 continue;
             }
             let listed = GameKeys::read(self.game_keys(world)).keys;
+            let clicks = self.deathcam && place == 0;
             self.players.act_as(place);
             let player = match self.players.acting_id() {
                 0 => fio_logic::PLAYER_TOKEN.to_string(),
@@ -210,7 +211,7 @@ impl PlaySession {
                 let held = &mut self.players.me().keys_down;
                 // Down once, and up only after it.
                 match (held.iter().position(|k| *k == key), down) {
-                    (None, true) if listed.contains(&key) => held.push(key),
+                    (None, true) if listed.contains(&key) || (clicks && key == "Mouse1") => held.push(key),
                     (Some(at), false) => {
                         held.remove(at);
                     }

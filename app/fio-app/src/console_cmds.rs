@@ -291,6 +291,8 @@ impl App {
             "above" => self.cmd_above(a),
             "spectate" => self.cmd_spectate(a),
             "always_run" => self.cmd_always_run(a),
+            "deathcam" => self.cmd_deathcam(a),
+            "damage_numbers" | "alert_marks" => self.cmd_marks(&cmd, a),
             "sound" => self.cmd_sound(a),
             "pause" => self.cmd_pause(a),
             "each" => self.cmd_each(a, from_map),

@@ -3522,7 +3522,7 @@ pub fn shows_animation_tab(p: &Map) -> bool {
 /// collectible's own) at 32 x 32.
 pub fn set_representation(p: &mut Map, model: bool) {
     use fio_entities::prop::{
-        collect_sprite_path, model_settings, DEFAULT_MODEL_PATH, PICKUP_SPRITE,
+        collect_sprite_path, DEFAULT_MODEL_PATH, PICKUP_SPRITE,
     };
     set_thing(
         p,
@@ -3531,9 +3531,7 @@ pub fn set_representation(p: &mut Map, model: bool) {
     );
     if model {
         if !p.get("model_path").is_some_and(Value::truthy) {
-            for (k, v) in model_settings(DEFAULT_MODEL_PATH).unwrap_or_default() {
-                set_thing(p, k, v);
-            }
+            choose_model(p, DEFAULT_MODEL_PATH);
         }
     } else {
         let sprite = if p.get("collect_enabled").is_some_and(Value::truthy) {
@@ -3585,6 +3583,16 @@ pub fn choose_model(p: &mut Map, path: &str) {
         if *k == "model_path" {
             *v = Value::Str(path.into());
         }
+    }
+    // A barrel's mass comes with it and goes with it; one that was given
+    // another mass keeps that.
+    let was = fio_entities::prop::is_barrel(&text_of(p, "model_path", ""));
+    let is = fio_entities::prop::is_barrel(path);
+    let own = Value::Float(fio_entities::prop::BARREL_MASS);
+    settings.retain(|(k, _)| *k != "mass" || (!was && p.contains_key("mass")));
+    if was && !is && p.get("mass") == Some(&own) {
+        let standard = fio_entities::prop::STANDARD_MASS;
+        settings.push(("mass", Value::Float(standard)));
     }
     for (k, v) in settings {
         set_thing(p, k, v);

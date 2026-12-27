@@ -476,7 +476,7 @@ impl App {
             400.0f32.min((window.width() - 24.0).max(160.0)),
             92.0f32.min((window.height() - 24.0).max(60.0)),
         );
-        let panel = Rect::from_center_size(window.center(), size);
+        let panel = Rect::from_center_size(self.loading_at(window, size), size);
         let p = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Debug,
             egui::Id::unique("loading"),
