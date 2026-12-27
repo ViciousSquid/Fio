@@ -2,7 +2,7 @@
 
 # Player Start
 
-A **Player Start** (`type: "playerstart"`) is where the player spawns when Play begins or a world is entered. A world needs at least one: with none, Play is refused with a "No Player Start" message and the editor stays as it was. Place one with 2D view right-click on empty space → **PlayerStart**. In the editor it is drawn as a player-sized model (`assets/editor/playerstart.obj`), never in Play.
+A **Player Start** (`type: "playerstart"`) is where the player spawns when Play begins or a world is entered. A world needs at least one: with none, Play is refused with a "No Player Start" message and the editor stays as it was. Place one with 2D view right-click on empty space → **PlayerStart**. In the editor it is drawn as a clear, player-sized menu stand with a person on it (`assets/models/menu_stand.obj`), never in Play. A Prop may stand on the same stand with a picture of its own (see [Props](https://github.com/ViciousSquid/Fio/wiki/Props)).
 
 ## Properties
 

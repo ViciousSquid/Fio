@@ -18,6 +18,9 @@ pub struct Wire {
     pub lengths: Vec<f32>,
     pub lo: [f32; 3],
     pub hi: [f32; 3],
+    /// Where it holds a picture ([`crate::model_obj::PICTURE`]): the middle
+    /// and the half extents.
+    pub picture: Option<[[f32; 3]; 2]>,
     /// Its corners, for the editor's hit tests.
     pub shape: std::sync::Arc<fio_editor::marks::ModelShape>,
 }
@@ -65,7 +68,18 @@ impl Wire {
             return None;
         }
         edges.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let framed = |v: &&crate::model_obj::ModelVertex| {
+            mesh.groups.get(v.group as usize).is_some_and(|g| g.picture)
+        };
+        let picture = mesh.vertices.iter().filter(framed).fold(None, |b: Option<[[f32; 3]; 2]>, v| {
+            let [lo, hi] = b.unwrap_or([v.pos; 2]);
+            Some([std::array::from_fn(|i| lo[i].min(v.pos[i])), std::array::from_fn(|i| hi[i].max(v.pos[i]))])
+        });
+        let picture = picture.map(|[lo, hi]| {
+            [std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5), std::array::from_fn(|i| (hi[i] - lo[i]) * 0.5)]
+        });
         Some(Wire {
+            picture,
             ends: edges.iter().flat_map(|(_, (a, b))| [points[*a as usize], points[*b as usize]]).collect(),
             lengths: edges.iter().map(|e| e.0).collect(),
             lo,

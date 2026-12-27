@@ -452,9 +452,11 @@ fn wounded_colour(colour: vec3<f32>, uv_in: vec2<f32>, wound: vec2<f32>) -> vec3
     return mix(colour, blood, clamp(stain, 0.0, 1.0) * 0.92);
 }
 // The dancing light water casts (its caustics), as it falls on a body: a
-// monster, a player or a lit pickup. Those are drawn bright whatever the
+// monster, a player or a lit pickup. (Also finds whether a door of light
+// stands behind it: `door_behind`.) Those are drawn bright whatever the
 // lamps, so of the frame's lights they take only this. A picture has no
 // shape to turn from the light, so it is lit as a rounded thing is.
+var<private> door_behind: f32 = 0.0;
 fn water_light(wp: vec3<f32>, across: vec2<f32>, fine: bool) -> vec3<f32> {
     light_face = vec3<f32>(0.0);
     light_fine = fine;
@@ -467,7 +469,8 @@ fn water_light(wp: vec3<f32>, across: vec2<f32>, fine: bool) -> vec3<f32> {
         while (bits != 0u) {
             let k = i32(word * 32u + firstTrailingBit(bits));
             bits = bits & (bits - 1u);
-            if (lights.l[6 * k + 2].w >= 0.0 || portal_light(k)) { continue; }
+            if (portal_light(k)) { door_behind = max(door_behind, before_door(k, wp, u.cam.xyz)); continue; }
+            if (lights.l[6 * k + 2].w >= 0.0) { continue; }
             let b = lights.l[6 * k + 1];
             let d = length(caustic_from(k, wp));
             if (d >= b.w) { continue; }
@@ -588,6 +591,8 @@ fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
         // the water's blue, and a green suit's colour alone would eat it.
         let w = water_light(i.wp, i.across, fine);
         colour = vec4<f32>(colour.rgb + w * (0.6 * colour.rgb + 0.3), colour.a);
+        // Before a door of light: a dark figure.
+        colour = vec4<f32>(colour.rgb * (1.0 - 0.95 * door_behind), colour.a);
     }
     colour = vec4<f32>(mix(colour.rgb, i.pick.rgb, i.pick.a), colour.a);
     if (i.wound.x > 0.0) {

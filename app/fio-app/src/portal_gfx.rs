@@ -59,6 +59,8 @@ struct PortalU {
     // rim colour (w: 1 when it pulses).
     rim: vec4<f32>,
     shimmer: vec4<f32>,
+    // A door of light's colour (w: how much of it is before the eye).
+    glare: vec4<f32>,
 };
 @group(3) @binding(0) var<uniform> pu: PortalU;
 @group(3) @binding(1) var portal_view: texture_2d<f32>;
@@ -94,9 +96,33 @@ fn portal_rim(q: vec2<f32>) -> vec3<f32> {
 }
 @fragment fn portal_fs(i: PO) -> @location(0) vec4<f32> {
     var c = textureLoad(portal_view, vec2<i32>(i.pos.xy), 0).rgb;
+    c = mix(c, pu.glare.rgb, pu.glare.w);
     // The rim (a shimmering aperture's is drawn over its shimmer).
     if (pu.misc.y < 0.5 && pu.misc.w < 0.5) { c += portal_rim(i.q); }
     return vec4<f32>(c, 1.0);
+}
+// The glow about a door of light, on the plane it stands in: it falls off
+// from its edge.
+const HALO: f32 = 0.75;
+struct HO { @builtin(position) pos: vec4<f32>, @location(0) at: vec2<f32> };
+@vertex fn halo_vs(@builtin(vertex_index) vi: u32) -> HO {
+    let i = portal_corner_of(vi);
+    let half_size = vec2<f32>(pu.axis_x.w, pu.axis_y.w);
+    let out = HALO * min(half_size.x, half_size.y) * 2.0;
+    let s = vec2<f32>(select(-1.0, 1.0, i == 1u || i == 2u), select(-1.0, 1.0, i >= 2u));
+    var o: HO;
+    o.pos = clip_of(pu.corner[i].xyz + out * (s.x * pu.axis_x.xyz + s.y * pu.axis_y.xyz));
+    o.at = s * (half_size + out);
+    return o;
+}
+@fragment fn halo_fs(i: HO) -> @location(0) vec4<f32> {
+    let half_size = vec2<f32>(pu.axis_x.w, pu.axis_y.w);
+    let d = length(max(abs(i.at) - half_size, vec2<f32>(0.0)));
+    let far = HALO * min(half_size.x, half_size.y) * 2.0;
+    if (d <= 0.0 || d >= far) { discard; }
+    let t = d / far;
+    let k = (0.55 * exp(-t * 14.0) + 0.3 * exp(-t * 4.5)) * (1.0 - t) * (1.0 - t);
+    return vec4<f32>(pu.glare.rgb * k * pu.glare.w * pu.misc.x, 0.0);
 }
 fn shimmer_hash(p0: vec2<f32>) -> f32 {
     var p = fract(p0 * vec2<f32>(123.34, 456.21));
@@ -158,6 +184,7 @@ struct PortalUniform {
     axis_y: [f32; 4],
     rim: [f32; 4],
     shimmer: [f32; 4],
+    glare: [f32; 4],
 }
 
 const UNIFORM_SIZE: u64 = std::mem::size_of::<PortalUniform>() as u64;
@@ -169,12 +196,24 @@ const FLATTEN: wgpu::DepthBiasState = wgpu::DepthBiasState {
     clamp: 0.0,
 };
 
+/// A door of light's own light, `colour` as the frame holds it: in Advanced
+/// brighter than anything lit, so that it glows, and between that and the
+/// colour as the lamps take it, as the floor before it is.
+fn door_of(colour: [f32; 3], lamp: [f32; 3], level: f64) -> [f32; 3] {
+    let level = level as f32;
+    if colour == lamp {
+        return colour.map(|c| (c * (0.6 + 0.5 * level)).min(1.0));
+    }
+    std::array::from_fn(|k| (0.7 * colour[k] + 0.3 * lamp[k]) * 4.0 * level)
+}
+
 /// One aperture drawn this frame.
 struct Drawn {
     offset: u32,
     fade: f64,
     straddle: bool,
     shimmer: bool,
+    halo: bool,
     bind: wgpu::BindGroup,
 }
 
@@ -184,6 +223,8 @@ struct Pipes {
     full: Sampled,
     /// (After the sky: always at one sample a pixel.)
     shimmer: Sampled,
+    /// A door of light's glow.
+    halo: Sampled,
 }
 
 impl Pipes {
@@ -290,10 +331,19 @@ impl Pipes {
             depth(false, LessEqual, FLATTEN),
             clamp,
         );
+        let halo = pipe(
+            "door of light",
+            "halo_vs",
+            "halo_fs",
+            shimmer_blend,
+            depth(false, LessEqual, FLATTEN),
+            clamp,
+        );
         Pipes {
             quad,
             full,
             shimmer,
+            halo,
         }
     }
 }
@@ -388,6 +438,7 @@ impl PortalPass {
             let shimmer = (r.shimmer == SHIMMER_FEATHER || r.shimmer == SHIMMER_RIM)
                 && w > 1e-6
                 && h > 1e-6
+                && r.glare.is_none()
                 && !v.straddle;
             let pulse = r.shimmer_pulse && r.shimmer == SHIMMER_FEATHER;
             let sc = if r.shimmer == SHIMMER_RIM {
@@ -396,6 +447,9 @@ impl PortalPass {
                 r.color
             };
             let rim = scene_light(r.color);
+            let light = r.glare.map_or([0.0; 3], |g| {
+                door_of(scene_light(r.color), r.color, g.level)
+            });
             let u = PortalUniform {
                 corner: c.map(|p| f(p, 1.0)),
                 misc: [
@@ -408,6 +462,7 @@ impl PortalPass {
                 axis_y: unit(ey, h, h),
                 rim: [rim[0], rim[1], rim[2], if r.show_rim { 0.55 } else { 0.0 }],
                 shimmer: [sc[0], sc[1], sc[2], pulse as u8 as f32],
+                glare: [light[0], light[1], light[2], v.glare as f32],
             };
             let at = (self.align * i as u64) as usize;
             bytes[at..at + UNIFORM_SIZE as usize].copy_from_slice(bytemuck::bytes_of(&u));
@@ -434,6 +489,7 @@ impl PortalPass {
                 fade,
                 straddle: v.straddle,
                 shimmer,
+                halo: v.glare > 0.001 && !v.straddle,
                 bind,
             });
         }
@@ -467,8 +523,14 @@ impl PortalPass {
         }
     }
 
-    /// The shimmer, before the decals: group 2 holds the frame's copy.
+    /// The shimmer, before the decals: group 2 holds the frame's copy. And
+    /// the glow about the doors of light, which reads none.
     pub fn draw_shimmer(&self, pass: &mut wgpu::RenderPass<'_>, hd: bool) {
+        for d in self.drawn.iter().filter(|d| d.halo) {
+            pass.set_pipeline(self.pipes.of(hd).halo.at(1));
+            pass.set_bind_group(3, &d.bind, &[d.offset]);
+            pass.draw_list(0..6, 0..1);
+        }
         for d in self.drawn.iter().filter(|d| d.shimmer) {
             pass.set_pipeline(self.pipes.of(hd).shimmer.at(1));
             pass.set_bind_group(3, &d.bind, &[d.offset]);

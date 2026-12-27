@@ -62,6 +62,10 @@ impl std::fmt::Debug for Embedded {
     }
 }
 
+/// The material an object's own Texture is put on, in a model that has it
+/// (the menu stand). In any other model that Texture covers everything.
+pub const PICTURE: &str = "picture";
+
 /// One draw group (`ModelDrawGroup` / `HDModelDrawGroup`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawGroup {
@@ -72,6 +76,9 @@ pub struct DrawGroup {
     pub colour: [f32; 3],
     /// None: drawn in its colour (the lit program).
     pub texture: Option<TexRef>,
+    /// Where an object's own Texture goes, the rest of the model keeping its
+    /// materials: the material is called [`PICTURE`].
+    pub picture: bool,
     /// The classic renderer's emission (a GLB's emissiveFactor; never an
     /// MTL's `Ke`).
     pub emissive: [f32; 3],
@@ -531,6 +538,7 @@ pub fn build_mesh(
                 emissive: [0.0; 3],
                 hd_emissive: m.hd_emissive.map_or([0.0; 3], |e| e.map(|c| c as f32)),
                 surface,
+                picture: name == PICTURE,
             },
             rank,
         ));

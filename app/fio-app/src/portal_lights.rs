@@ -14,6 +14,9 @@
 //!   near enough to be seen through (`portal_views::eyes`), in view or not:
 //!   what it lights stays lit behind the player's back.
 //!
+//! * **A door of light** (`glare`): the same beam in the portal's own colour,
+//!   from behind the middle of it, instead of the partner's lamps.
+//!
 //! Both fade in and out ([`FADE`]) and with the portal's own opening. The
 //! lamps are gone over again only when one that counts, or could, changed.
 //!
@@ -25,7 +28,7 @@
 use fio_sim::portals as sim;
 
 use crate::light_table::LightTable;
-use crate::portal_views::{distance_fade, PortalRow};
+use crate::portal_views::{distance_fade, Glare, PortalRow};
 use crate::scene::LightRow;
 
 type P3 = [f64; 3];
@@ -37,6 +40,8 @@ pub const FADE: f64 = 0.3;
 const FIRST: f32 = -5.0;
 const BEAM: f32 = 10.0;
 const RIM: f32 = 12.0;
+/// A door of light: a beam, before which people are silhouettes.
+const DOOR: f32 = 14.0;
 /// How far the rim's glow stands out of the wall.
 const STANDOFF: f64 = 24.0;
 /// How far a beam may lean off the portal's normal (its sideways offset over
@@ -56,7 +61,7 @@ pub fn is_portal(row: &LightRow) -> bool {
 }
 
 fn is_rim(row: &LightRow) -> bool {
-    row[11] <= -RIM
+    row[11] <= -RIM && row[11] > -DOOR
 }
 
 fn dot(a: P3, b: P3) -> f64 {
@@ -259,6 +264,28 @@ fn beam_row(a: &PortalRow, b: &PortalRow, s: &Shine) -> LightRow {
     row_of(a, BEAM, at, (level, far), s.colour, right)
 }
 
+/// Whether light is to shine out of `r`.
+fn shines(r: &PortalRow) -> bool {
+    r.light_through > 0.0 || r.glare.is_some()
+}
+
+/// The row of a door of light (`Glare`): its colour, straight out of it and
+/// a little downwards, whatever lamps there are on the other side.
+fn glare_row(a: &PortalRow, g: Glare) -> LightRow {
+    let [right, up, n] = a.basis;
+    let size = a.width.max(a.height);
+    let deep = DEPTH.0 * size;
+    let at = along(along(a.pos, n, -deep), up, 0.12 * size);
+    let far = deep
+        + match a.through_reach > 0.0 {
+            true => a.through_reach,
+            false => (size * 10.0).clamp(512.0, 4096.0),
+        };
+    let left = (1.0 - deep / far).powi(2);
+    let level = 3.0 * g.level / left.max(0.1);
+    row_of(a, DOOR, at, (level, far), a.color, right)
+}
+
 fn row_of(
     r: &PortalRow,
     kind: f32,
@@ -348,7 +375,7 @@ impl PortalLights {
         if self.with_seen != Some(f.rows_version) {
             self.with_seen = Some(f.rows_version);
             fio_prof::tally::rows(f.rows.len());
-            let gives = |r: &PortalRow| r.rim_light > 0.0 || r.light_through > 0.0;
+            let gives = |r: &PortalRow| r.rim_light > 0.0 || shines(r);
             self.with.clear();
             self.with
                 .extend((0..f.rows.len()).filter(|&i| gives(&f.rows[i])));
@@ -363,7 +390,7 @@ impl PortalLights {
         let (mut rims, mut changed) = (Vec::new(), false);
         for &i in &self.with {
             let r = &f.rows[i];
-            let through = (f.open.iter()).find(|p| p.0 == i && r.light_through > 0.0);
+            let through = (f.open.iter()).find(|p| p.0 == i && shines(r));
             let in_view = r.rim_light > 0.0 && f.in_view.contains(&i);
             let to = [in_view, through.is_some()].map(|on| f64::from(u8::from(on)));
             let held = was.iter().position(|l| l.slot == r.slot);
@@ -437,6 +464,11 @@ impl Lit {
     }
 
     fn make(&mut self, f: &Frame<'_>, table: &LightTable, a: &PortalRow, b: &PortalRow) {
+        if let Some(g) = a.glare {
+            self.row = Some(glare_row(a, g));
+            self.lamps.clear();
+            return;
+        }
         let s = shine(b, table, f.others);
         self.row = s.as_ref().map(|s| beam_row(a, b, s));
         self.lamps = s.map(|s| s.lamps).unwrap_or_default();
@@ -467,6 +499,7 @@ mod tests {
             rim_light: 1.0,
             light_through: 1.0,
             rim_reach: 0.0,
+            glare: None,
             through_reach: 0.0,
         }
     }

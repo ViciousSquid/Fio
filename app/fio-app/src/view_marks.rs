@@ -46,6 +46,9 @@ pub mod shape {
     pub const FRAME: u32 = 8;
     /// The image `tex` about `a`, `size` by `extra` px.
     pub const SPRITE: u32 = 9;
+    /// The image `tex` about `a`, half extents `b` world units: a picture
+    /// that stands in the world, thin when looked at along it.
+    pub const PICTURE: u32 = 13;
     /// A diamond about `a`, `extra` px each way.
     pub const DIAMOND: u32 = 10;
     /// A cross (+) about `a`, `extra` px each way, `size` px wide.
@@ -772,6 +775,24 @@ impl Ctx<'_> {
             match self.model(row) {
                 Model::Placed(placed) => {
                     (frame.0, frame.1) = placed.reach(m.a);
+                    // What the menu stand holds: the person of a Player
+                    // Start, or a Prop's own Texture.
+                    let shown = placed.wire.picture.and_then(|p| {
+                        let name = match props.get("texture").filter(|v| v.truthy()) {
+                            _ if start => fio_sim::entity_rows::EDITOR_MODEL_PICTURE.into(),
+                            Some(own) => py_str(own).replace('\\', "/"),
+                            None => return None,
+                        };
+                        let t = self.textures.as_deref_mut()?;
+                        if t.lookup_path(&name).is_none() {
+                            t.preload_paths([name.as_str()]);
+                        }
+                        Some((placed.part(p, m.a), t.lookup_path(&name)?))
+                    });
+                    if let Some(((off, half), id)) = shown {
+                        m.push(BODY, shape::PICTURE, off, half, 0.0, 0.0, [1.0; 4]);
+                        m.d.marks[BODY].last_mut().expect("pushed").tex = id;
+                    }
                     m.d.model = Some(placed);
                 }
                 other => {
@@ -967,8 +988,13 @@ impl Placed {
     /// The box round it in the world: centre (from `from`), half extents.
     pub fn reach(&self, from: [f32; 3]) -> ([f32; 3], [f32; 3]) {
         let (lo, hi) = (self.wire.lo, self.wire.hi);
-        let c: [f32; 3] = std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5);
-        let h: [f32; 3] = std::array::from_fn(|i| (hi[i] - lo[i]) * 0.5);
+        let c = std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5);
+        let h = std::array::from_fn(|i| (hi[i] - lo[i]) * 0.5);
+        self.part([c, h], from)
+    }
+
+    /// The same of a part of it, given in the model's own space.
+    fn part(&self, [c, h]: [[f32; 3]; 2], from: [f32; 3]) -> ([f32; 3], [f32; 3]) {
         let m = &self.at;
         let centre = |a: usize| (0..3).map(|i| m[i][a] * c[i]).sum::<f32>() + m[3][a] - from[a];
         let half = |a: usize| (0..3).map(|i| (m[i][a] * h[i]).abs()).sum::<f32>();

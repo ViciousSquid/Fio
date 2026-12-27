@@ -8,6 +8,9 @@ use fio_json::{Map, Value};
 
 pub const DEFAULT_MODEL_PATH: &str = "assets/models/Oil_Drum.obj";
 pub const BALL_MODEL_PATH: &str = "assets/models/ball.obj";
+/// A clear menu stand with room for one picture: a Player Start's person,
+/// a flag, or whatever a Prop's Texture names.
+pub const STAND_MODEL_PATH: &str = "assets/models/menu_stand.obj";
 pub const KEY_SPRITES: [(&str, &str); 3] = [
     ("blue_key", "assets/sprites/bluekey.png"),
     ("red_key", "assets/sprites/redkey.png"),
@@ -467,9 +470,10 @@ pub const OIL_BARREL_VARIANTS: [(&str, &str); 2] = [
 
 /// `MODEL_PRESETS`: the Presets list of the Prop panel, in order, with the
 /// model each shows.
-pub const MODEL_PRESETS: [(&str, &str); 2] = [
+pub const MODEL_PRESETS: [(&str, &str); 3] = [
     ("Oil Barrel", DEFAULT_MODEL_PATH),
     ("Ball", BALL_MODEL_PATH),
+    ("Menu Stand", STAND_MODEL_PATH),
 ];
 
 /// `OIL_BARREL_SETTINGS` for one of its variants, in order.

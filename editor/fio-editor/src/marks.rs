@@ -18,7 +18,7 @@ use crate::pynum::float;
 
 /// The spawn sign's model (`PlayerStart.editor_model_path`) and its bounds
 /// before scaling: half the player's hull.
-pub const SPAWN_SIGN: &str = "assets/editor/playerstart.obj";
+pub const SPAWN_SIGN: &str = fio_entities::prop::STAND_MODEL_PATH;
 const SIGN_HALF: [f64; 3] = [32.0, 64.0, 32.0];
 /// An icon's largest side on screen (`_sprite_rect`), pixels.
 pub const ICON_PX: f64 = 32.0;

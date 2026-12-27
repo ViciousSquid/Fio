@@ -2187,7 +2187,7 @@ fn row(
                 row(ui, &pulse, enabled, b, st, refused);
             }
             // The outline is drawn in the Rim Colour too, and the rim's light.
-            let lit = forms::flag(b, "rim_light", false);
+            let lit = forms::flag(b, "rim_light", false) || forms::flag(b, "glare", false);
             if name == "rim" || lit || forms::flag(b, "show_rim", false) {
                 ui.end_row();
                 let colour = Field::Rgb255 {
@@ -2366,18 +2366,22 @@ fn row(
             label,
             dir,
             exts,
+            tip: about,
         } => {
             label_cell(ui, label, enabled);
             let current = forms::text_of(b, key, "");
             ui.horizontal(|ui| {
                 let mut shown = current.as_str();
                 let w = (ui.available_width() - 44.0).max(120.0);
-                ui.add_enabled(
+                let named = ui.add_enabled(
                     enabled,
                     egui::TextEdit::singleline(&mut shown).desired_width(w),
                 );
-                let browse =
-                    ui.add_enabled(enabled, egui::Button::new("...").min_size(vec2(30.0, 0.0)));
+                tip(named, about);
+                let browse = tip(
+                    ui.add_enabled(enabled, egui::Button::new("...").min_size(vec2(30.0, 0.0))),
+                    about,
+                );
                 if browse.clicked() {
                     st.assets
                         .insert(key, forms::project_assets(&st.root, dir, exts));

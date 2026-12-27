@@ -15,6 +15,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Careful with rockets**, a new Monster setting: it shoots with something else while a rocket would hit a friend. Off by default.
 - **`!activator` of a pickup's `OnCollected`** is now whoever took it. Example: `OnCollected > LogicCommand.RunCommand` with `speed !activator 1.5` makes the player who took it faster.
 - **Games that remember.** A game's code can keep a text from one play to the next, and a package keeps the heat maps of its levels.
+- **Menu Stand**, a new preset of a Prop: a clear plastic stand with a **Picture** of your choice. It is the stand a Player Start is shown by, and the flags of Multiplayer stand on it. Example: Preset **Menu Stand**, Picture `red_flag_stand.png`. [Entities](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things))
 - **Heat maps.** Tick **Heat map** on a navigation mesh and Fio learns the busy ways of a map while it is played, by monsters and players. Busy links turn yellow, then red. [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState)
 - **Game code.** A game can bring code of its own in its `.fiopak`. Fio runs it in a sandbox: it can't read your files, use the internet or run other programs. [Game Code](https://github.com/ViciousSquid/Fio/wiki/Game-Code)
 - **Networking.** Tools > Networking connects up to 8 machines by a friend code, an address or your own network. Playing one match together over it is still to come. [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking)
