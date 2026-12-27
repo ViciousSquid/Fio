@@ -110,8 +110,6 @@ pub const VERHOEVEN: usize = 3;
 pub const MAX_VERHOEVEN_DECALS: usize = 384;
 pub const BLOOD_LIFETIME: f64 = 90.0;
 pub const BLOOD_FADE_TIME: f64 = 20.0;
-/// How long the pool under whoever was killed spreads, in seconds.
-const POOL_SPREADS: f64 = 7.0;
 /// The weapon of monsters whose shot bleeds as a heavy one: the shotgun.
 const HEAVY_ARM: &str = "gun2";
 /// How far before the middle of whom it bites a flyer's teeth are.
@@ -241,21 +239,6 @@ pub struct BloodDecal {
     pub kind: BloodKind,
     pub mirrored: bool,
     pub born: f64,
-    /// A pool that spreads: in so many seconds it is as large as this. (0: a
-    /// mark that is there at once.)
-    pub spreads: f64,
-}
-
-impl BloodDecal {
-    /// How much of its size it has at the clock `now`.
-    pub fn grown(&self, now: f64) -> f64 {
-        if self.spreads <= 0.0 || now - self.born >= self.spreads {
-            return 1.0;
-        }
-        // Fast at first, then slower and slower.
-        let left = 1.0 - (now - self.born).max(0.0) / self.spreads;
-        0.2 + 0.8 * (1.0 - left * left * left)
-    }
 }
 
 /// The weapons and ammunition the player carries through a level change.
@@ -2038,7 +2021,6 @@ fn spawn_blood(
                 },
                 mirrored: b > 0.5,
                 born: now,
-                spreads: 0.0,
             })
         } else {
             let fall = reach * (0.45 + 0.50 * a);
@@ -2059,7 +2041,6 @@ fn spawn_blood(
                 kind: BloodKind::Floor,
                 mirrored: b > 0.5,
                 born: now,
-                spreads: 0.0,
             })
         };
 
@@ -2081,17 +2062,10 @@ fn spawn_blood(
     }
 }
 
-/// (While the owner chooses: `FIO_GORE=B`.)
-fn spreading() -> bool {
-    static B: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *B.get_or_init(|| std::env::var("FIO_GORE").is_ok_and(|v| v == "B"))
-}
-
 /// What gore level [`VERHOEVEN`] adds to [`spawn_blood`]'s marks: blood
 /// thrown every way, back at the shooter and up at the ceiling too, a pool
-/// under the victim, a short spray from each side of it, most of it out of its
-/// back; and at a kill far more of all of it, and a pool that spreads. No
-/// jets: heavy, dark and soon over (owner).
+/// under the victim, squibs that burst from each side of it; and at a kill
+/// far more of all of it. No fountains (owner).
 #[allow(clippy::too_many_arguments)]
 fn verhoeven(
     blood: &mut Vec<BloodDecal>,
@@ -2114,12 +2088,7 @@ fn verhoeven(
     for (at, d) in wounds {
         let dead = burst.iter().any(|b| b.0 == at);
         let origin = Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32);
-        let (thrown, pools) = match (dead, spreading()) {
-            (true, true) => (56, 3),
-            (false, true) => (16, 1),
-            (true, false) => (56, 7),
-            (false, false) => (16, 2),
-        };
+        let (thrown, pools) = if dead { (56, 7) } else { (16, 2) };
         for k in 0..thrown + pools {
             *serial = serial.wrapping_add(1);
             let n = *serial;
@@ -2132,11 +2101,7 @@ fn verhoeven(
             );
             let turn = a * std::f64::consts::TAU;
             let pool = k >= thrown;
-            // The one right under the body: it bleeds out.
-            let spreads = if dead && k == thrown && spreading() { POOL_SPREADS } else { 0.0 };
-            let dir = if spreads > 0.0 {
-                Vec3::new(0.0, -1.0, 0.0)
-            } else if pool {
+            let dir = if pool {
                 Vec3::new(
                     det::cos(turn) as f32 * 0.35,
                     -1.0,
@@ -2156,9 +2121,7 @@ fn verhoeven(
             let reach = if dead { 900.0 } else { 600.0 };
             let (_, hit, face) = walls.trace_faces(origin, dir, reach);
             let Some(p) = hit else { continue };
-            let width = if spreads > 0.0 {
-                170.0 + 60.0 * c
-            } else if pool {
+            let width = if pool {
                 110.0 + 130.0 * c
             } else {
                 40.0 + 150.0 * c * c
@@ -2175,8 +2138,7 @@ fn verhoeven(
                 depth: (width * 0.6).max(28.0),
                 height: width * (0.7 + 0.8 * e),
                 roll: if on_wall { (e - 0.5) * 0.9 } else { turn },
-                // (The first of the pictures for a floor is a pool.)
-                variant: if spreads > 0.0 { 0 } else { n as u32 },
+                variant: n as u32,
                 kind: if on_wall {
                     BloodKind::Wall
                 } else {
@@ -2184,7 +2146,6 @@ fn verhoeven(
                 },
                 mirrored: b > 0.5,
                 born: now,
-                spreads,
             });
         }
         *version = version.wrapping_add(1);
@@ -2202,22 +2163,11 @@ fn verhoeven(
             });
         };
         let d = [d.x as f64, d.y as f64, d.z as f64];
-        if !spreading() {
-            // Out behind it, and back at the shooter.
-            spurt([d[0], d[1] + 0.35, d[2]], 420.0, 0.45, 140, 0.08);
-            spurt([-d[0], -d[1] + 0.45, -d[2]], 260.0, 0.5, 90, 0.08);
-            if dead {
-                spurt([0.0, 0.5, 0.0], 400.0, 1.0, 600, 0.05);
-            }
-            continue;
-        }
-        // Out behind it, and a little back at the shooter.
-        spurt([d[0], d[1] + 0.12, d[2]], 520.0, 0.32, 150, 0.05);
-        spurt([-d[0], -d[1] + 0.2, -d[2]], 190.0, 0.45, 50, 0.05);
+        // Out behind it, and back at the shooter.
+        spurt([d[0], d[1] + 0.35, d[2]], 420.0, 0.45, 140, 0.08);
+        spurt([-d[0], -d[1] + 0.45, -d[2]], 260.0, 0.5, 90, 0.08);
         if dead {
-            // It bursts: low and to all sides, most of it onward.
-            spurt([d[0] * 0.5, 0.18, d[2] * 0.5], 430.0, 0.85, 420, 0.04);
-            spurt([d[0], 0.05, d[2]], 640.0, 0.28, 260, 0.07);
+            spurt([0.0, 0.5, 0.0], 400.0, 1.0, 600, 0.05);
         }
     }
 }
@@ -2868,7 +2818,8 @@ mod tests {
             "back at the shooter"
         );
         assert!(marks.iter().any(|m| m.centre[2] < -450.0), "behind it");
-        assert_eq!(spurts.len(), 4);
+        // (No fountain: whatever flies is soon down.)
+        assert_eq!(spurts.len(), 3);
         let s = spurts[2];
         let up = (0..s.drops).filter_map(|k| s.drop_at(k, s.born + 0.2));
         assert!(up.count() > 300);
@@ -2880,7 +2831,7 @@ mod tests {
     /// A monster a blast kills bursts too, at that level only.
     #[test]
     fn a_blasted_monster_bursts() {
-        for (level, spurts) in [(2, 0), (VERHOEVEN, 4)] {
+        for (level, spurts) in [(2, 0), (VERHOEVEN, 3)] {
             let mut w = arena(MONSTER, r#","starting_weapon":"gun3""#);
             let mut s = PlaySession::start(&mut w).unwrap();
             s.gunfire.set_gore_level(level);

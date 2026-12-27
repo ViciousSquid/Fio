@@ -128,6 +128,18 @@ pub struct ClassFacts {
 pub const EDITOR_MODEL_PATH: &str = fio_entities::prop::STAND_MODEL_PATH;
 pub const EDITOR_MODEL_PICTURE: &str = "assets/models/menu_stand_person.png";
 
+/// Whose a Player Start is (`team`): a side's name, or absent: anyone's.
+pub const START_TEAM: &str = "team";
+
+/// The person on a Player Start's stand, in its side's colour.
+pub fn start_picture(props: &Map) -> &'static str {
+    match props.get(START_TEAM).and_then(Value::as_str) {
+        Some("red") => "assets/models/menu_stand_person_red.png",
+        Some("blue") => "assets/models/menu_stand_person_blue.png",
+        _ => EDITOR_MODEL_PICTURE,
+    }
+}
+
 impl ClassFacts {
     /// The facts of a registered class.
     pub fn of(info: &ClassInfo) -> Self {
@@ -828,7 +840,7 @@ pub fn model_recipe(class: &ClassFacts, props: &Map) -> Option<ModelRecipe> {
         return Some(ModelRecipe {
             path: EDITOR_MODEL_PATH.into(),
             editor: true,
-            texture: Some(EDITOR_MODEL_PICTURE.into()),
+            texture: Some(start_picture(props).into()),
             colour: None,
             tint: None,
             one_sided: false,

@@ -2061,6 +2061,11 @@ impl PlaySession {
                 // (A GUI on the screen that has their pointer goes on: a
                 // game's own death screen, `DeathScreen::of`.)
                 let own = self.death_screen(world).is_none();
+                // Whoever dies while reading a screen lets go of it, or they
+                // would come back still held at it.
+                if self.players.gui.zoom.is_some() {
+                    self.gui.drop_zoom(&mut gui_cx!(self, world));
+                }
                 let me = self.players.me();
                 let did = me.input.consume_tick();
                 me.last = Default::default();

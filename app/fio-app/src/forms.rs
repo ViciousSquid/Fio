@@ -2961,6 +2961,16 @@ pub fn unused_state_key(existing: &[String]) -> String {
 pub const PLAYER_START: &[Field] = &[
     Field::StartPrimary,
     Field::Choice {
+        key: fio_sim::entity_rows::START_TEAM,
+        label: "Team",
+        items: &[("any", "Anyone"), ("red", "Red"), ("blue", "Blue")],
+        default: "any",
+        tip: "Whose place this is in a game with teams: the red team comes back only at Red ones, the blue team only at \
+              Blue ones. The person on the stand has the team's colour.\n\
+              Without teams everybody uses all of them.\n\
+              Example: four Red ones round the red flag, four Blue ones round the blue flag.",
+    },
+    Field::Choice {
         key: "starting_weapon",
         label: "Starting Weapon",
         items: &[("none", "None"), ("gun1", "Pistol"), ("gun2", "Shotgun"), ("gun3", "Rocket Launcher")],

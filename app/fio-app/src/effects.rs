@@ -746,10 +746,6 @@ impl Effects {
         let born = born.chain(live_blood.iter().map(|s| s.born));
         let first = born.fold(f64::INFINITY, f64::min);
         self.scorch_stands = now..first + DECAL_LIFETIME - DECAL_FADE;
-        // A pool that spreads is another every frame.
-        if live_blood.iter().any(|b| now < b.born + b.spreads) {
-            self.scorch_stands = now..now;
-        }
 
         if !live_scorches.is_empty() && !self.scorch_tried {
             self.scorch_tried = true;
@@ -788,19 +784,18 @@ impl Effects {
             ));
         }
         for mark in live_blood {
-            let [width, height] = [mark.width, mark.height].map(|v| v * mark.grown(now));
             let deep = |depth: f64| {
                 box_matrix(
                     mark.centre,
                     mark.forward,
-                    width,
+                    mark.width,
                     depth,
                     mark.roll,
-                    Some(height),
+                    Some(mark.height),
                 )
             };
             // Drawn deep enough for all of the picture to go round a corner.
-            let model = deep(mark.depth.max(width.hypot(height)));
+            let model = deep(mark.depth.max(mark.width.hypot(mark.height)));
             let age = now - mark.born;
             let opacity = ((DECAL_LIFETIME - age) / DECAL_FADE.max(1e-6)).clamp(0.0, 1.0) as f32;
             let kind = match mark.kind {

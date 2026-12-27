@@ -406,8 +406,10 @@ impl Multiplayer {
         self.flag_props =
             TEAMS.map(|(team, _)| named(fio, "prop_physics", &format!("{team} flag")));
         let team_of = |who: Object| {
-            let name = fio.property(who, "name").unwrap_or_default();
-            TEAMS.iter().position(|(team, _)| name.starts_with(team))
+            let whose = fio.property(who, "team").unwrap_or_default();
+            TEAMS
+                .iter()
+                .position(|(team, _)| whose.eq_ignore_ascii_case(team))
         };
         let spot = |who: Object| {
             Some((

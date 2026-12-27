@@ -66,7 +66,8 @@ has all three arenas, whichever it is made from.
 
 ## An arena of one's own
 
-A map with a primary Player Start, as many Player Starts as you like (called `Red ...` or `Blue ...` they are one side's),
+A map with a primary Player Start, as many Player Starts as you like (**Team** makes one the red or the blue side's own: in a game with teams each side comes
+back at its own, at one of **Anyone** only when somebody stands on all of those, and never at the other side's unless it has none),
 Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Feed`, `Status`,
 `Board` and `Menu`, and the LogicStates `Match`, `Red knows` and `Blue knows`), navigation, a line in `game/data/arenas.txt`, and if you like a picture for the menu beside it (`maps/<name>.png`, 1600 by 900). With props called
 `Red flag` and `Blue flag` it can be played for the flags: a Prop with the preset **Menu Stand** and the Picture

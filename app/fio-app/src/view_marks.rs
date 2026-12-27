@@ -779,7 +779,7 @@ impl Ctx<'_> {
                     // Start, or a Prop's own Texture.
                     let shown = placed.wire.picture.and_then(|p| {
                         let name = match props.get("texture").filter(|v| v.truthy()) {
-                            _ if start => fio_sim::entity_rows::EDITOR_MODEL_PICTURE.into(),
+                            _ if start => fio_sim::entity_rows::start_picture(props).into(),
                             Some(own) => py_str(own).replace('\\', "/"),
                             None => return None,
                         };
