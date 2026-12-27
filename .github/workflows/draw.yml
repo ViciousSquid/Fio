@@ -16,7 +16,7 @@ jobs:
   draw:
     if: ${{ github.repository == 'ViciousSquid/Fio' }}
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
       FIO_NO_AUDIO: "1"
     steps:
