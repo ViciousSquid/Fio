@@ -668,6 +668,10 @@ struct Living {
     size: [f32; 2],
 }
 
+/// How many bodies lie about of those who have come back to life: one more,
+/// and the oldest goes.
+pub const BODIES: usize = 500;
+
 /// Somebody who has died and sinks into their remains (`melting`).
 struct Sinking {
     of: Living,
@@ -754,6 +758,11 @@ pub struct Sprites {
     /// who have died and sink into their remains.
     living: std::collections::BTreeMap<u32, Living>,
     sinking: std::collections::BTreeMap<u32, Sinking>,
+    /// Those who lie dead, as they are drawn. Whoever comes back to life
+    /// elsewhere leaves this behind, in `remains`.
+    lying: std::collections::BTreeMap<u32, SpriteInstance>,
+    /// The bodies left behind, the oldest first: at most [`BODIES`].
+    remains: std::collections::VecDeque<SpriteInstance>,
     imploding: Vec<Imploding>,
     beat: u64,
     pictures_version: u64,
@@ -956,9 +965,11 @@ impl Sprites {
             let mut size = size.map(|v| v as f32);
             let mut tex = tex;
             let row = PLAYER_SLOT - f.player;
+            let mut lies = false;
             if dead {
-                if let Some(is) = self.sinks(row, &path.as_str().into(), size) {
-                    (tex, size) = is;
+                match self.sinks(row, &path.as_str().into(), size) {
+                    Some(is) => (tex, size) = is,
+                    None => lies = true,
                 }
             } else if !ground && !look.beats() {
                 let path = still.as_str().into();
@@ -973,6 +984,9 @@ impl Sprites {
             };
             if look.beats() {
                 self.winged.insert(PLAYER_SLOT - f.player, sprite);
+            }
+            if lies {
+                self.lying.insert(row, sprite);
             }
             out.push(sprite);
         }
@@ -1210,6 +1224,7 @@ impl Sprites {
         anew(&mut self.winged, now);
         anew(&mut self.living, now);
         anew(&mut self.sinking, now);
+        anew(&mut self.lying, now);
         for rows in [&mut self.sprite_rows, &mut self.arrived, &mut self.touched] {
             *rows = rows.iter().filter_map(|&row| now(row)).collect();
         }
@@ -1558,13 +1573,13 @@ impl Sprites {
         }
         let who = kind.filter(|_| play && !above);
         let who = who.and_then(|k| self.monster_by_recipe.get(k)?.clone());
+        let mut lies = false;
         if let Some((path, dead)) = who {
             match (dead, tex) {
-                (true, _) => {
-                    if let Some(is) = self.sinks(row, &path, size) {
-                        (tex, size) = (Some(is.0), is.1);
-                    }
-                }
+                (true, _) => match self.sinks(row, &path, size) {
+                    Some(is) => (tex, size) = (Some(is.0), is.1),
+                    None => lies = true,
+                },
                 (false, Some(tex)) => self.lives(row, Living { path, tex, size }),
                 _ => {}
             }
@@ -1649,6 +1664,9 @@ impl Sprites {
         if winged {
             self.winged.insert(row, sprite);
         }
+        if lies {
+            self.lying.insert(row, sprite);
+        }
         Some(sprite)
     }
 
@@ -1665,6 +1683,23 @@ impl Sprites {
     fn lives(&mut self, row: u32, is: Living) {
         self.sinking.remove(&row);
         self.living.insert(row, is);
+        if let Some(body) = self.lying.remove(&row) {
+            self.leave(body);
+        }
+    }
+
+    /// `body` lies there from now on.
+    pub fn leave(&mut self, body: SpriteInstance) {
+        if self.remains.len() >= BODIES {
+            self.remains.pop_front();
+        }
+        self.remains.push_back(body);
+    }
+
+    /// No bodies lie about any more: another game, or an earlier one.
+    pub fn forget_bodies(&mut self) {
+        self.lying.clear();
+        self.remains.clear();
     }
 
     /// Whoever is drawn as `row` is dead, in the picture `dead` and `size`:
@@ -1926,6 +1961,7 @@ impl Sprites {
             self.imploding.clear();
             self.living.clear();
             self.sinking.clear();
+            self.forget_bodies();
             if !self.play.is_empty() || self.rockets != 0 {
                 self.play.clear();
                 self.rockets = 0;
@@ -2125,6 +2161,7 @@ impl Sprites {
                 }
             }
         }
+        play.extend(&self.remains);
         // Angels that have died.
         let now = s.render_clock();
         self.imploding.retain_mut(|i| {
@@ -2252,6 +2289,7 @@ impl Sprites {
                 self.beating.remove(&row);
                 self.living.remove(&row);
                 self.sinking.remove(&row);
+                self.lying.remove(&row);
                 self.pickup_light.remove(&row);
             }
             match (self.sprite_rows.binary_search(&row), is) {
@@ -2701,6 +2739,33 @@ mod tests {
             let bodies = s.figures(&[figure], [0.0, 0.0, 300.0], 0.0, Some(&mut t));
             assert_eq!((bodies.len(), s.imploding.len()), seen);
         }
+    }
+
+    /// Whoever comes back to life leaves a body where they lay; of more than
+    /// [`BODIES`] the oldest has gone.
+    #[test]
+    fn bodies_stay_and_the_oldest_goes_first() {
+        let doc = r#"{"version":5,"brushes":[],"things":[{"type":"monster","pos":[0,0,0],"properties":{"name":"b","id":"b","monster_type":"flying"}}]}"#;
+        let mut w = fio_world::World::from_level(&fio_json::parse(doc).unwrap()).unwrap();
+        let h = w.things.handle(0);
+        let (mut t, mut s) = (EntityTable::default(), Sprites::default());
+        for n in 0..=BODIES + 1 {
+            for dead in [false, true] {
+                w.set_thing_property(h, "dead", fio_json::Value::Bool(dead));
+                w.set_thing_pos(h, fio_math::DVec3::new(n as f64, 0.0, 0.0));
+                t.begin_frame(&w, None);
+                s.update(&t, true, [0.0, 0.0, 900.0], |_| Some(7));
+                // (They have sunk into it.)
+                s.sinking.clear();
+                s.split_for = None;
+                s.update(&t, true, [0.0, 0.0, 901.0], |_| Some(7));
+            }
+        }
+        assert_eq!(s.remains.len(), BODIES);
+        assert_eq!((s.remains[0].pos[0], s.lying.len()), (1.0, 1));
+        assert_eq!(s.remains[BODIES - 1].pos[0], BODIES as f32);
+        s.forget_bodies();
+        assert_eq!(s.remains.len() + s.lying.len(), 0);
     }
 
     /// What is loaded before Play: a monster, and one still to be spawned.

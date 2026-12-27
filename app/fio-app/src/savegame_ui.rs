@@ -94,7 +94,16 @@ enum Base {
 type Ids = Option<std::sync::Arc<fio_editor::ids::Mended>>;
 
 enum Job {
-    Write { path: PathBuf, full: Map, kept: KeptApart, mode: String, base: Base, root: PathBuf, origin: Origin, mended: Ids },
+    Write {
+        path: PathBuf,
+        full: Map,
+        kept: KeptApart,
+        mode: String,
+        base: Base,
+        root: PathBuf,
+        origin: Origin,
+        mended: Ids,
+    },
     /// Read a save, whose map is not open yet.
     Read { path: PathBuf, serial: u64 },
     /// Decide what a save restores, reading it first if need be.
@@ -115,9 +124,24 @@ enum Job {
 
 enum Done {
     /// The mode it was written in, or what went wrong.
-    Written { path: PathBuf, result: Result<String, String>, origin: Origin, warning: Option<String> },
-    Read { path: PathBuf, serial: u64, result: Result<Map, String> },
-    Planned { path: PathBuf, serial: u64, origin: Origin, result: Result<doc::Plan, Refused>, warning: Option<String> },
+    Written {
+        path: PathBuf,
+        result: Result<String, String>,
+        origin: Origin,
+        warning: Option<String>,
+    },
+    Read {
+        path: PathBuf,
+        serial: u64,
+        result: Result<Map, String>,
+    },
+    Planned {
+        path: PathBuf,
+        serial: u64,
+        origin: Origin,
+        result: Result<doc::Plan, Refused>,
+        warning: Option<String>,
+    },
 }
 
 /// A load in Play of a game: whose save it is, by its name.
@@ -189,7 +213,9 @@ impl Saves {
                     }
                 }
             };
-            let thread = std::thread::Builder::new().name("fio-saves".into()).spawn(work);
+            let thread = std::thread::Builder::new()
+                .name("fio-saves".into())
+                .spawn(work);
             (tx, rx, thread.expect("the save thread"))
         });
         if tx.send(job).is_ok() {
@@ -217,7 +243,11 @@ impl Saves {
             return None;
         }
         let (_, rx, _) = self.worker.as_ref()?;
-        let done = if wait { rx.recv().map_err(|_| TryRecvError::Disconnected) } else { rx.try_recv() };
+        let done = if wait {
+            rx.recv().map_err(|_| TryRecvError::Disconnected)
+        } else {
+            rx.try_recv()
+        };
         match done {
             Ok(d) => {
                 self.in_flight -= 1;
@@ -265,10 +295,20 @@ struct Bases {
 impl Bases {
     /// `_base_level`: the map file as an untouched load of it holds it;
     /// `None` (a full save, then) without one, `Err` says why it was not read.
-    fn get(&mut self, path: Option<&Path>, root: &Path, mend: bool) -> Result<Option<&Value>, String> {
+    fn get(
+        &mut self,
+        path: Option<&Path>,
+        root: &Path,
+        mend: bool,
+    ) -> Result<Option<&Value>, String> {
         let Some(path) = path else { return Ok(None) };
-        let Ok(meta) = std::fs::metadata(path) else { return Ok(None) };
-        let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
+        let Ok(meta) = std::fs::metadata(path) else {
+            return Ok(None);
+        };
+        let stamp = (
+            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            meta.len(),
+        );
         let kept = matches!(&self.last, Some((p, t, n, _)) if p == path && (*t, *n) == stamp);
         if !kept {
             self.last = None;
@@ -279,13 +319,19 @@ impl Bases {
             if let Some(level) = raw.as_object_mut().filter(|_| mend) {
                 fio_editor::ids::mend(level);
             }
-            let registry =
-                self.registry.get_or_insert_with(|| fio_editor::default_registry(Some(root)));
+            let registry = self
+                .registry
+                .get_or_insert_with(|| fio_editor::default_registry(Some(root)));
             let mut ids = fio_format::ids::OsUuids;
             let mut cx = crate::new_context();
-            let (world, _) =
-                fio_world::load::load_map_owned(raw, registry, &mut cx, &mut ids, fio_editor::editor::now_iso)
-                    .map_err(|e| format!("{e:?}"))?;
+            let (world, _) = fio_world::load::load_map_owned(
+                raw,
+                registry,
+                &mut cx,
+                &mut ids,
+                fio_editor::editor::now_iso,
+            )
+            .map_err(|e| format!("{e:?}"))?;
             let mut level = world.to_level();
             doc::forget_runtime_data(&mut level);
             self.last = Some((path.to_path_buf(), stamp.0, stamp.1, level));
@@ -301,7 +347,16 @@ fn run(job: Job, bases: &mut Bases) -> Done {
             .unwrap_or_else(|_| Err("an internal error".to_string()))
     };
     match job {
-        Job::Write { path, full, kept, mode, base, root, origin, mended } => {
+        Job::Write {
+            path,
+            full,
+            kept,
+            mode,
+            base,
+            root,
+            origin,
+            mended,
+        } => {
             let (mut full, mut warning, mut used) = (Some((full, kept)), None, String::new());
             let result = caught(&mut || {
                 let (mut full, kept) = full.take().expect("the snapshot");
@@ -314,17 +369,28 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                 let level = match &base {
                     Base::Level(l) | Base::World(l, _) => Some(l),
                     Base::File(_) if mode == doc::SAVE_MODE_FULL => None,
-                    Base::File(p) => bases.get(p.as_deref(), &root, mended.is_some()).unwrap_or_else(|e| {
-                        warning = Some(e);
-                        None
-                    }),
+                    Base::File(p) => bases
+                        .get(p.as_deref(), &root, mended.is_some())
+                        .unwrap_or_else(|e| {
+                            warning = Some(e);
+                            None
+                        }),
                 };
                 let save = doc::with_mode(full, &mode, level);
-                used = save.get("save_mode").map_or(doc::SAVE_MODE_FULL.into(), py_str);
+                used = save
+                    .get("save_mode")
+                    .map_or(doc::SAVE_MODE_FULL.into(), py_str);
                 doc::write(&path, &save).map_err(|e| e.to_string())
             });
-            let result = result.map(|_| used).map_err(|e| format!("Save failed: {e}"));
-            Done::Written { path, result, origin, warning }
+            let result = result
+                .map(|_| used)
+                .map_err(|e| format!("Save failed: {e}"));
+            Done::Written {
+                path,
+                result,
+                origin,
+                warning,
+            }
         }
         Job::Read { path, serial } => {
             let mut data = None;
@@ -333,16 +399,33 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                 Ok(())
             });
             let result = result.map(|_| data.expect("a save read"));
-            Done::Read { path, serial, result }
+            Done::Read {
+                path,
+                serial,
+                result,
+            }
         }
-        Job::Plan { path, mut data, base, world, root, map, serial, origin, ask, mended } => {
+        Job::Plan {
+            path,
+            mut data,
+            base,
+            world,
+            root,
+            map,
+            serial,
+            origin,
+            ask,
+            mended,
+        } => {
             let (mut plan, mut warning, mut other) = (None, None, None);
             let missing = format!("Save file not found: {}", path.display());
             let result = caught(&mut || {
                 let mut data = match data.take() {
                     Some(d) => d,
                     None => doc::read(&path).map_err(|e| match e {
-                        doc::SaveError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => missing.clone(),
+                        doc::SaveError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            missing.clone()
+                        }
                         e => format!("Load failed: {e}"),
                     })?,
                 };
@@ -350,7 +433,11 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                 let world = world.as_ref().filter(|_| doc::is_bigworld(&data));
                 if let (Some(ids), Some(_), Base::File(p)) = (&mended, world, &base) {
                     // (Its identity is of its map's ids.)
-                    ids.follow_save(&mut data, bases.get(p.as_deref(), &root, true).ok().flatten(), &map);
+                    ids.follow_save(
+                        &mut data,
+                        bases.get(p.as_deref(), &root, true).ok().flatten(),
+                        &map,
+                    );
                 }
                 let mut own;
                 let level = match &base {
@@ -360,16 +447,19 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                         doc::forget_runtime_data(&mut own);
                         Some(&own)
                     }
-                    Base::File(p) => bases.get(p.as_deref(), &root, mended.is_some()).unwrap_or_else(|e| {
-                        warning = Some(e);
-                        None
-                    }),
+                    Base::File(p) => bases
+                        .get(p.as_deref(), &root, mended.is_some())
+                        .unwrap_or_else(|e| {
+                            warning = Some(e);
+                            None
+                        }),
                 };
                 if let Some(ids) = mended.as_ref().filter(|_| world.is_none()) {
                     ids.follow_save(&mut data, level, &map);
                 }
                 // Kept for the question, should there be one.
-                let delta = data.get("save_mode").and_then(Value::as_str) == Some(doc::SAVE_MODE_DELTA);
+                let delta =
+                    data.get("save_mode").and_then(Value::as_str) == Some(doc::SAVE_MODE_DELTA);
                 let copy = (ask && delta).then(|| data.clone());
                 let decided = match world {
                     Some(identity) => doc::plan_bigworld(data, identity, false),
@@ -387,7 +477,13 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                 (Err(e), Some(data)) => Err(Refused::OtherMap(data, e)),
                 (Err(e), None) => Err(Refused::Because(e)),
             };
-            Done::Planned { path, serial, origin, result, warning }
+            Done::Planned {
+                path,
+                serial,
+                origin,
+                result,
+                warning,
+            }
         }
     }
 }
@@ -399,7 +495,9 @@ fn base_name(path: &str) -> &str {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// The save that is slot `n` of the pause menu.
@@ -427,7 +525,12 @@ impl App {
     /// or its game's.
     fn save_path(&mut self, name: &str, from_map: bool, writing: bool) -> Option<PathBuf> {
         let name = name.trim();
-        let mut name = base_name(if name.is_empty() { QUICKSAVE_NAME } else { name }).to_string();
+        let mut name = base_name(if name.is_empty() {
+            QUICKSAVE_NAME
+        } else {
+            name
+        })
+        .to_string();
         let dir = saves_dir(&self.root);
         if from_map {
             if has_ext(&name) {
@@ -453,9 +556,28 @@ impl App {
         let prefix = self.map_prefix();
         // (`a:b` is no file of its own on Windows but a stream hidden in the
         // file `a`, and what a map calls a slot may be anything.)
-        let name: String = name.chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).take(100).collect();
-        let slot = self.slot_of(dir, &prefix, &name, writing.then_some(("map", MAX_MAP_SAVES)))?;
-        Some(if writing { slot } else { self.or_older(dir, slot, &name) })
+        let name: String = name
+            .chars()
+            .map(|c| {
+                if c.is_control() || "<>:\"|?*".contains(c) {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .take(100)
+            .collect();
+        let slot = self.slot_of(
+            dir,
+            &prefix,
+            &name,
+            writing.then_some(("map", MAX_MAP_SAVES)),
+        )?;
+        Some(if writing {
+            slot
+        } else {
+            self.or_older(dir, slot, &name)
+        })
     }
 
     /// `slot`, or when that is not there the open map's own `name`, by the
@@ -466,7 +588,10 @@ impl App {
             return slot;
         }
         let mine = [self.map_prefix(), format!("map-{}-", self.map_stem())];
-        mine.into_iter().map(|p| format!("{p}{name}")).find(there).unwrap_or(slot)
+        mine.into_iter()
+            .map(|p| format!("{p}{name}"))
+            .find(there)
+            .unwrap_or(slot)
     }
 
     pub(crate) fn map_prefix(&self) -> String {
@@ -474,7 +599,10 @@ impl App {
         let path = self.ed.path.as_deref().map(real).unwrap_or_default();
         // From the project's folder, when it is in it: that may be moved.
         let place = path.strip_prefix(real(&self.root)).unwrap_or(&path);
-        let place: Vec<_> = place.components().map(|c| c.as_os_str().to_string_lossy()).collect();
+        let place: Vec<_> = place
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect();
         let hash = fio_sim::sha256::sha256_hex(place.join("/").as_bytes());
         format!("loose-{}-{}-", self.map_stem(), &hash[..8])
     }
@@ -484,25 +612,60 @@ impl App {
         let map = self.ed.path.as_deref().map(file_name).unwrap_or_default();
         let stem = map.rsplit_once('.').map_or(map.as_str(), |(s, _)| s);
         let stem = if stem.is_empty() { "untitled" } else { stem };
-        stem.chars().map(|c| if c.is_alphanumeric() || "-_".contains(c) { c } else { '_' }).collect()
+        stem.chars()
+            .map(|c| {
+                if c.is_alphanumeric() || "-_".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect()
     }
 
     /// The slot of `game` that `name` is; to load, the open map's own from
     /// before, when the game has none of that name.
-    fn game_save_name(&mut self, game: &Game, dir: &Path, name: &str, writing: bool) -> Option<String> {
-        let slot = self.slot_of(dir, &game.prefix(), &slot_name(name), writing.then_some(("game", MAX_GAME_SAVES)))?;
-        Some(if writing { slot } else { self.or_older(dir, slot, name) })
+    fn game_save_name(
+        &mut self,
+        game: &Game,
+        dir: &Path,
+        name: &str,
+        writing: bool,
+    ) -> Option<String> {
+        let slot = self.slot_of(
+            dir,
+            &game.prefix(),
+            &slot_name(name),
+            writing.then_some(("game", MAX_GAME_SAVES)),
+        )?;
+        Some(if writing {
+            slot
+        } else {
+            self.or_older(dir, slot, name)
+        })
     }
 
     /// `<prefix><name>`; `None` when, to write it, `whose` would have more
     /// than its `most`.
-    fn slot_of(&mut self, dir: &Path, prefix: &str, name: &str, limit: Option<(&str, usize)>) -> Option<String> {
+    fn slot_of(
+        &mut self,
+        dir: &Path,
+        prefix: &str,
+        name: &str,
+        limit: Option<(&str, usize)>,
+    ) -> Option<String> {
         let slot = format!("{prefix}{name}");
-        let Some((whose, most)) = limit else { return Some(slot) };
+        let Some((whose, most)) = limit else {
+            return Some(slot);
+        };
         if self.save_exists(&dir.join(format!("{slot}{SAVE_EXT}"))) {
             return Some(slot);
         }
-        let on_disk = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+        let on_disk = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path());
         let mut kept: Vec<PathBuf> = on_disk.chain(self.saves.writing.iter().cloned()).collect();
         kept.retain(|p| {
             let f = file_name(p);
@@ -512,7 +675,10 @@ impl App {
         kept.dedup();
         if kept.len() >= most {
             let held = kept.len();
-            self.log("Error", format!("save: this {whose} already keeps {held} saves; '{name}' was not written."));
+            self.log(
+                "Error",
+                format!("save: this {whose} already keeps {held} saves; '{name}' was not written."),
+            );
             return None;
         }
         Some(slot)
@@ -538,12 +704,23 @@ impl App {
     /// Whether it was captured; the message comes when it is written.
     pub(crate) fn cmd_save(&mut self, name: &str, from_map: bool, origin: Origin) -> bool {
         if !self.playing() {
-            self.log("Error", "save: enter Play Mode first (nothing to save in the editor).");
+            self.log(
+                "Error",
+                "save: enter Play Mode first (nothing to save in the editor).",
+            );
             return false;
         }
-        let Some(path) = self.save_path(name, from_map, true) else { return false };
+        let Some(path) = self.save_path(name, from_map, true) else {
+            return false;
+        };
         if from_map && self.saves.writing.len() >= MAX_MAP_WAITING {
-            self.log("Error", format!("save: {MAX_MAP_WAITING} saves are still being written; '{}' was not.", file_name(&path)));
+            self.log(
+                "Error",
+                format!(
+                    "save: {MAX_MAP_WAITING} saves are still being written; '{}' was not.",
+                    file_name(&path)
+                ),
+            );
             return false;
         }
         self.sim_home();
@@ -556,23 +733,38 @@ impl App {
         // (What the game's code keeps is made text by the thread that writes.)
         let (full, kept, base) = if s.saves_by_cell() {
             s.changes_here(&mut self.ed.world);
-            let ((full, base, identity), kept) = s.capture_apart(|s| s.capture_cells(&self.ed.world, &map, &saved_at));
+            let ((full, base, identity), kept) =
+                s.capture_apart(|s| s.capture_cells(&self.ed.world, &map, &saved_at));
             (full, kept, Base::World(base, identity))
         } else {
             let (full, kept) = s.capture_apart(|s| s.capture_save(&self.ed.world, &map, &saved_at));
             (full, kept, Base::File(self.ed.path.clone()))
         };
         self.saves.writing.push(path.clone());
-        self.saves.send(Job::Write { path, full, kept, mode, base, root: self.root.clone(), origin, mended: self.ed.mended.clone() });
+        self.saves.send(Job::Write {
+            path,
+            full,
+            kept,
+            mode,
+            base,
+            root: self.root.clone(),
+            origin,
+            mended: self.ed.mended.clone(),
+        });
         true
     }
 
     /// `cmd_load`: into the running session, or from the editor onto the
     /// save's own map. Whether a load began.
     pub(crate) fn cmd_load(&mut self, name: &str, from_map: bool, origin: Origin) -> bool {
-        let Some(path) = self.save_path(name, from_map, false) else { return false };
+        let Some(path) = self.save_path(name, from_map, false) else {
+            return false;
+        };
         if !self.save_exists(&path) {
-            self.log("Error", format!("load: save not found: {}", file_name(&path)));
+            self.log(
+                "Error",
+                format!("load: save not found: {}", file_name(&path)),
+            );
             return false;
         }
         if self.playing() && self.game().is_none() {
@@ -600,7 +792,18 @@ impl App {
         let serial = self.saves.start_load();
         let (base, world) = (Base::File(self.ed.path.clone()), self.world_identity());
         let (root, map) = (self.root.clone(), self.world_name());
-        self.saves.send(Job::Plan { path, data, base, world, root, map, serial, origin, ask: false, mended: self.ed.mended.clone() });
+        self.saves.send(Job::Plan {
+            path,
+            data,
+            base,
+            world,
+            root,
+            map,
+            serial,
+            origin,
+            ask: false,
+            mended: self.ed.mended.clone(),
+        });
         self.request_redraw();
     }
 
@@ -612,11 +815,20 @@ impl App {
         if whose == Whose::Map && !self.made_here(&data) {
             return self.load_failed(refused("was made in another game's world"), origin);
         }
-        let name = data.get("map").filter(|m| m.truthy()).map(py_str).unwrap_or_default();
+        let name = data
+            .get("map")
+            .filter(|m| m.truthy())
+            .map(py_str)
+            .unwrap_or_default();
         let world = self.game().and_then(|g| self.world_of(&g, &name));
         match world.filter(|_| whose != Whose::Map) {
             Some(world) if !self.is_open_world(&world) => {
-                let save = ReadSave { path, data: Arc::new(data), in_play: true, by_map: whose != Whose::Mine };
+                let save = ReadSave {
+                    path,
+                    data: Arc::new(data),
+                    in_play: true,
+                    by_map: whose != Whose::Mine,
+                };
                 if !self.load(world, crate::loading::Then::Save(save)) && self.pause.is_some() {
                     self.refresh_slots("Load failed (see the console)".into());
                 }
@@ -648,7 +860,10 @@ impl App {
             self.ui.dialog = Dialog::None;
         }
         if self.saves.load.take().is_some() {
-            self.log("Warning", "load: Play ended before the save was in; it was not loaded.");
+            self.log(
+                "Warning",
+                "load: Play ended before the save was in; it was not loaded.",
+            );
         }
         self.saves.held.clear();
     }
@@ -664,14 +879,21 @@ impl App {
             if self.load_pending() || self.loading.is_some() {
                 return;
             }
-            let Some((line, from_map)) = self.saves.held.pop_front() else { return };
+            let Some((line, from_map)) = self.saves.held.pop_front() else {
+                return;
+            };
             self.console_command(&line, from_map);
         }
     }
 
     fn save_done(&mut self, done: Done) {
         match done {
-            Done::Written { path, result, origin, warning } => {
+            Done::Written {
+                path,
+                result,
+                origin,
+                warning,
+            } => {
                 if let Some(i) = self.saves.writing.iter().position(|p| *p == path) {
                     self.saves.writing.remove(i);
                 }
@@ -681,27 +903,52 @@ impl App {
                 match result {
                     Ok(mode) => {
                         self.log("Info", format!("Saved play session to '{file}' ({mode})"));
-                        self.ui.console.toast(ToastLevel::Success, format!("Saved: {file}"), None);
+                        self.ui
+                            .console
+                            .toast(ToastLevel::Success, format!("Saved: {file}"), None);
                     }
                     Err(e) => self.log("Error", e),
                 }
                 if let Origin::Slot(n) = origin {
-                    self.refresh_slots(if ok { format!("Saved to {}", slot_title(n)) } else { "Save failed (see the console)".into() });
+                    self.refresh_slots(if ok {
+                        format!("Saved to {}", slot_title(n))
+                    } else {
+                        "Save failed (see the console)".into()
+                    });
                 }
             }
-            Done::Read { path, serial, result } => {
+            Done::Read {
+                path,
+                serial,
+                result,
+            } => {
                 if self.saves.load != Some(serial) {
                     return;
                 }
                 self.saves.load = None;
                 match (result, self.saves.in_game.take()) {
-                    (Ok(data), Some((whose, origin))) => self.load_in_game(path, data, whose, origin),
-                    (Err(e), Some((_, origin))) => self.load_failed(format!("Load failed: {e}"), origin),
-                    (Ok(data), None) => self.load_from_editor(ReadSave { path, data: Arc::new(data), in_play: false, by_map: false }),
+                    (Ok(data), Some((whose, origin))) => {
+                        self.load_in_game(path, data, whose, origin)
+                    }
+                    (Err(e), Some((_, origin))) => {
+                        self.load_failed(format!("Load failed: {e}"), origin)
+                    }
+                    (Ok(data), None) => self.load_from_editor(ReadSave {
+                        path,
+                        data: Arc::new(data),
+                        in_play: false,
+                        by_map: false,
+                    }),
                     (Err(e), None) => self.log("Error", format!("load failed: {e}")),
                 }
             }
-            Done::Planned { path, serial, origin, result, warning } => {
+            Done::Planned {
+                path,
+                serial,
+                origin,
+                result,
+                warning,
+            } => {
                 if self.saves.load != Some(serial) {
                     return;
                 }
@@ -719,7 +966,15 @@ impl App {
                         // The question needs the mouse.
                         self.grab(false);
                         self.want_grab = false;
-                        self.ui.dialog = Dialog::ForceDelta(ReadSave { path, data: Arc::new(data), in_play: false, by_map: false }, refusal);
+                        self.ui.dialog = Dialog::ForceDelta(
+                            ReadSave {
+                                path,
+                                data: Arc::new(data),
+                                in_play: false,
+                                by_map: false,
+                            },
+                            refusal,
+                        );
                     }
                     Err(Refused::Because(e)) => self.load_failed(e, origin),
                 }
@@ -730,7 +985,10 @@ impl App {
 
     fn base_warning(&mut self, warning: Option<String>) {
         if let Some(e) = warning {
-            self.log("Warning", format!("save: could not read base map for delta: {e}"));
+            self.log(
+                "Warning",
+                format!("save: could not read base map for delta: {e}"),
+            );
         }
     }
 
@@ -748,10 +1006,15 @@ impl App {
             return self.load_failed("Enter play mode before loading a session.".into(), origin);
         };
         s.restore_save(&mut self.ed.world, plan);
+        self.scene.sprites.forget_bodies();
         // What the player was doing belongs to the session left behind.
         self.clear_play_input();
         self.log("Info", said);
-        self.ui.console.toast(ToastLevel::Success, format!("Loaded: {}", file_name(path)), None);
+        self.ui.console.toast(
+            ToastLevel::Success,
+            format!("Loaded: {}", file_name(path)),
+            None,
+        );
         if origin != Origin::Console {
             self.close_pause();
         }
@@ -763,13 +1026,17 @@ impl App {
     fn load_from_editor(&mut self, save: ReadSave) {
         let map = save.data.get("map").filter(|m| m.truthy()).map(py_str);
         let Some(map) = map else {
-            self.log("Warning", "load: save has no map reference; using the currently loaded world.");
+            self.log(
+                "Warning",
+                "load: save has no map reference; using the currently loaded world.",
+            );
             return self.play_save(save, false);
         };
         let named = self.game().and_then(|g| self.world_of(&g, &map));
         let source = named.unwrap_or_else(|| self.find_map(&format!("maps/{}", base_name(&map))));
         // A save on a played package's map: that package, still open.
-        if matches!(source, Source::Package(..) | Source::Guest(..)) && self.is_open_world(&source) {
+        if matches!(source, Source::Package(..) | Source::Guest(..)) && self.is_open_world(&source)
+        {
             return self.play_save(save, false);
         }
         if source.there() {
@@ -777,7 +1044,9 @@ impl App {
         } else {
             self.log(
                 "Warning",
-                format!("load: map '{map}' not found; applying to the currently loaded world instead."),
+                format!(
+                    "load: map '{map}' not found; applying to the currently loaded world instead."
+                ),
             );
             self.play_save(save, false);
         }
@@ -803,18 +1072,41 @@ impl App {
     /// map is as its file has it.
     pub(crate) fn play_save(&mut self, save: ReadSave, as_saved: bool) {
         self.sim_home();
-        let base = if as_saved { Base::Level(self.ed.level_data()) } else { Base::File(self.ed.path.clone()) };
+        let base = if as_saved {
+            Base::Level(self.ed.level_data())
+        } else {
+            Base::File(self.ed.path.clone())
+        };
         if !self.playing() {
             self.toggle_play();
         }
         if !self.playing() {
-            return self.log("Error", "load: failed to enter play mode (is there a Player Start in the world?).");
+            return self.log(
+                "Error",
+                "load: failed to enter play mode (is there a Player Start in the world?).",
+            );
         }
         let serial = self.saves.start_load();
-        let (path, map, root, ask) = (save.path.clone(), self.world_name(), self.root.clone(), !save.in_play);
+        let (path, map, root, ask) = (
+            save.path.clone(),
+            self.world_name(),
+            self.root.clone(),
+            !save.in_play,
+        );
         let data = Some(save.into_data());
         let world = self.world_identity();
-        self.saves.send(Job::Plan { path, data, base, world, root, map, serial, origin: Origin::Console, ask, mended: self.ed.mended.clone() });
+        self.saves.send(Job::Plan {
+            path,
+            data,
+            base,
+            world,
+            root,
+            map,
+            serial,
+            origin: Origin::Console,
+            ask,
+            mended: self.ed.mended.clone(),
+        });
         self.request_redraw();
     }
 
@@ -853,8 +1145,13 @@ impl App {
                 let file = dir.join(slot_file(n) + SAVE_EXT);
                 let when = std::fs::metadata(file).and_then(|m| m.modified()).ok();
                 let label = when.map_or("Empty".to_string(), |t| local_time::local(t).slot());
-                let act = if save { Act::SaveSlot(n) } else { Act::LoadSlot(n) };
-                Item::act(format!("{}    {label}", slot_title(n)), act).enabled(save || when.is_some())
+                let act = if save {
+                    Act::SaveSlot(n)
+                } else {
+                    Act::LoadSlot(n)
+                };
+                Item::act(format!("{}    {label}", slot_title(n)), act)
+                    .enabled(save || when.is_some())
             })
             .collect();
         Page::new(if save { "Save Game" } else { "Load Game" }, items)
