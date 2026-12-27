@@ -613,17 +613,21 @@ pub(crate) fn choose_arena(a: &mut App, name: &str) {
 
 /// All that the list of arenas has, from its beginning to its end.
 pub(crate) fn arenas(a: &mut App) -> Vec<String> {
+    let shown = |a: &mut App| -> Vec<String> {
+        let name = |n| on_screen(a, "Menu", &format!("Arena{n}Name"));
+        (1..=6).filter_map(name).collect()
+    };
     press(a, "ArenaPick");
-    for _ in 0..4 {
-        press(a, "ArenaUp");
-    }
-    let mut all = vec![];
-    for _ in 0..4 {
-        for n in 1..=6 {
-            let name = on_screen(a, "Menu", &format!("Arena{n}Name"));
-            all.extend(name.filter(|n| !all.contains(n)));
+    let mut all = shown(a);
+    // (More than six can be gone along.)
+    if all.len() == 6 {
+        (0..4).for_each(|_| press(a, "ArenaUp"));
+        all = shown(a);
+        for _ in 0..4 {
+            press(a, "ArenaDown");
+            let more = shown(a);
+            all.extend(more.into_iter().filter(|n| !all.contains(n)).collect::<Vec<_>>());
         }
-        press(a, "ArenaDown");
     }
     press(a, "ArenaPick");
     all
@@ -2277,7 +2281,10 @@ fn a_bot_may_want_revenge_for_what_was_stolen() {
         }
         // Killed, they are even: it wants no more.
         kill_you(&mut a, &name);
-        run(&mut a, 4 * SECOND);
+        // (A click brings the player back.)
+        run(&mut a, 2 * SECOND);
+        a.shot = true;
+        frames(&mut a, 2 * SECOND);
         let own = lines_of(&mut a, &name).1;
         assert!(!own.iter().any(|l| l.starts_with("revenge\t")), "{own:?}");
     }

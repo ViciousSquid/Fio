@@ -65,6 +65,10 @@ const EYES: f64 = 48.0;
 /// The room a body needs: to each side, and over its head.
 const ROOM: f64 = 44.0;
 const TALL: f64 = 112.0;
+/// The same for one that flies, which is wider: such places come first, if
+/// there are enough of them.
+const FLYERS: (f64, f64) = (84.0, 180.0);
+const ENOUGH: usize = 4;
 /// A bot's middle, as high as `BOT_UP`: a wall may lean.
 const MIDDLE: f64 = 96.0;
 /// Nor does it stand on a slope, or on an edge.
@@ -137,39 +141,47 @@ fn reached(
             }
         }
     }
-    let fits = |p: P3| {
+    let fits = |p: P3, (room, tall): (f64, f64)| {
         let side = |[x, z]: [f64; 2], high: f64| [p[0] + x, p[1] + high, p[2] + z];
         let free = |to: [f64; 2]| {
             let level = |f: P3| (f[1] - p[1]).abs() <= LEVEL;
             let clear = |high: f64| ray(up(p, high), side(to, high)).is_none();
             clear(EYES) && clear(MIDDLE) && floor(side(to, EYES), ray).is_some_and(level)
         };
-        let sides = [[ROOM, 0.0], [-ROOM, 0.0], [0.0, ROOM], [0.0, -ROOM]];
-        ray(up(p, EYES), up(p, TALL)).is_none() && sides.into_iter().all(free)
+        let sides = [[room, 0.0], [-room, 0.0], [0.0, room], [0.0, -room]];
+        ray(up(p, EYES), up(p, tall)).is_none() && sides.into_iter().all(free)
     };
     // How far each is from the nearest that is taken.
     let nearest = |p: &P3, taken: &[P3]| {
         let all = taken.iter().map(|t| distance(*t, *p));
         all.fold(f64::INFINITY, f64::min)
     };
-    let mut far: Vec<f64> = seen.iter().map(|p| nearest(p, &starts)).collect();
-    let mut found = Vec::new();
-    for _ in 0..MOST_TRIED {
-        // (Of two as far, the first.)
-        let best = (0..seen.len()).reduce(|a, b| if far[b] > far[a] { b } else { a });
-        let Some(i) = best.filter(|&i| found.len() < most && far[i] >= APART) else {
-            break;
-        };
-        let place = seen[i];
-        far[i] = 0.0;
-        if fits(place) {
-            found.push(place);
-            for (far, p) in far.iter_mut().zip(&seen) {
-                *far = far.min(distance(place, *p));
+    let begin: Vec<f64> = seen.iter().map(|p| nearest(p, &starts)).collect();
+    let with = |room: (f64, f64)| {
+        let (mut far, mut found) = (begin.clone(), Vec::new());
+        for _ in 0..MOST_TRIED {
+            // (Of two as far, the first.)
+            let best = (0..seen.len()).reduce(|a, b| if far[b] > far[a] { b } else { a });
+            let Some(i) = best.filter(|&i| found.len() < most && far[i] >= APART) else {
+                break;
+            };
+            let place = seen[i];
+            far[i] = 0.0;
+            if fits(place, room) {
+                found.push(place);
+                for (far, p) in far.iter_mut().zip(&seen) {
+                    *far = far.min(distance(place, *p));
+                }
             }
         }
+        found
+    };
+    let wide = with(FLYERS);
+    if wide.len() >= ENOUGH.min(most) {
+        return wide;
     }
-    found
+    let narrow = with((ROOM, TALL));
+    if narrow.len() > wide.len() { narrow } else { wide }
 }
 
 #[cfg(test)]
