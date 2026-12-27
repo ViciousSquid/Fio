@@ -13,6 +13,7 @@ fio-format = { path = "../../engine/fio-format" }
 fio-sim = { path = "../../engine/fio-sim" }
 
 [dev-dependencies]
+fio-math = { workspace = true }
 fio-editor = { path = "../../editor/fio-editor" }
 fio-physics = { path = "../../engine/fio-physics" }
 fio-par = { path = "../../engine/fio-par" }
