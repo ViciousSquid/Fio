@@ -1465,7 +1465,7 @@ mod tests {
         let light = class("Light", isa::LIGHT);
         assert_eq!(
             sprite_candidates(&light, &Map::new()).unwrap(),
-            vec![("Light".into(), String::new(), String::new(), false)]
+            vec![("Light".into(), "light.png".into(), "sprites".into(), true)]
         );
         assert_eq!(class_bits(&light, &Map::new()), ENT_MODE_MODEL | ENT_LIGHT);
         assert!(sprite_candidates(&class("PlayerStart", isa::EDITOR_MODEL), &Map::new()).is_none());
