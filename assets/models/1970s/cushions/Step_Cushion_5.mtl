@@ -1,0 +1,3 @@
+newmtl cloth
+Kd 1 1 1
+map_Kd ../../../textures/1970s/step_cushion_0.png

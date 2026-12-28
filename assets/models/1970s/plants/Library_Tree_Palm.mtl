@@ -1,0 +1,18 @@
+newmtl Library_Tree_Palm_leaf
+Kd 1.000 1.000 1.000
+Pr 0.55
+Pm 0
+map_Kd Library_Tree_Palm_Leaves.png
+
+newmtl Library_Tree_Palm_bark
+Kd 1.000 1.000 1.000
+Pr 0.80
+Pm 0
+map_Kd Library_Tree_Palm_Bark.png
+
+newmtl Library_Tree_Palm_shaft
+Kd 0.700 0.950 0.550
+Pr 0.50
+Pm 0
+map_Kd Library_Tree_Palm_Bark.png
+

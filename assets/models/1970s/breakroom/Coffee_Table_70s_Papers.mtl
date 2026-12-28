@@ -1,0 +1,1088 @@
+# Late-1970s office break room (tools/make_70s_breakroom.py).
+
+newmtl aluminium_satin
+Kd 0.7400 0.7400 0.7500
+Ks 0.8000 0.8000 0.8000
+Ns 200.0
+Pr 0.320
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl ash_black
+Kd 0.0700 0.0650 0.0600
+Ks 0.0200 0.0200 0.0200
+Ns 4.0
+Pr 0.980
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl ash_grey
+Kd 0.4000 0.3900 0.3700
+Ks 0.0200 0.0200 0.0200
+Ns 4.0
+Pr 0.980
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl bakelite_brown
+Kd 0.1600 0.0900 0.0500
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.250
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl bin_liner
+Kd 0.1000 0.1000 0.1000
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.350
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl binder_pvc
+Kd 0.2500 0.2500 0.3500
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.300
+Pm 0.000
+d 1.0
+map_Kd book_spines.png
+illum 2
+
+newmtl books
+Kd 0.4500 0.3000 0.2200
+Ks 0.2000 0.2000 0.2000
+Ns 30.0
+Pr 0.620
+Pm 0.000
+d 1.0
+map_Kd book_spines.png
+illum 2
+
+newmtl brass
+Kd 0.7800 0.6200 0.3000
+Ks 0.9000 0.8000 0.5000
+Ns 300.0
+Pr 0.250
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl button_lit_amber
+Kd 0.9800 0.7000 0.2500
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.200
+Pm 0.000
+d 1.0
+Ke 1.6 0.95 0.30
+illum 2
+
+newmtl button_lit_red
+Kd 0.9500 0.2500 0.1500
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.200
+Pm 0.000
+d 1.0
+Ke 1.4 0.25 0.12
+illum 2
+
+newmtl cable_white
+Kd 0.8800 0.8700 0.8300
+Ks 0.3000 0.3000 0.3000
+Ns 40.0
+Pr 0.550
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl ceramic_brown
+Kd 0.3600 0.2000 0.1000
+Ks 0.8000 0.8000 0.8000
+Ns 500.0
+Pr 0.140
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl ceramic_cream
+Kd 0.9000 0.8500 0.7000
+Ks 0.8000 0.8000 0.8000
+Ns 500.0
+Pr 0.140
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl ceramic_green
+Kd 0.3000 0.4200 0.2200
+Ks 0.8000 0.8000 0.8000
+Ns 500.0
+Pr 0.140
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl ceramic_mustard
+Kd 0.8000 0.6000 0.1600
+Ks 0.8000 0.8000 0.8000
+Ns 500.0
+Pr 0.140
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl ceramic_orange
+Kd 0.8600 0.4200 0.1000
+Ks 0.8000 0.8000 0.8000
+Ns 500.0
+Pr 0.140
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl ceramic_white
+Kd 0.9300 0.9200 0.8800
+Ks 0.8000 0.8000 0.8000
+Ns 500.0
+Pr 0.120
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl chrome
+Kd 0.7800 0.7900 0.8000
+Ks 1.0000 1.0000 1.0000
+Ns 800.0
+Pr 0.070
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl cig_filter
+Kd 0.8000 0.5600 0.3000
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl coffee
+Kd 0.1000 0.0500 0.0250
+Ks 1.0000 1.0000 1.0000
+Ns 800.0
+Pr 0.050
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl coffee_granules
+Kd 0.2000 0.1100 0.0500
+Ks 0.2000 0.2000 0.2000
+Ns 20.0
+Pr 0.700
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl coffee_milky
+Kd 0.4600 0.3000 0.1800
+Ks 0.8000 0.8000 0.8000
+Ns 400.0
+Pr 0.100
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl cord_avocado
+Kd 0.4000 0.4200 0.1500
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.860
+Pm 0.000
+d 1.0
+map_Kd cord_avocado.png
+illum 2
+
+newmtl cord_brown
+Kd 0.3000 0.1700 0.0800
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.860
+Pm 0.000
+d 1.0
+map_Kd cord_brown.png
+illum 2
+
+newmtl cord_mustard
+Kd 0.7200 0.5000 0.1200
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.860
+Pm 0.000
+d 1.0
+map_Kd cord_mustard.png
+illum 2
+
+newmtl cord_orange
+Kd 0.7400 0.3200 0.0800
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.860
+Pm 0.000
+d 1.0
+map_Kd cord_orange.png
+illum 2
+
+newmtl cork
+Kd 0.6200 0.4500 0.2800
+Ks 0.0500 0.0500 0.0500
+Ns 4.0
+Pr 0.920
+Pm 0.000
+d 1.0
+map_Kd cork.png
+illum 2
+
+newmtl crochet
+Kd 0.6000 0.3600 0.2200
+Ks 0.0200 0.0200 0.0200
+Ns 4.0
+Pr 0.970
+Pm 0.000
+d 1.0
+map_Kd crochet_ripple.png
+illum 2
+
+newmtl decanter_glass
+Kd 0.8400 0.8800 0.8700
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.030
+Pm 0.000
+d 0.3
+illum 2
+
+newmtl enamel_avocado
+Kd 0.4900 0.5200 0.2100
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.260
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl enamel_brown
+Kd 0.3000 0.1700 0.0900
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.280
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl enamel_cream
+Kd 0.9000 0.8600 0.7200
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.260
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl enamel_orange
+Kd 0.8500 0.4000 0.0900
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.280
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl enamel_white
+Kd 0.9200 0.9200 0.8900
+Ks 0.5000 0.5000 0.5000
+Ns 140.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl felt_green
+Kd 0.1200 0.2600 0.1500
+Ks 0.0200 0.0200 0.0200
+Ns 4.0
+Pr 0.980
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl floral
+Kd 0.5500 0.3300 0.1600
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.900
+Pm 0.000
+d 1.0
+map_Kd floral_print.png
+illum 2
+
+newmtl foam_grey
+Kd 0.5500 0.5300 0.5000
+Ks 0.0500 0.0500 0.0500
+Ns 4.0
+Pr 0.950
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl gasket_grey
+Kd 0.4000 0.4000 0.3800
+Ks 0.1000 0.1000 0.1000
+Ns 10.0
+Pr 0.750
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl glass_amber
+Kd 0.5500 0.3000 0.0800
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.040
+Pm 0.000
+d 0.7
+illum 2
+
+newmtl glass_clear
+Kd 0.8600 0.9100 0.9100
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.030
+Pm 0.000
+d 0.22
+illum 2
+
+newmtl glass_jug
+Kd 0.8400 0.8800 0.8600
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.030
+Pm 0.000
+d 0.3
+illum 2
+
+newmtl glass_smoked
+Kd 0.1600 0.1300 0.1000
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.040
+Pm 0.000
+d 0.5
+illum 2
+
+newmtl glaze_brown
+Kd 0.3000 0.1600 0.0700
+Ks 1.0000 1.0000 1.0000
+Ns 600.0
+Pr 0.100
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl glaze_cream
+Kd 0.8800 0.8200 0.6600
+Ks 1.0000 1.0000 1.0000
+Ns 600.0
+Pr 0.120
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl glaze_green
+Kd 0.2400 0.3600 0.1600
+Ks 1.0000 1.0000 1.0000
+Ns 600.0
+Pr 0.120
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl glaze_orange
+Kd 0.8000 0.3600 0.0800
+Ks 1.0000 1.0000 1.0000
+Ns 600.0
+Pr 0.100
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl grille_dark
+Kd 0.0800 0.0750 0.0700
+Ks 0.2000 0.2000 0.2000
+Ns 30.0
+Pr 0.600
+Pm 0.300
+d 1.0
+illum 2
+
+newmtl hardboard
+Kd 0.2600 0.1700 0.1000
+Ks 0.1000 0.1000 0.1000
+Ns 10.0
+Pr 0.800
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl lacquer_orange
+Kd 0.8400 0.3300 0.0500
+Ks 1.0000 1.0000 1.0000
+Ns 700.0
+Pr 0.100
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl lacquer_white
+Kd 0.9000 0.8900 0.8500
+Ks 1.0000 1.0000 1.0000
+Ns 700.0
+Pr 0.100
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl laminate_cream
+Kd 0.8800 0.8200 0.6800
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.300
+Pm 0.000
+d 1.0
+map_Kd laminate_cream.png
+illum 2
+
+newmtl laminate_mustard
+Kd 0.7800 0.5800 0.1800
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.300
+Pm 0.000
+d 1.0
+map_Kd laminate_mustard.png
+illum 2
+
+newmtl laminate_wood
+Kd 0.5000 0.3200 0.1700
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.300
+Pm 0.000
+d 1.0
+map_Kd laminate_wood.png
+illum 2
+
+newmtl lamp_tube
+Kd 0.9600 0.9600 0.9200
+Ks 0.5000 0.5000 0.5000
+Ns 100.0
+Pr 0.300
+Pm 0.000
+d 1.0
+Ke 3.0 2.9 2.6
+illum 2
+
+newmtl lp_sleeve
+Kd 0.5500 0.4500 0.3500
+Ks 0.2000 0.2000 0.2000
+Ns 30.0
+Pr 0.620
+Pm 0.000
+d 1.0
+map_Kd lp_sleeves.png
+illum 2
+
+newmtl magazine
+Kd 0.6000 0.5000 0.4500
+Ks 0.5000 0.5000 0.5000
+Ns 120.0
+Pr 0.350
+Pm 0.000
+d 1.0
+map_Kd magazines.png
+illum 2
+
+newmtl newspaper
+Kd 0.8000 0.7800 0.7200
+Ks 0.0200 0.0200 0.0200
+Ns 4.0
+Pr 0.950
+Pm 0.000
+d 1.0
+map_Kd newspaper.png
+illum 2
+
+newmtl notes
+Kd 0.8800 0.8600 0.7800
+Ks 0.0300 0.0300 0.0300
+Ns 6.0
+Pr 0.920
+Pm 0.000
+d 1.0
+map_Kd notes_atlas.png
+illum 2
+
+newmtl oven_glass
+Kd 0.0500 0.0450 0.0400
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.060
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl paper_kraft
+Kd 0.6600 0.5200 0.3400
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl paper_page
+Kd 0.8600 0.8200 0.7000
+Ks 0.0300 0.0300 0.0300
+Ns 6.0
+Pr 0.920
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl paper_page_old
+Kd 0.8000 0.7000 0.5000
+Ks 0.0300 0.0300 0.0300
+Ns 6.0
+Pr 0.940
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl paper_white
+Kd 0.9400 0.9300 0.8900
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl pilot_red
+Kd 0.9500 0.2000 0.1200
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.200
+Pm 0.000
+d 1.0
+Ke 1.2 0.2 0.1
+illum 2
+
+newmtl plastic_avocado
+Kd 0.5000 0.5300 0.2200
+Ks 0.5000 0.5000 0.5000
+Ns 160.0
+Pr 0.280
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_black
+Kd 0.0450 0.0450 0.0480
+Ks 0.3000 0.3000 0.3000
+Ns 60.0
+Pr 0.420
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_blue
+Kd 0.1400 0.3200 0.6600
+Ks 0.5000 0.5000 0.5000
+Ns 150.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_brown
+Kd 0.3400 0.1900 0.0900
+Ks 0.5000 0.5000 0.5000
+Ns 160.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_cream
+Kd 0.9000 0.8600 0.7400
+Ks 0.4000 0.4000 0.4000
+Ns 120.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_green
+Kd 0.1800 0.5200 0.2200
+Ks 0.5000 0.5000 0.5000
+Ns 150.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_mustard
+Kd 0.8400 0.6200 0.1400
+Ks 0.5000 0.5000 0.5000
+Ns 160.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_orange
+Kd 0.8800 0.4000 0.0700
+Ks 0.5000 0.5000 0.5000
+Ns 160.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_red
+Kd 0.7400 0.1000 0.0700
+Ks 0.5000 0.5000 0.5000
+Ns 150.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_translucent_green
+Kd 0.4000 0.7200 0.3000
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.180
+Pm 0.000
+d 0.85
+illum 2
+
+newmtl plastic_white
+Kd 0.9200 0.9100 0.8800
+Ks 0.4000 0.4000 0.4000
+Ns 120.0
+Pr 0.320
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_yellow
+Kd 0.9200 0.7800 0.1800
+Ks 0.5000 0.5000 0.5000
+Ns 150.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl radio_dial
+Kd 0.8500 0.8000 0.6600
+Ks 1.0000 1.0000 1.0000
+Ns 600.0
+Pr 0.100
+Pm 0.000
+d 1.0
+map_Kd radio_dial.png
+illum 2
+
+newmtl radio_grille
+Kd 0.2000 0.1500 0.1100
+Ks 0.1000 0.1000 0.1000
+Ns 10.0
+Pr 0.850
+Pm 0.000
+d 1.0
+map_Kd radio_grille.png
+illum 2
+
+newmtl recess_dark
+Kd 0.0500 0.0500 0.0500
+Ks 0.0500 0.0500 0.0500
+Ns 10.0
+Pr 0.800
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl rubber_black
+Kd 0.0350 0.0350 0.0350
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.850
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl scourer_green
+Kd 0.1600 0.4000 0.1800
+Ks 0.0500 0.0500 0.0500
+Ns 4.0
+Pr 0.950
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl shell_avocado
+Kd 0.4700 0.5000 0.2000
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.340
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl shell_brown
+Kd 0.3000 0.1700 0.0800
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.340
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl shell_orange
+Kd 0.8600 0.3800 0.0700
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.340
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl splash_tiles
+Kd 0.7000 0.5000 0.3000
+Ks 0.9000 0.9000 0.9000
+Ns 500.0
+Pr 0.120
+Pm 0.000
+d 1.0
+map_Kd splash_tiles.png
+illum 2
+
+newmtl sponge_yellow
+Kd 0.9200 0.8000 0.2500
+Ks 0.0500 0.0500 0.0500
+Ns 4.0
+Pr 0.950
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl stainless
+Kd 0.7000 0.7000 0.7000
+Ks 0.9000 0.9000 0.9000
+Ns 300.0
+Pr 0.240
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl stainless_brushed
+Kd 0.6200 0.6200 0.6200
+Ks 0.8000 0.8000 0.8000
+Ns 160.0
+Pr 0.360
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl steel_dark
+Kd 0.1600 0.1600 0.1700
+Ks 0.5000 0.5000 0.5000
+Ns 120.0
+Pr 0.380
+Pm 0.850
+d 1.0
+illum 2
+
+newmtl sugar
+Kd 0.9500 0.9400 0.9000
+Ks 0.3000 0.3000 0.3000
+Ns 40.0
+Pr 0.600
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl tea_stain
+Kd 0.4200 0.2500 0.1200
+Ks 0.3000 0.3000 0.3000
+Ns 60.0
+Pr 0.400
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl tea_towel
+Kd 0.8500 0.8000 0.7000
+Ks 0.0200 0.0200 0.0200
+Ns 4.0
+Pr 0.960
+Pm 0.000
+d 1.0
+map_Kd tea_towel.png
+illum 2
+
+newmtl tin_silver
+Kd 0.8000 0.7900 0.7400
+Ks 0.9000 0.9000 0.9000
+Ns 300.0
+Pr 0.220
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl tins
+Kd 0.6000 0.2500 0.1500
+Ks 0.9000 0.9000 0.9000
+Ns 300.0
+Pr 0.250
+Pm 0.300
+d 1.0
+map_Kd tins_atlas.png
+illum 2
+
+newmtl velour_lime
+Kd 0.6200 0.6600 0.1500
+Ks 0.1000 0.1000 0.1000
+Ns 10.0
+Pr 0.780
+Pm 0.000
+d 1.0
+map_Kd velour_lime.png
+illum 2
+
+newmtl vending_backlight
+Kd 0.9200 0.9000 0.8400
+Ks 0.2000 0.2000 0.2000
+Ns 30.0
+Pr 0.500
+Pm 0.000
+d 1.0
+Ke 0.9 0.86 0.74
+illum 2
+
+newmtl vending_glass
+Kd 0.8000 0.8400 0.8400
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.030
+Pm 0.000
+d 0.18
+illum 2
+
+newmtl vending_header
+Kd 0.9000 0.6000 0.2500
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.150
+Pm 0.000
+d 1.0
+Ke 0.55 0.42 0.25
+map_Kd vending_header.png
+illum 2
+
+newmtl vending_panel
+Kd 0.8000 0.7000 0.5500
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.150
+Pm 0.000
+d 1.0
+Ke 0.35 0.30 0.22
+map_Kd vending_panel.png
+illum 2
+
+newmtl vinyl_avocado
+Kd 0.4000 0.4300 0.1400
+Ks 0.9000 0.9000 0.9000
+Ns 500.0
+Pr 0.220
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl vinyl_black
+Kd 0.0300 0.0300 0.0300
+Ks 0.9000 0.9000 0.9000
+Ns 400.0
+Pr 0.180
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl vinyl_brown
+Kd 0.2400 0.1200 0.0500
+Ks 0.9000 0.9000 0.9000
+Ns 500.0
+Pr 0.200
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl vinyl_orange
+Kd 0.8000 0.3000 0.0500
+Ks 0.9000 0.9000 0.9000
+Ns 500.0
+Pr 0.200
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl whisky
+Kd 0.5500 0.2600 0.0500
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.040
+Pm 0.000
+d 0.75
+illum 2
+
+newmtl wire_chrome
+Kd 0.7400 0.7500 0.7600
+Ks 1.0000 1.0000 1.0000
+Ns 600.0
+Pr 0.120
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl wood_dark
+Kd 0.2400 0.1400 0.0800
+Ks 0.5000 0.5000 0.5000
+Ns 150.0
+Pr 0.380
+Pm 0.000
+d 1.0
+map_Kd wood_dark.png
+illum 2
+
+newmtl wood_end
+Kd 0.2000 0.1100 0.0600
+Ks 0.3000 0.3000 0.3000
+Ns 60.0
+Pr 0.550
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl wood_teak
+Kd 0.4500 0.2700 0.1400
+Ks 0.5000 0.5000 0.5000
+Ns 150.0
+Pr 0.420
+Pm 0.000
+d 1.0
+map_Kd wood_teak.png
+illum 2
+
+newmtl wood_walnut
+Kd 0.3000 0.1900 0.1100
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.340
+Pm 0.000
+d 1.0
+map_Kd wood_walnut.png
+illum 2
+
+newmtl wrap_blue
+Kd 0.1200 0.2400 0.6000
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.220
+Pm 0.200
+d 1.0
+illum 2
+
+newmtl wrap_brown
+Kd 0.3800 0.2000 0.0800
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.220
+Pm 0.200
+d 1.0
+illum 2
+
+newmtl wrap_green
+Kd 0.1600 0.4600 0.2000
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.220
+Pm 0.200
+d 1.0
+illum 2
+
+newmtl wrap_orange
+Kd 0.9000 0.4400 0.0800
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.220
+Pm 0.200
+d 1.0
+illum 2
+
+newmtl wrap_purple
+Kd 0.3600 0.1400 0.4200
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.220
+Pm 0.200
+d 1.0
+illum 2
+
+newmtl wrap_red
+Kd 0.7200 0.1000 0.0800
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.220
+Pm 0.200
+d 1.0
+illum 2
+
+newmtl wrap_silver
+Kd 0.7500 0.7500 0.7600
+Ks 1.0000 1.0000 1.0000
+Ns 400.0
+Pr 0.200
+Pm 0.800
+d 1.0
+illum 2
+
+newmtl wrap_yellow
+Kd 0.9000 0.7200 0.1200
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.220
+Pm 0.200
+d 1.0
+illum 2

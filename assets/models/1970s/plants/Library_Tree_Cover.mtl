@@ -1,0 +1,6 @@
+newmtl Library_Tree_Cover_leaf
+Kd 0.620 0.720 0.580
+Pr 0.60
+Pm 0
+map_Kd Library_Tree_Cover_Leaves.png
+

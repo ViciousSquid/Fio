@@ -1,0 +1,5 @@
+newmtl brass_cast
+Kd 1 1 1
+Ks .5 .4 .25
+Ns 40
+map_Kd Bulkhead_Oval_Brass.png

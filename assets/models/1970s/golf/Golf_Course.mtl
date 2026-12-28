@@ -1,0 +1,44 @@
+newmtl golf_green
+Kd 1 1 1
+Ks 0 0 0
+map_Kd golf_green.png
+
+newmtl golf_bank
+Kd 1 1 1
+Ks 0 0 0
+map_Kd golf_bank.png
+
+newmtl golf_pool
+Kd 1 1 1
+Ks 0 0 0
+map_Kd golf_pool.png
+
+newmtl golf_tee
+Kd 1 1 1
+Ks 0 0 0
+map_Kd golf_tee.png
+
+newmtl golf_cup
+Kd 1 1 1
+Ks 0 0 0
+map_Kd golf_cup.png
+
+newmtl golf_cup_rim
+Kd 1 1 1
+Ks 0 0 0
+map_Kd golf_cup_rim.png
+
+newmtl golf_rock
+Kd 1 1 1
+Ks 0 0 0
+map_Kd golf_rock.png
+
+newmtl golf_log
+Kd 1 1 1
+Ks 0 0 0
+map_Kd golf_log.png
+
+newmtl golf_rope
+Kd 1 1 1
+Ks 0 0 0
+map_Kd golf_rope.png

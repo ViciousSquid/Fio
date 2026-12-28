@@ -1,0 +1,17 @@
+newmtl DuctZinc
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.22 0.22 0.22
+Ns 26
+d 1
+illum 2
+map_Kd Duct_Galvanised.png
+
+newmtl DuctHanger
+Ka 0.05 0.05 0.05
+Kd 1 1 1
+Ks 0.08 0.08 0.08
+Ns 12
+d 1
+illum 2
+map_Kd Wall_Fan_Dark.png
