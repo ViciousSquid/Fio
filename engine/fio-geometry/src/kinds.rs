@@ -91,7 +91,7 @@ pub const BEHAVIOUR_FLAGS: [&str; 6] = [
     GRAVITY_FLAG,
     SECTION_FLAG,
 ];
-pub const TRIGGER_KEYS: [&str; 17] = [
+pub const TRIGGER_KEYS: [&str; 18] = [
     "trigger_type",
     "trigger_filters",
     "trigger_poll_interval",
@@ -103,6 +103,7 @@ pub const TRIGGER_KEYS: [&str; 17] = [
     "show_aabb_bounds",
     "hurt",
     "hurt_amount",
+    "trigger_deletes",
     "dolly_zoom",
     "dolly_strength",
     "dolly_max_fov",

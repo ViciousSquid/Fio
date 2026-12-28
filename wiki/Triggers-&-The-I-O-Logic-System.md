@@ -139,6 +139,7 @@ A trigger is a brush with `is_trigger: true` (Property editor → *Is Trigger*).
 | `use_label` | `""` → `Activate` | text | HUD prompt `[E] <label>` |
 | `target_node` | `""` | PathNode name | Destination for `teleport` |
 | `hurt_amount` (else `damage`) | `10` | integer ≥ 0 | Damage of a `hurt` trigger |
+| `trigger_deletes` (**Deletes what falls in**) | `false` | bool | Physics objects that move inside are deleted until Stop, and the dead leave no body there. *New in 4.0* |
 | `trigger_save` | `none` | `none`, `quicksave`, `quickload` | Queues that console command on activation |
 | `disabled` | `false` | bool | A disabled trigger is not polled |
 
@@ -150,6 +151,7 @@ Behaviour:
   * `target` — fires `OnStartTouch`, then `OnTrigger`, with the activator as chain activator.
   * `teleport` — moves the activator to `target_node` (the player's velocity is zeroed), then fires `OnTeleport`. `OnTrigger` is **not** fired.
   * `hurt` — damages who comes in by `hurt_amount`, and again while they stay inside: once per poll at the default 1.0 s interval, every 0.5 s at 0.5 s or 0.25 s. It hurts who is ticked in **Detection Filters**: Player, Monsters or both (*new in 4.0*; before, only the player was hurt). Example: spikes on a cave roof, one trigger around a group of them, Player and Monsters ticked: whoever flies into them is hurt. No output is fired and Props are unaffected. A player's armour takes its share first, and god mode ignores it.
+* **Deletes what falls in** works beside any action and needs no filter. A physics object (a model or a brush) goes as soon as its middle is inside the trigger's box. An explosive barrel that respawns comes back after its usual time, and a pickup that respawns is back in its place at once. What stands in the trigger from the start and never moves stays. Example: a bottomless pit, with `hurt` at 1000 for Player and Monsters.
 * Then the `trigger_save` command runs, and a `Once` trigger is spent.
 * **Dolly Zoom.** A trigger can also run the Dolly Zoom (the camera moves while its field of view changes, so the background seems to stretch): tick **Dolly Zoom** (`dolly_zoom`) on the Trigger tab and set `dolly_direction`, `dolly_strength`, `dolly_max_fov`, `dolly_ease_in` and `dolly_return_time`. The 2D views show which way it runs.
 

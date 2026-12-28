@@ -845,6 +845,9 @@ pub struct Sprites {
     loose_bodies: usize,
     /// None are left behind (Settings > Corpses remain, off).
     no_bodies: bool,
+    /// Who lies dead in one of these is not drawn and leaves no body
+    /// (`PlaySession::pits`).
+    pub pits: Vec<fio_sim::swallow::Pit>,
     imploding: Vec<Imploding>,
     beat: u64,
     pictures_version: u64,
@@ -1068,6 +1071,10 @@ impl Sprites {
                 self.winged.insert(PLAYER_SLOT - f.player, sprite);
             }
             if lies {
+                if self.in_a_pit(&sprite) {
+                    self.lying.remove(&row);
+                    continue;
+                }
                 self.lying.insert(row, sprite);
             }
             out.push(sprite);
@@ -1785,6 +1792,10 @@ impl Sprites {
             self.winged.insert(row, sprite);
         }
         if lies {
+            if self.in_a_pit(&sprite) {
+                self.lying.remove(&row);
+                return None;
+            }
             self.lying.insert(row, sprite);
         }
         Some(sprite)
@@ -1808,9 +1819,17 @@ impl Sprites {
         }
     }
 
+    fn in_a_pit(&self, body: &SpriteInstance) -> bool {
+        let at = |k: usize| f64::from(body.pos[k]);
+        let within = |(lo, hi): &fio_sim::swallow::Pit| {
+            (0..3).all(|k| lo[k] <= at(k) && at(k) <= hi[k])
+        };
+        self.pits.iter().any(within)
+    }
+
     /// `body` lies there from now on.
     pub fn leave(&mut self, body: SpriteInstance) {
-        if self.no_bodies {
+        if self.no_bodies || self.in_a_pit(&body) {
             return;
         }
         if self.remains.len() >= BODIES {
@@ -3016,6 +3035,12 @@ mod tests {
         assert_eq!(now, [was[0] + 64.0, was[1]]);
         // Switched off, they go and none are left; on again, they are.
         let one = s.remains[0];
+        // Nobody leaves a body in a pit that deletes what falls in.
+        let n = s.remains.len();
+        s.pits = vec![([-9999.0; 3], [9999.0; 3])];
+        s.leave(s.remains[0]);
+        assert_eq!(s.remains.len(), n);
+        s.pits.clear();
         s.keep_bodies(false);
         s.leave(one);
         assert_eq!(s.remains.len(), 0);

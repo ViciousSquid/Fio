@@ -1321,6 +1321,13 @@ pub const TRIGGER: &[Field] = &[
         default: "target",
         tip: "target — fire I/O outputs\nhurt — damage who comes in and stays in: the player, and Monsters too when ticked\nin Detection Filters (e.g. spikes on a ceiling that hurt flying monsters)\nteleport — move player to PathNode",
     },
+    Field::Check {
+        key: "trigger_deletes",
+        label: "Deletes what falls in",
+        default: false,
+        invert: false,
+        tip: "Physics objects that fall in are gone until you stop playing, and the dead leave no body there.\nBarrels and pickups that respawn still come back.\nExample: a bottomless pit. Set Action to hurt with 1000 damage too, and whoever falls in dies.",
+    },
     Field::Choice {
         key: "trigger_save",
         label: "Save",
