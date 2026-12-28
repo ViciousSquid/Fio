@@ -5299,7 +5299,7 @@ mod tests {
         assert!(row_fields("light", "cookie_texture").is_some());
         assert!(row_fields("light", "intensity").is_none());
         assert!(matches!(thing_before("decal"), [Field::AttachMover]));
-        assert!(matches!(thing_before("speaker"), [Field::AttachMover]));
+        assert!(matches!(thing_before("speaker"), [Field::AttachMover, Field::Check { .. }, Field::Check { .. }]));
         assert!(matches!(
             thing_before("monster"),
             [Field::Check { key: "awake", .. }, Field::MonsterType]
