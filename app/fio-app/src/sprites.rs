@@ -721,7 +721,7 @@ struct Living {
 
 /// How many bodies lie about of those who have come back to life: one more,
 /// and the oldest goes.
-pub const BODIES: usize = 500;
+pub const BODIES: usize = 250;
 /// How far a body may lie above or in what carries it.
 const CARRIES: f64 = 24.0;
 

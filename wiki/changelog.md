@@ -75,7 +75,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - Console: `spectate` and `always_run`.
 - Fio is grey for less than two seconds as it opens (it was six).
 - **You hear a rocket coming.** Its engine rumbles as it flies, louder the nearer it is, from the side it is on. Example: you hear one pass before you see it.
-- **The dead stay where they fell.** Whoever comes back to life leaves their body behind. 500 lie about at most: one more, and the oldest goes. An Angel leaves nothing, and a body on a lift rides along. **Settings > Play Modes > Corpses remain** switches it off; choosing the gore level Verhoeven switches it on. Example: after ten minutes you see where a match was fought.
+- **The dead stay where they fell.** Whoever comes back to life leaves their body behind. 250 lie about at most: one more, and the oldest goes. An Angel leaves nothing, and a body on a lift rides along. **Settings > Play Modes > Corpses remain** switches it off; choosing the gore level Verhoeven switches it on. Example: after ten minutes you see where a match was fought.
 - **Everybody begins with a pistol** in Multiplayer, those who fly with their mouth. The shotgun and the rocket launcher are for the map to have.
 - **The Angel**, a second flying monster, for monsters, players and bots, in any colour. Choose it in a flying monster's **Variant**, in Settings > Appearance, or in Multiplayer. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#characters)
 - **An Angel leaves nothing behind.** When it dies its wings are drawn into its eye, and it goes out like a light.
