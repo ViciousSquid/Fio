@@ -50,7 +50,7 @@ fn texture(
     flies: bool,
     name: &str,
 ) -> Option<TextureHandle> {
-    let id = Id::new(("scout looks", flies, name));
+    let id = Id::unique(("scout looks", flies, name));
     if let Some(t) = ctx.data(|d| d.get_temp::<Option<TextureHandle>>(id)) {
         return t;
     }

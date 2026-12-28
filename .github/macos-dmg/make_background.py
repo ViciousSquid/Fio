@@ -95,7 +95,8 @@ def check_contrast(img, scale):
         # Labels sit just under the icon, roughly icon-wide.
         box = ((cx - ICON // 2) * scale, (cy + ICON // 2 + 4) * scale,
                (cx + ICON // 2) * scale, (cy + ICON // 2 + 26) * scale)
-        for colour in set(img.crop(box).getdata()):
+        part = img.crop(box)
+        for _, colour in part.getcolors(part.width * part.height):
             for label in ((0, 0, 0), (255, 255, 255)):
                 ratio = contrast(colour, label)
                 if ratio < MIN_CONTRAST:

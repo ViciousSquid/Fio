@@ -68,8 +68,8 @@ impl App {
         let p = ctx.layer_painter(layer);
         p.rect_filled(window, 0.0, Color32::BLACK);
         if let Some(t) = &c.picture {
-            let fits = ((window.width() - 24.0) / t.size_vec2().x).clamp(0.1, 1.0);
-            let at = Rect::from_center_size(window.center(), t.size_vec2() * fits);
+            let fits = ((window.width() - 24.0) / t.resolution_vec2().x).clamp(0.1, 1.0);
+            let at = Rect::from_center_size(window.center(), t.resolution_vec2() * fits);
             let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(t.id(), at, all, Color32::WHITE);
         }
@@ -80,7 +80,7 @@ impl App {
     pub(crate) fn loading_at(&self, window: Rect, size: egui::Vec2) -> egui::Pos2 {
         let down = self.curtain.as_ref().and_then(|c| c.picture.as_ref()).map_or(0.0, |t| {
             let most = (window.height() - size.y) / 2.0 - 8.0;
-            (t.size_vec2().y / 2.0 + 24.0 + size.y / 2.0).min(most)
+            (t.resolution_vec2().y / 2.0 + 24.0 + size.y / 2.0).min(most)
         });
         window.center() + vec2(0.0, down.max(0.0))
     }
