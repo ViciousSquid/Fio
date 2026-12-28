@@ -1258,6 +1258,23 @@ impl<'a> Host<'a> {
                     m.forward = !m.forward;
                     self.state.movers.wake_mover(r);
                 }
+                // One that turns, turns the other way from where it is.
+                if row.is_some_and(|r| self.state.movers.movers[r].rotate) {
+                    // (Its group turns with it, each about the same axis.)
+                    let mut all = self.state.groups.followers_of(h);
+                    all.push(h);
+                    for h in all {
+                        let Some(r) = self.state.movers.mover_row(h) else {
+                            continue;
+                        };
+                        let m = &mut self.state.movers.movers[r];
+                        m.rot_angle = (360.0 - m.rot_angle) % 360.0;
+                        m.rot_axis = m.rot_axis.map(|a| 0.0 - a);
+                        let axis = m.rot_axis.map(Value::Float).to_vec();
+                        self.set_brush(h, "rot_axis", Value::Array(axis));
+                        self.state.movers.wake_mover(r);
+                    }
+                }
             }
             "followpath" => {
                 let target = if !parameter.is_empty() {

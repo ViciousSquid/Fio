@@ -15,6 +15,9 @@ use crate::props::NO_THING;
 use crate::session::PlaySession;
 use fio_geometry::placement::world_box;
 
+/// `monsters` among a trigger's Detection Filters.
+const MONSTERS: u8 = 4;
+
 /// The lowest and the highest corner.
 pub type Pit = ([f64; 3], [f64; 3]);
 
@@ -25,11 +28,27 @@ fn on(p: &fio_json::Map, key: &str) -> bool {
 impl PlaySession {
     /// The triggers that delete what falls in, where they are now.
     pub fn pits(&self, world: &World, out: &mut Vec<Pit>) {
+        self.boxes(world, |rec| on(rec, "trigger_deletes"), out);
+    }
+
+    /// The triggers that hurt monsters, where they are now.
+    pub(crate) fn harmful(&self, world: &World, out: &mut Vec<Pit>) {
+        let hurts = |rec: &fio_json::Map| {
+            let is = |key: &str, what: &str| rec.get(key).and_then(Value::as_str) == Some(what);
+            let who = rec.get("trigger_filters");
+            is("trigger_action", "hurt")
+                && !is("trigger_activation", "use")
+                && fio_logic::triggers::parse_actor_filters(who) & MONSTERS != 0
+        };
+        self.boxes(world, hurts, out);
+    }
+
+    fn boxes(&self, world: &World, which: impl Fn(&fio_json::Map) -> bool, out: &mut Vec<Pit>) {
         out.clear();
         let b = &world.brushes;
         for r in (0..b.len()).filter(|&r| b.flags[r] & brush_flags::TRIGGER != 0) {
             let rec = &b.records[r];
-            if !on(rec, "trigger_deletes") || on(rec, "disabled") || on(rec, "hidden") {
+            if !which(rec) || on(rec, "disabled") || on(rec, "hidden") {
                 continue;
             }
             let rt = self.gameplay.state.movers.runtime(b.handle(r));
@@ -171,5 +190,62 @@ mod tests {
     fn an_ordinary_trigger_deletes_nothing() {
         let (w, _) = play(&PIT.replace(r#","trigger_deletes":true"#, ""));
         assert!(named(&w, "falls") && named(&w, "stays") && named(&w, "barrel"));
+    }
+
+    /// Where a walker hunting the player across a gap is after four seconds.
+    fn hunts_across(gap: &str) -> [f64; 3] {
+        let text = format!(
+            r#"{{"version":5,"brushes":[{{"name":"west","pos":[-300,-8,0],"size":[400,16,400]}},{{"name":"east","pos":[600,-8,0],"size":[400,16,400]}},{{"name":"deep","pos":[150,-608,0],"size":[2000,16,2000]}},{gap}],"things":[{{"type":"playerstart","pos":[600,64,0],"properties":{{"angle":180}}}},{{"type":"monster","pos":[-300,55,0],"properties":{{"id":"m","name":"m","monster_type":"human","sprite_width":64,"sprite_height":110,"health":100,"damage":0,"start_awake":true,"wake_on_sight":true,"sight_range":4000}}}}]}}"#
+        );
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut w = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
+        let mut s = PlaySession::start_in(&mut w, &root).unwrap();
+        s.players.vitals.god_mode = true;
+        for _ in 0..360 {
+            s.step(&mut w, &TickInput::default());
+            s.step_monster_ai(&mut w);
+        }
+        w.things.pos[1].to_array()
+    }
+
+    #[test]
+    fn nobody_runs_into_a_pit_after_an_enemy_across_it() {
+        const HARM: &str = r#"{"name":"pit","pos":[150,-500,0],"size":[2000,200,2000],"is_trigger":true,"trigger_type":"Multiple","trigger_action":"hurt","trigger_filters":["player","monsters"],"hurt_amount":1000}"#;
+        let [x, y, _] = hunts_across(HARM);
+        assert!(y > 0.0 && x > -290.0 && x < -90.0, "at the edge: {x} {y}");
+        // Where nothing hurts them they jump down, as ever.
+        let [_, y, _] = hunts_across(&HARM.replace(r#","monsters""#, ""));
+        assert!(y < -300.0, "{y}");
+    }
+
+    #[test]
+    fn a_turning_mover_reversed_turns_the_other_way_until_stop() {
+        let text = format!(
+            r#"{{"version":5,"brushes":[{FLOOR},{{"name":"fan","pos":[0,300,0],"size":[200,20,20],"brush_group":"rotor","is_mover":true,"start_on":true,"rotate":true,"rot_axis":[0,0,1],"speed":10.0,"distance":0.0}},{{"name":"blade","pos":[200,300,0],"size":[200,20,20],"brush_group":"rotor"}}],"things":[{START},{{"type":"logic_swap","pos":[0,0,0],"properties":{{"name":"Way","id":"way","targets":[],"looks":[{{"name":"As built","chance":0}},{{"name":"The other way","chance":1}}]}},"io_connections":[{{"output":"OnSwapped_2","target":"fan","input":"Reverse","parameter":"","delay":0.0,"fire_once":false}}]}}]}}"#
+        );
+        let turned = |text: &str| {
+            let mut w = World::from_level(&fio_json::parse(text).unwrap()).unwrap();
+            let before = w.to_level();
+            let mut s = PlaySession::start(&mut w).unwrap();
+            for _ in 0..60 {
+                s.step(&mut w, &TickInput::default());
+            }
+            let rows = &s.gameplay.state.movers.movers;
+            let by: Vec<f64> = rows.iter().map(|m| m.rot_axis[2] * m.rot_angle).collect();
+            // What is in its group turns as it does.
+            assert_eq!(by.len(), 2);
+            assert!((by[0] - by[1]).abs() < 0.2, "{by:?}");
+            let by = by[0];
+            s.stop(&mut w);
+            assert_eq!(w.to_level(), before);
+            by
+        };
+        let there = turned(&text.replace(r#""chance":0"#, r#""chance":1"#).replace(
+            r#""The other way","chance":1"#,
+            r#""The other way","chance":0"#,
+        ));
+        let back = turned(&text);
+        assert!(there > 1.0, "{there}");
+        assert!((there + back).abs() < 0.5, "{there} {back}");
     }
 }

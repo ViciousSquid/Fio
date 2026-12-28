@@ -173,6 +173,12 @@ pub struct Groups {
 }
 
 impl Groups {
+    /// The brushes that `leader` carries.
+    pub fn followers_of(&self, leader: Handle) -> Vec<Handle> {
+        let links = self.links.iter().filter(|l| l.leader == leader);
+        links.flat_map(|l| l.followers.iter().map(|f| f.0)).collect()
+    }
+
     /// `LogicGroups.attach()` (with `attach(brushes)` and
     /// `carried_entities`): make every grouped brush that does not move a
     /// follower of its group's leader, and note the entities each leader

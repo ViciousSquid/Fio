@@ -235,7 +235,7 @@ See also [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-M
 | `Close` | — | `start_on = true`, direction backward |
 | `Toggle` | — | Flips `start_on` (runs / halts) |
 | `Stop` | — | `start_on = false`; progress and direction are kept |
-| `Reverse` | — | Flips the direction flag |
+| `Reverse` | — | Flips the direction flag. A mover that turns (**Rotate**) turns the other way from where it is (*new in 4.0*) |
 | `SetPosition` | float 0–1 (clamped) | Sets progress along the travel |
 | `SetSpeed` | float ≥ 0; blank = `64` | Sets `speed` |
 | `Enable` / `Disable` | — | `start_on = true` / `false` |

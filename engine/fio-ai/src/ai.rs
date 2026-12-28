@@ -326,6 +326,9 @@ pub struct MonsterAi {
     pub(crate) chase_stuck: Vec<(Handle, StuckRec)>,
     /// Who is in it.
     pub(crate) is_stuck: HashSet<Handle>,
+    /// Boxes (lowest corner, highest corner) that hurt the monsters that come
+    /// into them: no walker steps off an edge into one.
+    pub harmful: Vec<([f64; 3], [f64; 3])>,
     pub flyer_floor_checks: u64,
     /// `_path_nodes()`'s cache: (thing count, the PathNodes).
     pub(crate) nodes: crate::nodes::Nodes,
@@ -1501,6 +1504,22 @@ impl MonsterAi {
                 };
                 if let Some(c) = (0..3).find(out) {
                     blocked[c * km + j] = false;
+                }
+            }
+            // Nobody runs into a pit after an enemy on its other side.
+            if !self.harmful.is_empty() {
+                for (j, &i) in m.iter().enumerate() {
+                    let row = rows[i];
+                    if self.table.flying[row] {
+                        continue;
+                    }
+                    let half = self.table.sprite_height[row] / 2.0;
+                    for c in 0..3 {
+                        let (from, to) = (Vec3::from_array(p32[i]), Vec3::from_array(cand[j][c]));
+                        if !blocked[c * km + j] && self.falls_into_harm(cx, half, from, to) {
+                            blocked[c * km + j] = true;
+                        }
+                    }
                 }
             }
             let mut progressed = vec![false; km];
@@ -2953,7 +2972,37 @@ impl MonsterAi {
 
     /// [`Self::step_blocked`] on its way from `from`: by a hillside too.
     pub(crate) fn way_blocked(&self, cx: &Cx, thing: Handle, from: Vec3, to: Vec3) -> bool {
-        self.step_blocked(cx, to) || self.hill_stops(cx, thing, from, to)
+        self.step_blocked(cx, to)
+            || self.hill_stops(cx, thing, from, to)
+            || self.steps_into_harm(cx, thing, from, to)
+    }
+
+    /// Whether a walker whose middle is `half` above its feet leaves the floor
+    /// with this step and lands in one of the `harmful` boxes. (One that is
+    /// falling already goes where it goes.)
+    fn falls_into_harm(&self, cx: &Cx, half: f64, from: Vec3, to: Vec3) -> bool {
+        let (x, z) = (f64::from(to.x), f64::from(to.z));
+        let feet = f64::from(to.y) - half;
+        let below = |(lo, hi): &&([f64; 3], [f64; 3])| {
+            hi[1] <= feet && lo[0] <= x && x <= hi[0] && lo[2] <= z && z <= hi[2]
+        };
+        let Some(top) = self.harmful.iter().filter(below).map(|b| b.1[1]).reduce(f64::max) else {
+            return false;
+        };
+        let over = |at: Vec3| {
+            let up = f64::from(at.y) + 10.0;
+            let floor = terrain::ground_under(cx.grid, f64::from(at.x), f64::from(at.z), up).0;
+            floor.is_none_or(|floor| floor < top)
+        };
+        over(to) && !over(from)
+    }
+
+    /// [`Self::falls_into_harm`] for `thing`.
+    fn steps_into_harm(&self, cx: &Cx, thing: Handle, from: Vec3, to: Vec3) -> bool {
+        if self.harmful.is_empty() || self.fact(cx.world, thing).flying {
+            return false;
+        }
+        self.falls_into_harm(cx, self.fact(cx.world, thing).sprite_height / 2.0, from, to)
     }
 
     #[inline]
@@ -3079,7 +3128,8 @@ impl MonsterAi {
         }
         let new_pos = pos + step;
         let wall = self.step_wall(cx, new_pos);
-        if !wall.blocked && !self.hill_stops(cx, thing, pos, new_pos) {
+        let harm = self.steps_into_harm(cx, thing, pos, new_pos);
+        if !wall.blocked && !harm && !self.hill_stops(cx, thing, pos, new_pos) {
             return (Some(new_pos), false);
         }
         let slide_x = Vec3::new(pos.x + step.x, pos.y, pos.z);
@@ -3090,7 +3140,11 @@ impl MonsterAi {
         if !self.way_blocked(cx, thing, pos, slide_z) {
             return (Some(slide_z), wall.refused);
         }
-        let out = |to: &Vec3| !self.hill_stops(cx, thing, pos, *to) && leaves(cx.grid, pos, *to);
+        let out = |to: &Vec3| {
+            !self.hill_stops(cx, thing, pos, *to)
+                && leaves(cx.grid, pos, *to)
+                && !self.steps_into_harm(cx, thing, pos, *to)
+        };
         let way = [new_pos, slide_x, slide_z];
         let way = way.into_iter().filter(|_| !wall.refused).find(out);
         (way, wall.refused)

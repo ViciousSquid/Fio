@@ -476,6 +476,8 @@ pub struct PlaySession {
     pub flyer_in_settings: [bool; 2],
     /// Scratch for [`PlaySession::pits`].
     pub(crate) pits: Vec<crate::swallow::Pit>,
+    /// Whether the monsters have been told what hurts them.
+    harm_known: bool,
     /// Explosive Props, Effect explosions and blasts
     /// (`logic.explosion_runtime`, with the Effects' rows, the shake, the
     /// sounds and the scorch marks).
@@ -813,6 +815,7 @@ impl PlaySession {
             gui_views: Default::default(),
             flyer_in_settings: Default::default(),
             pits: Vec::new(),
+            harm_known: false,
             explosions: Default::default(),
             nav: Default::default(),
         };
@@ -3009,6 +3012,13 @@ impl PlaySession {
                     self.monsters.ai.knock_back(monster, vx, vz, speed);
                 }
             }
+        }
+        // (What a trigger does changes seldom: twice a second is enough.)
+        if !self.harm_known || (self.ticks - 1) % 30 == 0 {
+            self.harm_known = true;
+            let mut harmful = std::mem::take(&mut self.monsters.ai.harmful);
+            self.harmful(world, &mut harmful);
+            self.monsters.ai.harmful = harmful;
         }
         self.nav_before_monsters();
         let parts = crate::io_host::Parts {
