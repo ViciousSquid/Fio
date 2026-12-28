@@ -258232,6 +258232,36 @@
     "path_start_on": true
    },
    "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    140.0,
+    0.0,
+    -480.0
+   ],
+   "properties": {
+    "texture": "decals/spray_x.webp",
+    "width": 118.0,
+    "height": 118.0,
+    "depth": 30.0,
+    "yaw": 0.0,
+    "pitch": -90.0,
+    "roll": 24.0,
+    "opacity": 1.0,
+    "name": "Sprayed X Haste",
+    "id": "00e4c140-7f39-5211-a54e-5e83a58fe4f0",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "io_connections": []
   }
  ],
  "created": "2026-12-27T12:00:00"

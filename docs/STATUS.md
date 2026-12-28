@@ -3981,6 +3981,14 @@ Tests: the example's own (`cargo test` there), `multiplayer_tests::{a_bot_knows_
 a_bot_may_want_revenge_for_what_was_stolen, bots_that_have_played_for_long_are_better, bots_learn_where_an_arena_is_busy,
 a_bot_fetches_what_it_lacks, the_bots_brains_are_open_to_look_at}`, `minds_ui_tests`, `fio-sim/tests/{navigation,monster_inventory}.rs`.
 
+## The teams are Orange and Avocado (2026-12-28)
+
+- Owner: no more red and blue. `TEAMS` in `sdk/examples/multiplayer/src/lib.rs` has a team's `id` (`Red`, `Blue`: what maps, saves, files
+  and LogicStates say, for good), `title` (what is read) and `colour`: `#be4812`, `#a4ac48`. A flyer of a team is `Flyer, #be4812`, no
+  longer `Red flyer`; its trail takes the tint. Avocado is lighter by 21 L* (deuteranopia 18, protanopia 28).
+- Art recoloured by hue in place, same file names (`red_flag.webp` is orange). Decals' tints are the colours over 0.8, as their paint is;
+  lights as bright as the hue goes. DM_Fan's lockers stay blue: CTF_Tunnel has `dn_locker_avocado`.
+
 ## Flying modes, and the bots' numbers trained (2026-12-26)
 
 - Owner: "flying deathmatch and flying CTF modes - all players are the flying kind of monster, can shoot mouth projectiles and collect weapons."

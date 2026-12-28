@@ -11,7 +11,7 @@ use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_world::ObjectRef;
 
 /// The commands `each` runs: those whose first word is whom they act on.
-const EACH: [&str; 35] = [
+const EACH: [&str; 36] = [
     "setprop",
     "set",
     "getprop",
@@ -43,6 +43,7 @@ const EACH: [&str; 35] = [
     "firing",
     "trail",
     "above",
+    "glow",
     "voice",
     "gib",
     "ent",
@@ -821,6 +822,32 @@ impl App {
                     }
                 ),
             );
+        }
+    }
+
+    /// `glow <who> [red green blue]`: they give off light in that colour.
+    pub(crate) fn cmd_glow(&mut self, a: &str) {
+        let words: Vec<&str> = a.split_whitespace().collect();
+        let (who, colour) = match words.len() {
+            4.. => words.split_at(words.len() - 3),
+            _ => (&words[..], &[][..]),
+        };
+        let parts = colour.iter().map(|w| w.parse::<u8>().ok());
+        let (who, colour) = match parts.collect::<Option<Vec<u8>>>() {
+            Some(colour) => (who.join(" "), colour),
+            None => (words.join(" "), Vec::new()),
+        };
+        if who.is_empty() {
+            return self.log("Error", "Usage: glow <!player or monster> [red green blue]   (example: glow !player 255 31 26; without a colour: no more)");
+        }
+        let value = Value::Array(colour.iter().map(|&c| Value::from(i64::from(c))).collect());
+        let lit = fio_sim::entity_table::glow_of(&value);
+        let said = match lit {
+            Some(_) => format!("{who} glows"),
+            None => format!("{who} does not glow"),
+        };
+        if self.give_each("glow", &who, fio_ai::props::GLOW, value, |p| p.glow = lit) {
+            self.log("Info", said);
         }
     }
 

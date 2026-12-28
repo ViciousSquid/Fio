@@ -5,8 +5,9 @@
 //! A map has all that is not a rule: the walls and the navigation, the
 //! supplies, eight monsters, who are the bots, the Player Starts, where
 //! fighters come back, and for Capture the Flag two Props named `Red flag`
-//! and `Blue flag`. The GUIs are brushes named `Clock`, `Feed`, `Status`,
-//! `Board` and `Menu`; the LogicState `Match` holds what the clock shows.
+//! and `Blue flag` (or, as the teams are called, `Orange flag` and `Avocado
+//! flag`). The GUIs are brushes named `Clock`, `Feed`, `Status`, `Board` and
+//! `Menu`; the LogicState `Match` holds what the clock shows.
 //!
 //! Fio's monsters see, shoot and find their way by themselves, over the map's
 //! own navigation. What is done here is what makes them bots: what each of
@@ -77,7 +78,12 @@ const HASTE_ICON: &str = "assets/sprites/multiplayer/haste.png";
 /// Rage: how long it lasts, in seconds, its picture, its numbers and the
 /// screams whoever has it screams all the while.
 const RAGE: u32 = 8;
+/// Whoever a hit gives so much more damage than they had health left is
+/// blown to pieces, of the 100 one begins with.
+const GIBBED_BY: f64 = 40.0;
 const RAGE_ICON: &str = "assets/sprites/multiplayer/rage.png";
+/// The light whoever has it gives off, in the red of its picture.
+const RAGE_RED: &str = "255 31 26";
 const RAGE_NUMBERS: &str = "assets/sprites/multiplayer/rage_count";
 const SCREAMS: [&str; 2] = [
     "assets/sounds/multiplayer/rage1.wav",
@@ -88,7 +94,7 @@ const FLYER_SCREAMS: [&str; 2] = [
     "assets/sounds/multiplayer/rageflyer1.wav",
     "assets/sounds/multiplayer/rageflyer2.wav",
 ];
-/// The red flag and the blue one, as whoever carries it wears it.
+/// The teams' flags, as whoever carries one wears it.
 const FLAGS: [&str; 2] = [
     "assets/sprites/multiplayer/red_flag.png",
     "assets/sprites/multiplayer/blue_flag.png",
@@ -127,12 +133,12 @@ const CHARACTERS: [(&str, &str); 6] = [
     ("Flyer", "Flyer"),
     ("Angel", "Angel"),
 ];
-/// With teams: a suit in the team's colour, and the team's own flyer. (The
+/// With teams, each in the team's colour. (The
 /// menu's choices are kept by number: what is new comes last.)
 const UNIFORMS: [(&str, &str); 5] = [
     ("Marine", "Marine, Helmet"),
     ("No helmet", "Marine, No helmet"),
-    ("Flyer", "flyer"),
+    ("Flyer", "Flyer"),
     ("Hazmat", "Hazmat"),
     ("Angel", "Angel"),
 ];
@@ -143,11 +149,10 @@ pub const COLOURS: [&str; 8] = [
 /// Who takes a colour, by what their character begins with, and which is the
 /// one they come in.
 pub const KINDS: [(&str, usize); 4] = [("Marine", 5), ("Hazmat", 3), ("Flyer", 0), ("Angel", 1)];
-/// Where everybody flies, without teams and with them.
+/// Where everybody flies.
 const FLYERS: [(&str, &str); 2] = [("Flyer", "Flyer"), ("Angel", "Angel")];
-const TEAM_FLYERS: [(&str, &str); 2] = [("Flyer", "flyer"), ("Angel", "Angel")];
 /// Whom the players choose among ([`Settings::cast`]).
-pub const CASTS: [&[(&str, &str)]; 4] = [&CHARACTERS, &UNIFORMS, &FLYERS, &TEAM_FLYERS];
+pub const CASTS: [&[(&str, &str)]; 4] = [&CHARACTERS, &UNIFORMS, &FLYERS, &FLYERS];
 /// A bot on foot, one that flies and an Angel: what it is, how wide and high.
 const BODIES: [[&str; 4]; 3] = [
     ["human", "<None>", "128", "192"],
@@ -156,8 +161,6 @@ const BODIES: [[&str; 4]; 3] = [
 ];
 /// One in so many bots that fly is an Angel.
 const ANGELS: f64 = 12.0;
-/// The teams' flying bots: as red and as blue as their players who fly.
-const SKINS: [&str; 2] = ["[255, 22, 18]", "[33, 61, 255]"];
 /// The Damage of a flying bot: its weapons do as much as a player's, its
 /// mouth 17.
 const MOUTH: &str = "25";
@@ -222,9 +225,30 @@ const TILE: usize = 176;
 const TILE_GAP: usize = 12;
 const TILES_AT: usize = 262;
 
-/// The teams' colours, and of who has a flag, as a character has them.
-const SUITS: [&str; 2] = ["#d73c32", "#3c73e1"];
-pub const TEAMS: [(&str, &str); 2] = [("Red", "[215, 60, 50]"), ("Blue", "[60, 115, 225]")];
+/// One of the two sides.
+pub struct Team {
+    /// What maps and saved games call it: `Red flag`, `Red knows`, and a
+    /// Player Start's `team`.
+    pub id: &'static str,
+    /// What players read. (A map may call it so as well.)
+    pub title: &'static str,
+    /// Its colour, as a character has it.
+    pub colour: &'static str,
+}
+/// The teams, in Fio's own colours: burnt orange and avocado. The flags, the
+/// Player Starts' figures and the lights and signs of the maps are painted in
+/// these two. Avocado is much the lighter one, so that who does not tell red
+/// from green tells them apart too.
+pub const TEAMS: [Team; 2] = [
+    Team { id: "Red", title: "Orange", colour: "#be4812" },
+    Team { id: "Blue", title: "Avocado", colour: "#a4ac48" },
+];
+
+/// `#be4812` as a monster's `tint` has it: `[190, 72, 18]`.
+fn tint(colour: &str) -> String {
+    let c = u32::from_str_radix(&colour[1..], 16).unwrap_or(0);
+    format!("[{}, {}, {}]", c >> 16, c >> 8 & 255, c & 255)
+}
 /// From how high up who flies looks round a place, or twice that.
 const ALOFT: f64 = 75.0;
 /// The farthest a flag falls.
@@ -286,7 +310,7 @@ struct Fighter {
     /// Ticks of Rage it has left, and which of [`SCREAMS`] it screams.
     rage: u32,
     screams: usize,
-    /// The last hit took more than it had left, and was one of Rage.
+    /// The last hit took so much more than it had left that there is no body.
     overkilled: bool,
     /// It is a bot that flies.
     flies: bool,
@@ -426,6 +450,15 @@ fn named(fio: &Fio, kind: &str, name: &str) -> Object {
     found.unwrap_or(Object::NONE)
 }
 
+/// What a team has: `Red flag`, or `Orange flag`.
+fn of_team(fio: &Fio, kind: &str, team: &Team, what: &str) -> Object {
+    let of = |name: &str| named(fio, kind, &format!("{name} {what}"));
+    match of(team.id) {
+        Object::NONE => of(team.title),
+        found => found,
+    }
+}
+
 /// The object needed: without it the console says so.
 fn needed(fio: &Fio, kind: &str, name: &str) -> Object {
     let found = named(fio, kind, name);
@@ -539,12 +572,12 @@ impl Multiplayer {
         self.guest = fio.find("monster").into_iter().any(|m| from_kit(fio, m));
         self.screens = SCREENS.map(|name| needed(fio, "brush", name));
         self.flag_props =
-            TEAMS.map(|(team, _)| named(fio, "prop_physics", &format!("{team} flag")));
+            TEAMS.map(|team| of_team(fio, "prop_physics", &team, "flag"));
         let team_of = |who: Object| {
             let whose = fio.property(who, "team").unwrap_or_default();
             TEAMS
                 .iter()
-                .position(|(team, _)| whose.eq_ignore_ascii_case(team))
+                .position(|t| [t.id, t.title].iter().any(|n| whose.eq_ignore_ascii_case(n)))
         };
         let spot = |who: Object| {
             Some((
@@ -593,6 +626,11 @@ impl Multiplayer {
         };
         self.supplies = fio.find("prop_physics").iter().filter_map(kind).collect();
         self.supplies.truncate(brain::MOST_SUPPLIES);
+        // (Rage shines red wherever a map has it.)
+        for s in self.supplies.iter().filter(|s| s.kind == Kind::Rage) {
+            fio.set_property(s.who, "glow", RAGE_RED);
+            fio.set_property(s.who, "collect_lit", "false");
+        }
         let mut known = fio.remembered();
         if known.is_empty() && self.settings.practised {
             known = fio.data_text(lessons::PRACTICE).unwrap_or_default();
@@ -606,7 +644,7 @@ impl Multiplayer {
             // (A copy of a map has the same Player Start.)
             self.world += &format!(" {}", self.arena);
         }
-        self.told = TEAMS.map(|(team, _)| named(fio, "logic_state", &format!("{team} knows")));
+        self.told = TEAMS.map(|team| of_team(fio, "logic_state", &team, "knows"));
         self.settings.arena = place.unwrap_or(self.arenas.len());
         self.chosen = self.settings.clone();
         // (One that plays a cutscene or follows a path is no such view.)
@@ -910,6 +948,7 @@ impl Multiplayer {
         self.fighters[i].rage = RAGE * TICKS as u32;
         let f = &self.fighters[i];
         fio.command(&format!("give {} key {RAGE_ICON}", f.id));
+        fio.command(&format!("glow {} {RAGE_RED}", f.id));
         self.scream(fio, i);
         self.wear(fio, i);
         self.show_status(fio);
@@ -934,6 +973,7 @@ impl Multiplayer {
         let id = &self.fighters[i].id;
         fio.command(&format!("voice {id}"));
         fio.command(&format!("take {id} key {RAGE_ICON}"));
+        fio.command(&format!("glow {id}"));
         self.wear(fio, i);
     }
 
@@ -1011,10 +1051,7 @@ impl Multiplayer {
                 None => one.1.into(),
             };
         };
-        match one {
-            ("Flyer", _) => format!("{} flyer", TEAMS[team].0),
-            (_, suit) => format!("{suit}, {}", SUITS[team]),
-        }
+        format!("{}, {}", one.1, TEAMS[team].colour)
     }
 
     /// How `i` is seen: in the team's colour, else in its own, and with the
@@ -1042,8 +1079,7 @@ impl Multiplayer {
             }
         } else {
             let tint = match self.settings.teams() {
-                true if f.flies => SKINS[f.team],
-                true => TEAMS[f.team].1,
+                true => &tint(TEAMS[f.team].colour),
                 false => &f.tint,
             };
             fio.set_property(f.who, "tint", tint);
@@ -1181,6 +1217,7 @@ impl Multiplayer {
             .collect();
         let spot = spots::choose(&spots, team, &others, fio.random());
         let safe = ticks(self.settings.protection);
+        let flies = self.is_flyer(i);
         let f = &mut self.fighters[i];
         (f.away, f.safe, f.arms, f.wants) = (None, safe, 0, Want::Fight);
         if f.id == "!player" {
@@ -1208,7 +1245,7 @@ impl Multiplayer {
             // and shoots with its mouth.)
             let id = &f.id;
             fio.command(&format!("take {id} all"));
-            if !self.is_flyer(i) {
+            if !flies {
                 fio.command(&format!("give {id} gun1"));
             }
         }
@@ -1298,7 +1335,7 @@ impl Multiplayer {
     /// Who leads and with how many, and whether another has as many.
     fn best(&self) -> (&str, i32, bool) {
         let scores: Vec<(&str, i32)> = match self.settings.teams() {
-            true => (0..2).map(|t| (TEAMS[t].0, self.team_score(t))).collect(),
+            true => (0..2).map(|t| (TEAMS[t].title, self.team_score(t))).collect(),
             false => {
                 let of = self.fighters.iter().filter(|f| !f.out);
                 of.map(|f| (f.title.as_str(), f.frags)).collect()
@@ -1320,9 +1357,11 @@ impl Multiplayer {
             ((name, most, _), Phase::Over, true) => format!("{name} wins with {most}"),
             ((name, most, _), Phase::Over, _) => format!("First: {name}, with {most}"),
             (_, _, true) => {
-                let [red, blue] = [0, 1].map(|t| self.team_score(t));
+                let [one, two] = [0, 1].map(|t| self.team_score(t));
                 format!(
-                    "Red {red} : {blue} Blue{}",
+                    "{} {one} : {two} {}{}",
+                    TEAMS[0].title,
+                    TEAMS[1].title,
                     if of.is_empty() { of } else { format!(",{of}") }
                 )
             }
@@ -1357,7 +1396,7 @@ impl Multiplayer {
             self.put_flag(fio, flag);
             let line = format!(
                 "{} dropped the {} flag",
-                self.fighters[i].title, TEAMS[flag].0
+                self.fighters[i].title, TEAMS[flag].title
             );
             self.tell(fio, line);
         }
@@ -1408,10 +1447,10 @@ impl Multiplayer {
                     self.dress(fio, by);
                     format!(
                         "{} {did} the {} flag",
-                        self.fighters[by].title, TEAMS[flag].0
+                        self.fighters[by].title, TEAMS[flag].title
                     )
                 }
-                None => format!("The {} flag is home again", TEAMS[flag].0),
+                None => format!("The {} flag is home again", TEAMS[flag].title),
             };
             self.tell(fio, line);
         }
@@ -1490,7 +1529,7 @@ impl Multiplayer {
             rows.iter().map(|f| of(f)).collect::<Vec<_>>().join("\\n")
         };
         let name = |f: &Fighter| match teams {
-            true => format!("{} ({})", f.title, TEAMS[f.team].0),
+            true => format!("{} ({})", f.title, TEAMS[f.team].title),
             false => f.title.clone(),
         };
         self.write(fio, BOARD, "title", &self.leader());
@@ -1517,8 +1556,9 @@ impl Multiplayer {
                 At::Down(..) => "dropped".into(),
                 At::With(who) => format!("with {}", self.fighters[who].title),
             };
-            let [red, blue] = self.flags.each_ref().map(place);
-            lines.push(format!("Red flag: {red}      Blue flag: {blue}"));
+            // (With the longest names it is just as wide as the screen.)
+            let flags = [0, 1].map(|t| format!("{} flag {}", TEAMS[t].title, place(&self.flags[t])));
+            lines.push(flags.join("   "));
         }
         match self.phase {
             Phase::Waiting => lines.push("Esc: the menu".into()),
@@ -1755,7 +1795,7 @@ impl Multiplayer {
             self.write(fio, MENU, &button, if mark { "\u{221a}" } else { "" });
         }
         let mut whose = match team {
-            Some(team) => format!("{} team", TEAMS[team].0),
+            Some(team) => format!("{} team", TEAMS[team].title),
             None if chosen.mode.flies() => chosen.mode.title().into(),
             None => "Free for All".into(),
         };
@@ -3030,7 +3070,9 @@ impl Game for Multiplayer {
         // (Of one's own rocket nobody rages at oneself.)
         let raging = attacker.is_some_and(|a| a != v && self.fighters[a].rage > 0);
         let does = does * if raging { f64::from(brain::RAGE) } else { 1.0 };
-        self.fighters[v].overkilled = raging && does > hit.health;
+        // (Somebody who rages leaves no body of anybody they give too much.)
+        let more = does - hit.health;
+        self.fighters[v].overkilled = more >= GIBBED_BY || raging && more > 0.0;
         // (What a flyer learns its way of fighting by.)
         if let Some(b) = &mut self.fighters[v].mind.bout {
             b.taken += does as f32;

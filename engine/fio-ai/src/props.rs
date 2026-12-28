@@ -194,6 +194,9 @@ pub const FIRE_SCALE: &str = "fire_scale";
 pub const TRAIL: &str = "trail";
 /// The picture shown above its head: the console's `above`.
 pub const ABOVE: &str = "above";
+/// The colour somebody gives off light in, `[r, g, b]` of 255 (the console's
+/// `glow`).
+pub const GLOW: &str = "glow";
 /// The most `speed` multiplies by.
 pub const MOST_SPEED: f64 = 8.0;
 /// The least `firing` does.

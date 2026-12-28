@@ -123,6 +123,13 @@ fn spit_light(p: [f32; 3], level: f32, radius: f32) -> [f32; 16] {
     row
 }
 
+/// The light of somebody who glows in `colour`, from the middle of them.
+fn body_light(p: [f64; 3], colour: [f32; 3]) -> [f32; 16] {
+    let mut row = spit_light(p.map(|v| v as f32), 2.6, 340.0);
+    row[4..7].copy_from_slice(&colour);
+    row
+}
+
 /// How bright a splat of `age` seconds still is (0-1), in few enough steps
 /// that the lights are not packed again every frame.
 fn splat_glow(age: f64) -> f32 {
@@ -2242,6 +2249,21 @@ impl Sprites {
             }
             let p = [0, 1, 2].map(|k| (splat.centre[k] - splat.forward[k] * 26.0) as f32);
             lights.push(spit_light(p, 1.2 * glow, 210.0));
+        }
+        // Whoever glows lights up what is about them.
+        for (row, colour) in table.glowing() {
+            // (A pickup only while it is there.)
+            let away = |t: &(fio_world::Handle, f64)| table.row(t.0) == Some(row);
+            if s.pickups.coming_back().iter().any(away) {
+                continue;
+            }
+            lights.push(body_light(table.pos(row), colour));
+        }
+        for (n, p) in s.players.iter().enumerate() {
+            if let Some(colour) = p.glow.filter(|_| !p.vitals.dead) {
+                let at = s.body_seen(n).map_or_else(|| p.pos(), |b| b.pos);
+                lights.push(body_light(at, colour));
+            }
         }
         let rockets = play.len();
         // The others: the default sprite's first, then each monster's own

@@ -132,11 +132,12 @@ pub const EDITOR_MODEL_PICTURE: &str = "assets/models/menu_stand_person.png";
 /// Whose a Player Start is (`team`): a side's name, or absent: anyone's.
 pub const START_TEAM: &str = "team";
 
-/// The person on a Player Start's stand, in its side's colour.
+/// The person on a Player Start's stand, in its side's colour. (The sides are
+/// shown as Orange and Avocado; maps say `red` and `blue`.)
 pub fn start_picture(props: &Map) -> &'static str {
     match props.get(START_TEAM).and_then(Value::as_str) {
-        Some("red") => "assets/models/menu_stand_person_red.png",
-        Some("blue") => "assets/models/menu_stand_person_blue.png",
+        Some("red" | "orange") => "assets/models/menu_stand_person_red.png",
+        Some("blue" | "avocado") => "assets/models/menu_stand_person_blue.png",
         _ => EDITOR_MODEL_PICTURE,
     }
 }
@@ -1130,6 +1131,7 @@ mod tests {
         assert_eq!(of("any"), EDITOR_MODEL_PICTURE);
         assert!(of("red").ends_with("_red.png"));
         assert!(of("blue").ends_with("_blue.png"));
+        assert_eq!((of("orange"), of("avocado")), (of("red"), of("blue")));
     }
 
     /// Only where it is asked for, and not of a model its scale turns inside

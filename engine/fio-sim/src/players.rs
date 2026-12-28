@@ -139,6 +139,8 @@ pub struct PlayerSlot {
     /// empty): the console's `trail` and `above`.
     pub trail: bool,
     pub above: String,
+    /// The colour they give off light in, 0 to 1 (the console's `glow`).
+    pub glow: Option<[f32; 3]>,
     /// `player_runtime.collected_keys`.
     pub keys: BTreeSet<String>,
     /// What the hands carry.
@@ -202,6 +204,7 @@ impl PlayerSlot {
             arms,
             trail: false,
             above: String::new(),
+            glow: None,
             keys: BTreeSet::new(),
             hands: Hands::default(),
             gui: GuiHand::default(),

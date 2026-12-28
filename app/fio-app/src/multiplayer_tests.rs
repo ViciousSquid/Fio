@@ -72,6 +72,15 @@ fn shipped() -> PathBuf {
 }
 
 pub(crate) fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
+    whole_with(dir, map, rules, |_| {})
+}
+
+fn whole_with(
+    dir: &Path,
+    map: &str,
+    rules: &[(&str, &str)],
+    change: impl FnOnce(&Path),
+) -> PathBuf {
     for from in [
         "assets/sprites/multiplayer",
         "assets/sprites/multiplayer/count",
@@ -86,7 +95,7 @@ pub(crate) fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
             std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
         }
     }
-    package_of(dir, "multiplayer", map, rules)
+    crate::example_game_tests::package_with(dir, "multiplayer", map, rules, change)
 }
 
 /// The match straight away, with nobody else in it and no end to it.
@@ -679,7 +688,7 @@ fn a_match_is_set_up_in_the_menu() {
     let shown: Vec<_> = ["BOTS", "YOUR TEAM", "SCORE TO WIN", "BOT SKILL"]
         .map(|r| set_to(&mut a, r).unwrap())
         .into();
-    assert_eq!(shown, ["2", "BLUE", "15 FRAGS", "HARD"]);
+    assert_eq!(shown, ["2", "AVOCADO", "15 FRAGS", "HARD"]);
     press(&mut a, "Next");
     press(&mut a, "Play");
     run(&mut a, 5);
@@ -692,7 +701,7 @@ fn a_match_is_set_up_in_the_menu() {
     assert_eq!(here, [(true, 0), (true, 0), (false, 1)]);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
-        Some("Red 0 : 0 Blue, of 15")
+        Some("Orange 0 : 0 Avocado, of 15")
     );
 
     // M brings it up again, over the match, and takes it away.
@@ -705,7 +714,7 @@ fn a_match_is_set_up_in_the_menu() {
     key(&mut a, KeyCode::Tab, true);
     assert!(on_screen(&mut a, "Board", "names")
         .unwrap()
-        .contains("You (Blue)"));
+        .contains("You (Avocado)"));
     key(&mut a, KeyCode::Tab, false);
     assert_eq!(on_screen(&mut a, "Board", "names"), None);
     std::fs::remove_dir_all(dir).unwrap();
@@ -880,11 +889,11 @@ fn a_character_is_chosen_for_each_player() {
     // All five, the hazmat suit in the team's colour as well.
     let shown = |at: usize| {
         let mut all = [
-            "Marine: Marine, Helmet, #3c73e1",
-            "No helmet: Marine, No helmet, #3c73e1",
-            "Flyer: Blue flyer",
-            "Hazmat: Hazmat, #3c73e1",
-            "Angel: Angel, #3c73e1",
+            "Marine: Marine, Helmet, #a4ac48",
+            "No helmet: Marine, No helmet, #a4ac48",
+            "Flyer: Flyer, #a4ac48",
+            "Hazmat: Hazmat, #a4ac48",
+            "Angel: Angel, #a4ac48",
         ]
         .map(String::from);
         all[at].insert(0, '*');
@@ -906,17 +915,17 @@ fn a_character_is_chosen_for_each_player() {
     press(&mut a, "Play");
     run(&mut a, 20);
     let who = |a: &App| ["character", "character_2"].map(|k| character(a, k));
-    assert_eq!(who(&a), ["Blue flyer", "Marine, No helmet, #3c73e1"]);
+    assert_eq!(who(&a), ["Flyer, #a4ac48", "Marine, No helmet, #a4ac48"]);
     let s = a.session.as_ref().unwrap();
     assert_eq!([0, 1].map(|p| s.players[p].body.flies), [true, false]);
     // M shows the match again; with other teams they are others.
     tap(&mut a, KeyCode::KeyM);
     turn(&mut a, "YOUR TEAM", "More");
     press(&mut a, "Next");
-    assert_eq!(tiles(&mut a)[2], "*Flyer: Red flyer");
+    assert_eq!(tiles(&mut a)[2], "*Flyer: Flyer, #be4812");
     press(&mut a, "Play");
     run(&mut a, 20);
-    assert_eq!(who(&a), ["Red flyer", "Marine, No helmet, #d73c32"]);
+    assert_eq!(who(&a), ["Flyer, #be4812", "Marine, No helmet, #be4812"]);
     // Where everybody flies there is one: charcoal, with teams in theirs.
     tap(&mut a, KeyCode::KeyM);
     turn(&mut a, "MODE", "More");
@@ -929,7 +938,7 @@ fn a_character_is_chosen_for_each_player() {
     press(&mut a, "Next");
     assert_eq!(
         tiles(&mut a),
-        ["*Flyer: Red flyer", "Angel: Angel, #d73c32"]
+        ["*Flyer: Flyer, #be4812", "Angel: Angel, #be4812"]
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -963,7 +972,7 @@ fn another_arena_goes_on_with_what_was_chosen() {
     assert_eq!(set_to(&mut a, "MODE"), None);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
-        Some("Red 0 : 0 Blue, of 10")
+        Some("Orange 0 : 0 Avocado, of 10")
     );
     assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 6);
     assert!(
@@ -1018,10 +1027,10 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
         "{}",
         worn(&a)
     );
-    assert_eq!(character(&a, "character"), "Marine, Helmet, #d73c32");
+    assert_eq!(character(&a, "character"), "Marine, Helmet, #be4812");
     assert_eq!(
         on_screen(&mut a, "Status", "status").as_deref(),
-        Some("Red flag: home      Blue flag: with You")
+        Some("Orange flag home   Avocado flag with You")
     );
 
     // Whoever dies drops it where they are, and it goes home by itself.
@@ -1051,7 +1060,7 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
     }
     assert_eq!(
         on_screen(&mut a, "Board", "title").as_deref(),
-        Some("Red wins with 3")
+        Some("Orange wins with 3")
     );
     run(&mut a, SECOND + 5);
     assert_eq!(row(&mut a, "You").captures, 0, "the next match");
@@ -1144,7 +1153,7 @@ fn everybody_flies_in_the_flying_modes() {
             let has = inventory(&a, bot);
             assert!(!has.contains_key("gun1"), "{bot}: {has:?}");
         }
-        // As blue or as red as their team, or each in a colour of its own.
+        // In the colour of their team, or each in a colour of its own.
         let mut tints: Vec<String> = bots
             .iter()
             .map(|b| format!("{:?}", property(&a, b, "tint").unwrap()))
@@ -1666,6 +1675,90 @@ fn a_bot_has_haste_as_a_player_has() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Rage: for eight seconds three times the damage to others, a scream that
+/// goes along, a red light and a number; and who is given more than they had
+/// left is in pieces.
+#[test]
+fn rage_is_three_times_the_damage_for_eight_seconds() {
+    let _one = one_package();
+    let dir = folder("multiplayer-rage");
+    // (No arena has it yet: here it lies where Haste does.)
+    let file = whole_with(&dir, "courtyard", &ONE_BOT, |project| {
+        let map = project.join("maps/courtyard.json");
+        let text = std::fs::read_to_string(&map).unwrap();
+        let text = text.replace("\"name\": \"Haste\"", "\"name\": \"Rage\"");
+        std::fs::write(map, text).unwrap();
+    });
+    let (mut a, name) = begin_with_one_bot(play(&dir, &file));
+    let raging = |a: &App| {
+        let s = a.session.as_ref().unwrap();
+        let p = &s.players[0];
+        let icon = p.keys.iter().any(|k| k.ends_with("multiplayer/rage.png"));
+        let voice = s.voices.first().map(|v| v.1.clone());
+        (icon, voice.is_some(), p.glow.is_some(), !p.above.is_empty())
+    };
+    let hurt = |a: &mut App, by: f64| {
+        command(a, &format!("setprop {name} health 100"));
+        command(a, &format!("hurt {name} {by} by !player"));
+        run(a, 2);
+        property(a, &name, "health").and_then(|v| v.as_f64())
+    };
+    run(&mut a, 4 * SECOND);
+    assert_eq!(raging(&a), (false, false, false, false));
+    let shines = property(&a, "Rage", "glow");
+    assert_eq!(shines.and_then(|v| v.as_str().map(String::from)).as_deref(), Some("255 31 26"));
+    assert_eq!(hurt(&mut a, 20.0), Some(80.0));
+    go(&mut a, "!player", HASTE);
+    run(&mut a, 6);
+    assert_eq!(raging(&a), (true, true, true, true));
+    go(&mut a, "!player", [-600.0, 60.0, -900.0]);
+    assert_eq!(hurt(&mut a, 20.0), Some(40.0));
+    // Saved and loaded it goes on, the scream too.
+    command(&mut a, "save rage");
+    run(&mut a, SECOND);
+    command(&mut a, "load rage");
+    run(&mut a, 2);
+    assert_eq!(raging(&a), (true, true, true, true));
+    // More than it had left: no body is left.
+    let gone = |a: &App| property(a, &name, "gibbed").is_some_and(|v| v.truthy());
+    hurt(&mut a, 60.0);
+    run(&mut a, 2);
+    assert!(gone(&a));
+    assert!(!a.session.as_ref().unwrap().explosions.gibs.is_empty());
+    let mut ticks = 0;
+    while raging(&a).0 && ticks < 9 * SECOND {
+        run(&mut a, 1);
+        ticks += 1;
+    }
+    assert!((6 * SECOND..8 * SECOND).contains(&ticks), "{ticks}");
+    assert_eq!(raging(&a), (false, false, false, false));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A hit that leaves somebody at 40 below nothing leaves no body, whoever
+/// deals it; and who comes back is whole again.
+#[test]
+fn far_more_than_enough_leaves_no_body() {
+    let _one = one_package();
+    let dir = folder("multiplayer-gibbed");
+    let (mut a, name) = one_bot(&dir);
+    let says = |a: &App, key: &str| property(a, &name, key).is_some_and(|v| v.truthy());
+    for (by, gone) in [(139, false), (140, true), (139, false)] {
+        assert!(!says(&a, "dead") && !says(&a, "hidden"));
+        command(&mut a, &format!("setprop {name} health 100"));
+        command(&mut a, &format!("hurt {name} {by} by !player"));
+        run(&mut a, 3);
+        assert_eq!((says(&a, "dead"), says(&a, "gibbed")), (true, gone), "{by}");
+        let mut ticks = 0;
+        while says(&a, "dead") && ticks < 20 * SECOND {
+            run(&mut a, 1);
+            ticks += 1;
+        }
+        run(&mut a, 4 * SECOND);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Two at one computer: each other's foes, or on one side, by the mode.
 #[test]
 fn two_players_fight_each_other_or_side_by_side() {
@@ -2088,13 +2181,19 @@ fn inventory(a: &App, name: &str) -> Knows {
 
 /// A bot that is there in a match of its own, and the player beside it.
 fn one_bot(dir: &Path) -> (App, String) {
-    let rules = [
-        &ALONE[..1],
-        &ALONE[2..],
-        &[("bots", "1"), ("frag_limit", "0"), ("practised", "no")],
-    ]
-    .concat();
-    let mut a = package(dir, "courtyard", &rules);
+    begin_with_one_bot(package(dir, "courtyard", &ONE_BOT))
+}
+
+const ONE_BOT: [(&str, &str); 6] = [
+    ALONE[0],
+    ALONE[2],
+    ALONE[3],
+    ("bots", "1"),
+    ("frag_limit", "0"),
+    ("practised", "no"),
+];
+
+fn begin_with_one_bot(mut a: App) -> (App, String) {
     run(&mut a, 4 * SECOND);
     let name = rows(&mut a)
         .into_iter()

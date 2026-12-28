@@ -58,8 +58,20 @@ fn package(dir: &Path, rules: &[(&str, &str)]) -> PathBuf {
 
 /// That for any of them, from the map it is to begin in.
 pub(crate) fn package_of(dir: &Path, name: &str, map: &str, rules: &[(&str, &str)]) -> PathBuf {
+    package_with(dir, name, map, rules, |_| {})
+}
+
+/// ... with what `change` does to its folder first.
+pub(crate) fn package_with(
+    dir: &Path,
+    name: &str,
+    map: &str,
+    rules: &[(&str, &str)],
+    change: impl FnOnce(&Path),
+) -> PathBuf {
     let project = dir.join(name);
     copy(&example(name), &project);
+    change(&project);
     let file = project.join("game/data/match.txt");
     let mut text = std::fs::read_to_string(&file).unwrap();
     for (name, value) in rules {

@@ -1264,6 +1264,36 @@
  ],
  "things": [
   {
+   "type": "decal",
+   "pos": [
+    800.0,
+    0.0,
+    0.0
+   ],
+   "properties": {
+    "texture": "decals/spray_x.webp",
+    "width": 118.0,
+    "height": 118.0,
+    "depth": 30.0,
+    "yaw": 0.0,
+    "pitch": -90.0,
+    "roll": 24.0,
+    "opacity": 1.0,
+    "name": "Sprayed X Haste",
+    "id": "04abc5b7-c74e-518b-b96c-f4799caaf87c",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "io_connections": []
+  },
+  {
    "type": "playerstart",
    "pos": [
     -850.0,

@@ -463,7 +463,7 @@ impl Settings {
         let modes = loud(Mode::ALL.iter().map(|m| m.title()));
         rows.push(pick("Mode", "MODE", modes, place(Mode::ALL, self.mode)));
         if self.teams() {
-            let teams = loud(crate::TEAMS.iter().map(|t| t.0));
+            let teams = loud(crate::TEAMS.iter().map(|t| t.title));
             rows.push(pick("Side", "YOUR TEAM", teams, self.side));
         }
         rows.push(slide("Bots", "BOTS", self.bots, self.bots.to_string()));
@@ -560,7 +560,7 @@ mod tests {
         );
         assert_eq!(s.time_limit, 15 * 60);
         assert_eq!(arenas("a free 2 A b\nc free\nd what 1 D\n").1.len(), 2);
-        assert_eq!(shipped().len(), 5);
+        assert_eq!(shipped().len(), 6);
     }
 
     #[test]

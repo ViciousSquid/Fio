@@ -220,6 +220,10 @@ fn capture_haste(p: &crate::players::PlayerSlot, out: &mut Map) {
     if !p.above.is_empty() {
         out.insert("above", Value::Str(p.above.clone()));
     }
+    if let Some(glow) = p.glow {
+        let of = glow.map(|c| Value::Int((c * 255.0).round() as i64));
+        out.insert("glow", Value::Array(of.to_vec()));
+    }
 }
 
 /// (`rebase`: a saved time of the session clock, on this session's.)
@@ -238,6 +242,7 @@ fn restore_haste(
     p.trail = truthy(data, "trail");
     let above = data.get("above").and_then(Value::as_str);
     p.above = above.unwrap_or_default().into();
+    p.glow = data.get("glow").and_then(crate::entity_table::glow_of);
 }
 
 /// A player's weapons and ammunition, by the names Python has for them.

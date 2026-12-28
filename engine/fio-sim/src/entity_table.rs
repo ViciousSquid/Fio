@@ -426,6 +426,8 @@ pub struct EntityTable {
     /// The monsters that leave a trail, or have a picture above them
     /// (`fio_ai::props`), by row.
     worn: BTreeMap<u32, (bool, String)>,
+    /// Who gives off light, and in what colour.
+    glowing: BTreeMap<u32, [f32; 3]>,
     /// The pickups that do not show how long they are away (`respawn_timer`
     /// off), by row.
     uncounted: BTreeMap<u32, ()>,
@@ -499,6 +501,16 @@ macro_rules! put {
             $table.wrote($row);
         }
     }};
+}
+
+/// A `glow` property's colour, `[r, g, b]` or "r g b" of 255: each part 0 to 1.
+pub fn glow_of(v: &Value) -> Option<[f32; 3]> {
+    let part = |c: f64| (c / 255.0).clamp(0.0, 1.0) as f32;
+    let parts: Vec<f32> = match v {
+        Value::Str(s) => s.split_whitespace().map_while(|w| w.parse().ok()).map(part).collect(),
+        v => v.as_array()?.iter().map_while(Value::as_f64).map(part).collect(),
+    };
+    parts.try_into().ok()
 }
 
 impl EntityTable {
@@ -658,6 +670,10 @@ impl EntityTable {
         let all = self.worn.iter();
         all.map(|(&row, (trail, above))| (row as usize, *trail, &**above))
     }
+    /// The monsters and pickups that give off light, and its colour.
+    pub fn glowing(&self) -> impl Iterator<Item = (usize, [f32; 3])> + '_ {
+        self.glowing.iter().map(|(&row, &c)| (row as usize, c))
+    }
     /// Whether the pickup in `row` shows how long it is still away.
     pub fn counts(&self, row: usize) -> bool {
         !self.uncounted.contains_key(&(row as u32))
@@ -738,6 +754,12 @@ impl EntityTable {
             self.worn.insert(row as u32, (trail, above));
         } else if !self.worn.is_empty() {
             self.worn.remove(&(row as u32));
+        }
+        let glow = props.get(fio_ai::props::GLOW).and_then(glow_of);
+        match glow.filter(|_| there && self.class_bits[row] & (ENT_MONSTER | ENT_PROP) != 0) {
+            Some(colour) => drop(self.glowing.insert(row as u32, colour)),
+            None if self.glowing.is_empty() => {}
+            None => drop(self.glowing.remove(&(row as u32))),
         }
     }
 
@@ -992,8 +1014,11 @@ impl EntityTable {
         let renumbered = |(row, w)| Some((self.renumbered(row)?, w));
         self.worn = worn.into_iter().filter_map(renumbered).collect();
         let counts = std::mem::take(&mut self.uncounted);
+        let glowing = std::mem::take(&mut self.glowing);
         let renumbered = |(row, c)| Some((self.renumbered(row)?, c));
         self.uncounted = counts.into_iter().filter_map(renumbered).collect();
+        let renumbered = |(row, c)| Some((self.renumbered(row)?, c));
+        self.glowing = glowing.into_iter().filter_map(renumbered).collect();
         carry(&mut self.state, &from, RowState::default());
         carry(&mut self.sources, &from, NO_SOURCE);
         self.place.clear();
@@ -1058,6 +1083,7 @@ impl EntityTable {
         self.alerts.remove(&(row as u32));
         self.worn.remove(&(row as u32));
         self.uncounted.remove(&(row as u32));
+        self.glowing.remove(&(row as u32));
         self.state[row] = RowState {
             gone: true,
             ..RowState::default()
