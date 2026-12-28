@@ -344,3 +344,33 @@ fn what_is_held_goes_along() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+/// The generator's Multiplayer tab: what is rolled leaves the map alone
+/// until it is accepted; then it is the map, with a floor under the start.
+#[test]
+fn an_arena_is_rolled_looked_at_and_accepted() {
+    let (mut a, dir) = app("arena");
+    let ctx = egui::Context::default();
+    a.toggle_procedural();
+    assert!(a.generator_on() && a.ui.procedural.tab == 1);
+    a.accept_arena();
+    a.roll_arena(3);
+    for _ in 0..6000 {
+        a.arena_came(&ctx);
+        if a.ui.procedural.rolled.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(a.ed.world.brushes.len(), 1, "nothing is built yet");
+    a.accept_arena();
+    assert!(a.ed.world.brushes.len() > 20 && a.untouched_generated());
+    a.toggle_play();
+    assert!(!a.generator_on());
+    let floor = at(&a)[1];
+    for _ in 0..120 {
+        a.session.as_mut().unwrap().step(&mut a.ed.world, &Default::default());
+    }
+    assert!((at(&a)[1] - floor).abs() < 80.0, "{floor} {:?}", at(&a));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

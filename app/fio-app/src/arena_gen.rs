@@ -14,7 +14,6 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::procedural::{clearest_angle, list, object, thing};
 
-
 /// Quarters of a block's side. A tight corridor is two wide, an open one
 /// four.
 pub const CELL: i32 = 128;
@@ -88,7 +87,15 @@ pub struct Params {
 
 impl Default for Params {
     fn default() -> Self {
-        Params { mode: Mode::Deathmatch, size: 1, floors: 2, tight: 50, joins: Joins::Both, portals: 1, look: 0 }
+        Params {
+            mode: Mode::Deathmatch,
+            size: 1,
+            floors: 2,
+            tight: 50,
+            joins: Joins::Both,
+            portals: 1,
+            look: 0,
+        }
     }
 }
 
@@ -116,27 +123,138 @@ pub struct Prefab {
 
 /// Its name, its storeys, and its open sides (`n`orth is up in the drawing,
 /// `e`, `s`, `w`): where one of those meets another area there is no wall.
-pub type Variant = (&'static str, &'static [&'static [&'static str]], &'static str);
+pub type Variant = (
+    &'static str,
+    &'static [&'static [&'static str]],
+    &'static str,
+);
 
 pub const PREFABS: &[Prefab] = &[
     Prefab {
         name: "Atrium",
         kind: Kind::Atrium,
         variants: &[
-            ("Bridge", &[&[" ...........", "............", "..P.......P.", ".>>>>.......", ".>>>>.......", "..P......P..", "............", "  .........."], &[" oooo..ooooo", "ooooo..ooooo", "ooooo..ooooo", "ooooo..ooooo", "ooooo..ooooo", "ooooo..ooooo", "ooooo..ooooo", "  ooo..ooooo"]], "n"),
-            ("Gallery", &[&["............", "............", "..P......   ", ".....P......", "............", "..<<<<......", "..<<<<......", " .........  "], &["............", "............", "..ooooooo   ", "..oooooooooo", "..oooooooooo", "..oooooooooo", "..oooooooooo", " .oooooooo  "]], "e"),
-            ("Two bridges", &[&["  ..........", "............", ".P....P.....", ".....>>>>...", ".....>>>>...", "............", ".P.....P....", "..........  "], &["  ooooooo..o", "ooooooooo..o", "ooooooooo..o", "ooooooooo..o", "ooooooooo..o", "............", "............", "oooooooooo  "]], "s"),
+            (
+                "Bridge",
+                &[
+                    &[
+                        " ...........",
+                        "............",
+                        "..P.......P.",
+                        ".>>>>.......",
+                        ".>>>>.......",
+                        "..P......P..",
+                        "............",
+                        "  ..........",
+                    ],
+                    &[
+                        " oooo..ooooo",
+                        "ooooo..ooooo",
+                        "ooooo..ooooo",
+                        "ooooo..ooooo",
+                        "ooooo..ooooo",
+                        "ooooo..ooooo",
+                        "ooooo..ooooo",
+                        "  ooo..ooooo",
+                    ],
+                ],
+                "n",
+            ),
+            (
+                "Gallery",
+                &[
+                    &[
+                        "............",
+                        "............",
+                        "..P......   ",
+                        ".....P......",
+                        "............",
+                        "..<<<<......",
+                        "..<<<<......",
+                        " .........  ",
+                    ],
+                    &[
+                        "............",
+                        "............",
+                        "..ooooooo   ",
+                        "..oooooooooo",
+                        "..oooooooooo",
+                        "..oooooooooo",
+                        "..oooooooooo",
+                        " .oooooooo  ",
+                    ],
+                ],
+                "e",
+            ),
+            (
+                "Two bridges",
+                &[
+                    &[
+                        "  ..........",
+                        "............",
+                        ".P....P.....",
+                        ".....>>>>...",
+                        ".....>>>>...",
+                        "............",
+                        ".P.....P....",
+                        "..........  ",
+                    ],
+                    &[
+                        "  ooooooo..o",
+                        "ooooooooo..o",
+                        "ooooooooo..o",
+                        "ooooooooo..o",
+                        "ooooooooo..o",
+                        "............",
+                        "............",
+                        "oooooooooo  ",
+                    ],
+                ],
+                "s",
+            ),
         ],
     },
     Prefab {
         name: "Hall",
         kind: Kind::Hall,
         variants: &[
-            ("Pillars", &[&[" .......", "..P..P..", "........", "........", ".....P..", "........", "..P.....", "....... "]], "w"),
-            ("Raised end", &[&["...>aaaa", "...>aaaa", ".P..aaaa", "....aaaa", "....aaaa", ".P..aaaa", "....aaa ", "........"]], "ws"),
-            ("Island", &[&["  ......", "........", "...aa<..", "...aa<..", "..PaaP..", "........", "........", "......  "]], "e"),
-            ("Corner", &[&["....    ", "....    ", "..P.    ", "....    ", "........", ".....P..", "........", "........"]], "ne"),
-            ("Colonnade", &[&["........", "........", "........", "P..P...P"]], "s"),
+            (
+                "Pillars",
+                &[&[
+                    " .......", "..P..P..", "........", "........", ".....P..", "........",
+                    "..P.....", "....... ",
+                ]],
+                "w",
+            ),
+            (
+                "Raised end",
+                &[&[
+                    "...>aaaa", "...>aaaa", ".P..aaaa", "....aaaa", "....aaaa", ".P..aaaa",
+                    "....aaa ", "........",
+                ]],
+                "ws",
+            ),
+            (
+                "Island",
+                &[&[
+                    "  ......", "........", "...aa<..", "...aa<..", "..PaaP..", "........",
+                    "........", "......  ",
+                ]],
+                "e",
+            ),
+            (
+                "Corner",
+                &[&[
+                    "....    ", "....    ", "..P.    ", "....    ", "........", ".....P..",
+                    "........", "........",
+                ]],
+                "ne",
+            ),
+            (
+                "Colonnade",
+                &[&["........", "........", "........", "P..P...P"]],
+                "s",
+            ),
         ],
     },
     Prefab {
@@ -145,7 +263,11 @@ pub const PREFABS: &[Prefab] = &[
         variants: &[
             ("Plain", &[&["....", "....", "....", "...."]], ""),
             ("Column", &[&["....", ".P..", "....", "...."]], ""),
-            ("Nook", &[&["........", "........", "........", "....    "]], ""),
+            (
+                "Nook",
+                &[&["........", "........", "........", "....    "]],
+                "",
+            ),
         ],
     },
     // Three walls, or two.
@@ -155,8 +277,16 @@ pub const PREFABS: &[Prefab] = &[
         variants: &[
             ("One side open", &[&["....", "....", "....", "...."]], "s"),
             ("Two sides open", &[&["....", "....", "....", "...."]], "se"),
-            ("Shallow", &[&["........", "........", "........", "........"]], "s"),
-            ("Raised", &[&["aaaaaaaa", "aaaaaaaa", "..^^....", "........"]], "s"),
+            (
+                "Shallow",
+                &[&["........", "........", "........", "........"]],
+                "s",
+            ),
+            (
+                "Raised",
+                &[&["aaaaaaaa", "aaaaaaaa", "..^^....", "........"]],
+                "s",
+            ),
         ],
     },
     // Open all round: big places are middles, bays and corners.
@@ -166,8 +296,28 @@ pub const PREFABS: &[Prefab] = &[
         variants: &[
             ("Plain", &[&["....", "....", "....", "...."]], "nesw"),
             ("Pillar", &[&["....", ".P..", "....", "...."]], "nesw"),
-            ("Island", &[&["........", "........", "...aa<..", "...aa<..", "........", ".P......", "........", "........"]], "nesw"),
-            ("Bridge over", &[&["........", "........", "........", ".P...^^.", ".....^^.", ".....^^.", ".P...^^.", "........"], &["oooooooo", "........", "........", "oooooooo", "oooooooo", "oooooooo", "oooooooo", "oooooooo"]], "nesw"),
+            (
+                "Island",
+                &[&[
+                    "........", "........", "...aa<..", "...aa<..", "........", ".P......",
+                    "........", "........",
+                ]],
+                "nesw",
+            ),
+            (
+                "Bridge over",
+                &[
+                    &[
+                        "........", "........", "........", ".P...^^.", ".....^^.", ".....^^.",
+                        ".P...^^.", "........",
+                    ],
+                    &[
+                        "oooooooo", "........", "........", "oooooooo", "oooooooo", "oooooooo",
+                        "oooooooo", "oooooooo",
+                    ],
+                ],
+                "nesw",
+            ),
         ],
     },
     Prefab {
@@ -175,17 +325,78 @@ pub const PREFABS: &[Prefab] = &[
         kind: Kind::Corridor,
         variants: &[
             ("Tight", &[&["    ", " ...", " ...", " .. "]], "es"),
-            ("Wide", &[&["........", "........", "........", "........", "....    ", "....    ", "....    ", "....    "]], "es"),
-            ("Round a pillar", &[&["........", "........", "..P.....", "........", "....    ", "....    ", "....    ", "....    "]], "es"),
+            (
+                "Wide",
+                &[&[
+                    "........", "........", "........", "........", "....    ", "....    ",
+                    "....    ", "....    ",
+                ]],
+                "es",
+            ),
+            (
+                "Round a pillar",
+                &[&[
+                    "........", "........", "..P.....", "........", "....    ", "....    ",
+                    "....    ", "....    ",
+                ]],
+                "es",
+            ),
         ],
     },
     Prefab {
         name: "Stairs",
         kind: Kind::Stairs,
         variants: &[
-            ("Straight", &[&["            ", "....>>>>    ", "....>>>>    ", "            "], &["            ", "    oooo....", "    oooo....", "            "]], "we"),
-            ("Wide", &[&["....>>>>    ", "....>>>>    ", "....>>>>    ", "....>>>>    "], &["    oooo....", "    oooo....", "    oooo....", "    oooo...."]], "we"),
-            ("With a turn", &[&["        ", "....... ", "....... ", "     .. ", "     vv ", "     vv ", "     vv ", "     vv ", "        ", "        ", "        ", "        "], &["        ", "        ", "        ", "        ", "     oo ", "     oo ", "     oo ", "     oo ", "     .. ", "     ...", "     ...", "     .. "]], "wes"),
+            (
+                "Straight",
+                &[
+                    &[
+                        "            ",
+                        "....>>>>    ",
+                        "....>>>>    ",
+                        "            ",
+                    ],
+                    &[
+                        "            ",
+                        "    oooo....",
+                        "    oooo....",
+                        "            ",
+                    ],
+                ],
+                "we",
+            ),
+            (
+                "Wide",
+                &[
+                    &[
+                        "....>>>>    ",
+                        "....>>>>    ",
+                        "....>>>>    ",
+                        "....>>>>    ",
+                    ],
+                    &[
+                        "    oooo....",
+                        "    oooo....",
+                        "    oooo....",
+                        "    oooo....",
+                    ],
+                ],
+                "we",
+            ),
+            (
+                "With a turn",
+                &[
+                    &[
+                        "        ", "....... ", "....... ", "     .. ", "     vv ", "     vv ",
+                        "     vv ", "     vv ", "        ", "        ", "        ", "        ",
+                    ],
+                    &[
+                        "        ", "        ", "        ", "        ", "     oo ", "     oo ",
+                        "     oo ", "     oo ", "     .. ", "     ...", "     ...", "     .. ",
+                    ],
+                ],
+                "wes",
+            ),
         ],
     },
     Prefab {
@@ -193,10 +404,29 @@ pub const PREFABS: &[Prefab] = &[
         kind: Kind::Corridor,
         variants: &[
             ("Straight", &[&["    ", "....", "....", "    "]], "we"),
-            ("Long", &[&["        ", "........", "........", "        "]], "we"),
-            ("Wide", &[&["........", "........", "........", "........"]], "we"),
-            ("Pillared", &[&["........", "..P..P..", "........", "........"]], "we"),
-            ("Zigzag", &[&["        ", "....... ", "....... ", "     .. ", "     .. ", "     ...", "     ...", "        "]], "we"),
+            (
+                "Long",
+                &[&["        ", "........", "........", "        "]],
+                "we",
+            ),
+            (
+                "Wide",
+                &[&["........", "........", "........", "........"]],
+                "we",
+            ),
+            (
+                "Pillared",
+                &[&["........", "..P..P..", "........", "........"]],
+                "we",
+            ),
+            (
+                "Zigzag",
+                &[&[
+                    "        ", "....... ", "....... ", "     .. ", "     .. ", "     ...",
+                    "     ...", "        ",
+                ]],
+                "we",
+            ),
             ("Fork", &[&["    ", "....", "....", " .. "]], "wes"),
             ("Crossing", &[&[" .. ", "....", "....", " .. "]], "nesw"),
         ],
@@ -205,7 +435,34 @@ pub const PREFABS: &[Prefab] = &[
 
 /// Halls the same after half a turn, for the middle of a Capture the Flag
 /// map.
-const EVEN: &[&[&[&str]]] = &[&[&["  ..............", "................", "......P.........", ".>>>>......<<<<.", ".>>>>......<<<<.", ".........P......", "................", "..............  "], &["  ooooooo..ooooo", "ooooooooo..ooooo", "ooooooooo..ooooo", "ooooo......ooooo", "ooooo......ooooo", "ooooo..ooooooooo", "ooooo..ooooooooo", "ooooo..ooooooo  "]], &[&["........", "..P.....", "........", ".>aaaa<.", ".>aaaa<.", "........", ".....P..", "........"]]];
+const EVEN: &[&[&[&str]]] = &[
+    &[
+        &[
+            "  ..............",
+            "................",
+            "......P.........",
+            ".>>>>......<<<<.",
+            ".>>>>......<<<<.",
+            ".........P......",
+            "................",
+            "..............  ",
+        ],
+        &[
+            "  ooooooo..ooooo",
+            "ooooooooo..ooooo",
+            "ooooooooo..ooooo",
+            "ooooo......ooooo",
+            "ooooo......ooooo",
+            "ooooo..ooooooooo",
+            "ooooo..ooooooooo",
+            "ooooo..ooooooo  ",
+        ],
+    ],
+    &[&[
+        "........", "..P.....", "........", ".>aaaa<.", ".>aaaa<.", "........", ".....P..",
+        "........",
+    ]],
+];
 
 /// A prefab's cells, turned.
 #[derive(Clone)]
@@ -267,8 +524,16 @@ impl Shape {
             };
             cells.push(((x, s, z), cell));
         }
-        let size = (storeys[0][0].len() as i32, storeys.len() as i32, storeys[0].len() as i32);
-        let mut shape = Shape { cells, size, open: ['e', 's', 'w', 'n'].map(|c| open.contains(c)) };
+        let size = (
+            storeys[0][0].len() as i32,
+            storeys.len() as i32,
+            storeys[0].len() as i32,
+        );
+        let mut shape = Shape {
+            cells,
+            size,
+            open: ['e', 's', 'w', 'n'].map(|c| open.contains(c)),
+        };
         for _ in 0..turns % 4 {
             shape.turn();
         }
@@ -398,7 +663,9 @@ impl Arena {
     /// The cells one can walk to from `a` and back.
     pub fn beside(&self, a: At) -> Vec<At> {
         let mut out = Vec::new();
-        let Some(&(area, cell)) = self.cells.get(&a) else { return out };
+        let Some(&(area, cell)) = self.cells.get(&a) else {
+            return out;
+        };
         let edge = |at: At, dir: usize| match self.cells.get(&at).map(|c| c.1) {
             Some(Cell::Floor(h)) => Some(at.1 * STOREY + h),
             Some(Cell::Ramp(d, lo, _)) if d == dir => Some(at.1 * STOREY + lo),
@@ -409,10 +676,18 @@ impl Arena {
             return out;
         }
         for dir in 0..4 {
-            let Some(mine) = edge(a, (dir + 2) % 4) else { continue };
+            let Some(mine) = edge(a, (dir + 2) % 4) else {
+                continue;
+            };
             let flat = step(a, dir);
-            for b in [flat, (flat.0, flat.1 + 1, flat.2), (flat.0, flat.1 - 1, flat.2)] {
-                let Some(to) = self.cells.get(&b) else { continue };
+            for b in [
+                flat,
+                (flat.0, flat.1 + 1, flat.2),
+                (flat.0, flat.1 - 1, flat.2),
+            ] {
+                let Some(to) = self.cells.get(&b) else {
+                    continue;
+                };
                 if edge(b, dir) != Some(mine) {
                     continue;
                 }
@@ -448,8 +723,24 @@ impl Arena {
     }
 
     fn links(&self, area: usize) -> usize {
-        let gates = self.gates.iter().flatten().filter(|g| g.area == area).count();
-        gates + self.joins.iter().filter(|j| j.areas.0 == area || j.areas.1 == area).count()
+        let gates = self
+            .gates
+            .iter()
+            .flatten()
+            .filter(|g| g.area == area)
+            .count();
+        gates
+            + self
+                .joins
+                .iter()
+                .filter(|j| j.areas.0 == area || j.areas.1 == area)
+                .count()
+    }
+
+    /// Areas with one way in, which is the only way out.
+    pub fn dead_ends(&self) -> usize {
+        let all: BTreeSet<usize> = self.cells.values().map(|c| c.0).collect();
+        all.into_iter().filter(|i| self.links(*i) < 2).count()
     }
 
     /// How many joins it is from `a` to every area.
@@ -473,7 +764,12 @@ impl Arena {
 
     /// Columns where two areas lie over each other.
     pub fn crossings(&self) -> usize {
-        self.cells.iter().filter(|((x, s, z), (a, _))| self.cells.get(&(*x, s + 1, *z)).is_some_and(|b| b.0 != *a)).count()
+        self.cells
+            .iter()
+            .filter(|((x, s, z), (a, _))| {
+                self.cells.get(&(*x, s + 1, *z)).is_some_and(|b| b.0 != *a)
+            })
+            .count()
     }
 
     /// The most of it that lies on itself when it is turned or mirrored: 1
@@ -483,7 +779,12 @@ impl Arena {
         if ground.is_empty() {
             return 1.0;
         }
-        let ends = |f: fn(&At) -> i32| (ground.iter().map(f).min().unwrap_or(0), ground.iter().map(f).max().unwrap_or(0));
+        let ends = |f: fn(&At) -> i32| {
+            (
+                ground.iter().map(f).min().unwrap_or(0),
+                ground.iter().map(f).max().unwrap_or(0),
+            )
+        };
         let ((x0, x1), (z0, z1)) = (ends(|a| a.0), ends(|a| a.2));
         let turns: [fn(i32, i32, i32, i32) -> (i32, i32); 7] = [
             |x, z, w, _| (w - x, z),
@@ -508,7 +809,9 @@ impl Arena {
 
     /// Whole blocks are an area's: none of these may be another's.
     fn free(&self, cells: &[(At, Cell)], floors: i32) -> bool {
-        cells.iter().all(|(at, _)| self.within(*at, floors) && !self.taken.contains(&block_of(*at)))
+        cells
+            .iter()
+            .all(|(at, _)| self.within(*at, floors) && !self.taken.contains(&block_of(*at)))
     }
 
     fn put(&mut self, area: Area, cells: &[(At, Cell)]) -> usize {
@@ -517,7 +820,8 @@ impl Arena {
         let own: BTreeSet<At> = cells.iter().map(|c| block_of(c.0)).collect();
         self.taken.extend(&own);
         self.own.push(own.into_iter().collect());
-        self.cells.extend(cells.iter().map(|(at, c)| (*at, (i, *c))));
+        self.cells
+            .extend(cells.iter().map(|(at, c)| (*at, (i, *c))));
         i
     }
 
@@ -526,7 +830,10 @@ impl Arena {
             Cell::Ramp(d, lo, hi) => Cell::Ramp((d + 2) % 4, *lo, *hi),
             c => *c,
         };
-        cells.iter().map(|(at, k)| (self.image(*at), c(k))).collect()
+        cells
+            .iter()
+            .map(|(at, k)| (self.image(*at), c(k)))
+            .collect()
     }
 
     /// Put an area there, and in an even map its image too, if both fit.
@@ -542,7 +849,13 @@ impl Arena {
             }
             let i = self.put(area.clone(), cells);
             let [a, b, c, d] = area.open;
-            self.put(Area { open: [c, d, a, b], ..area }, &other);
+            self.put(
+                Area {
+                    open: [c, d, a, b],
+                    ..area
+                },
+                &other,
+            );
             return Some(i);
         }
         Some(self.put(area, cells))
@@ -550,20 +863,31 @@ impl Arena {
 
     /// Of an even map: the area half a turn from this one.
     fn twin(&self, area: usize) -> usize {
-        let at = self.cells.iter().find(|c| c.1 .0 == area).map(|c| self.image(*c.0));
+        let at = self
+            .cells
+            .iter()
+            .find(|c| c.1 .0 == area)
+            .map(|c| self.image(*c.0));
         at.and_then(|at| self.cells.get(&at)).map_or(area, |c| c.0)
     }
 
     /// The ways out there could be: the two middle cells of a block's side,
     /// with a floor of the storey's own height.
     fn edges(&self, area: Option<usize>) -> Vec<([At; 2], usize)> {
-        let flat = |at: At| self.cells.get(&at).filter(|c| c.1 == Cell::Floor(0)).map(|c| c.0);
+        let flat = |at: At| {
+            self.cells
+                .get(&at)
+                .filter(|c| c.1 == Cell::Floor(0))
+                .map(|c| c.0)
+        };
         let mut out = Vec::new();
         let all = 0..self.own.len();
         for b in area.map_or(all, |i| i..i + 1).flat_map(|i| &self.own[i]) {
             for dir in 0..4 {
                 let pair = mouth(*b, dir);
-                let Some(i) = flat(pair[0]).filter(|i| area.is_none_or(|k| k == *i)) else { continue };
+                let Some(i) = flat(pair[0]).filter(|i| area.is_none_or(|k| k == *i)) else {
+                    continue;
+                };
                 let out_of = |at: At| self.cells.get(&step(at, dir)).is_none_or(|c| c.0 != i);
                 if flat(pair[1]) == Some(i) && out_of(pair[0]) && out_of(pair[1]) {
                     out.push((pair, dir));
@@ -575,12 +899,23 @@ impl Arena {
 
     /// Where an area meets another, with floors as high as each other.
     fn contacts(&self, area: usize) -> Vec<([At; 2], usize, usize)> {
-        let flat = |at: At| self.cells.get(&at).filter(|c| c.1 == Cell::Floor(0)).map(|c| c.0);
+        let flat = |at: At| {
+            self.cells
+                .get(&at)
+                .filter(|c| c.1 == Cell::Floor(0))
+                .map(|c| c.0)
+        };
         let meets = |(pair, dir): ([At; 2], usize)| {
             let other = flat(step(pair[0], dir))?;
-            (flat(step(pair[1], dir)) == Some(other) && !self.busy(pair[0], dir) && !self.busy(pair[1], dir)).then_some((pair, dir, other))
+            (flat(step(pair[1], dir)) == Some(other)
+                && !self.busy(pair[0], dir)
+                && !self.busy(pair[1], dir))
+            .then_some((pair, dir, other))
         };
-        self.edges(Some(area)).into_iter().filter_map(meets).collect()
+        self.edges(Some(area))
+            .into_iter()
+            .filter_map(meets)
+            .collect()
     }
 
     fn busy(&self, at: At, dir: usize) -> bool {
@@ -594,7 +929,11 @@ impl Arena {
         if open {
             // As far as they meet, along and up.
             let meets = |at: At, c: Cell| {
-                let is = |at: At, i| self.cells.get(&at).is_some_and(|k| k.0 == i && (k.1 == c || (k.1 == Cell::Pillar && c != Cell::Air)));
+                let is = |at: At, i| {
+                    self.cells.get(&at).is_some_and(|k| {
+                        k.0 == i && (k.1 == c || (k.1 == Cell::Pillar && c != Cell::Air))
+                    })
+                };
                 is(at, areas.0) && is(step(at, dir), areas.1) && !self.busy(at, dir)
             };
             let along = 1 - dir % 2;
@@ -615,9 +954,19 @@ impl Arena {
         }
         let twin = self.even.then(|| {
             let other = cells.iter().map(|a| self.image(*a)).collect::<Vec<_>>();
-            Join { cells: other, dir: (dir + 2) % 4, open, areas: (self.twin(areas.0), self.twin(areas.1)) }
+            Join {
+                cells: other,
+                dir: (dir + 2) % 4,
+                open,
+                areas: (self.twin(areas.0), self.twin(areas.1)),
+            }
         });
-        self.joins.push(Join { cells, dir, open, areas });
+        self.joins.push(Join {
+            cells,
+            dir,
+            open,
+            areas,
+        });
         self.note(self.joins.len() - 1);
         if let Some(t) = twin {
             if !t.cells.iter().any(|a| self.joined(*a, t.dir).is_some()) {
@@ -631,10 +980,23 @@ impl Arena {
 
     /// A passage from a way out to the area `to`: corridors and ramps, over
     /// and under whatever is there. `turning`: what a bend costs.
-    fn passage(&mut self, from: ([At; 2], usize), to: usize, floors: i32, turning: i32, wide: bool, paint: usize) -> Option<([At; 2], usize)> {
+    fn passage(
+        &mut self,
+        from: ([At; 2], usize),
+        to: usize,
+        floors: i32,
+        turning: i32,
+        wide: bool,
+        paint: usize,
+    ) -> Option<([At; 2], usize)> {
         let taken = &self.taken;
         let blocks = self.side / QUARTERS;
-        let ok = |b: At| (0..blocks).contains(&b.0) && (0..blocks).contains(&b.2) && (0..floors).contains(&b.1) && !taken.contains(&b);
+        let ok = |b: At| {
+            (0..blocks).contains(&b.0)
+                && (0..blocks).contains(&b.2)
+                && (0..floors).contains(&b.1)
+                && !taken.contains(&b)
+        };
         let first = step(block_of(from.0[0]), from.1);
         if !ok(first) {
             return None;
@@ -653,7 +1015,10 @@ impl Arena {
             }
             let (at, face) = here;
             let goal = (0..4).find(|dir| {
-                let there = |a: At| self.cells.get(&step(a, *dir)) == Some(&(to, Cell::Floor(0))) && !self.busy(step(a, *dir), (dir + 2) % 4);
+                let there = |a: At| {
+                    self.cells.get(&step(a, *dir)) == Some(&(to, Cell::Floor(0)))
+                        && !self.busy(step(a, *dir), (dir + 2) % 4)
+                };
                 mouth(at, *dir).into_iter().all(there)
             });
             if let Some(dir) = goal {
@@ -696,7 +1061,9 @@ impl Arena {
             }
             let a = arms.entry(b).or_default();
             (a[leaves], a[(face + 2) % 4]) = (true, true);
-            let Some((before, ramp)) = came.get(&here) else { break };
+            let Some((before, ramp)) = came.get(&here) else {
+                break;
+            };
             if *ramp {
                 stairs = true;
                 let on = step(before.0, face);
@@ -723,17 +1090,34 @@ impl Arena {
             for i in 0..QUARTERS {
                 for j in 0..QUARTERS {
                     let (x, z) = ((1..3).contains(&i), (1..3).contains(&j));
-                    let arm = (z && ((i == 0 && a[2]) || (i == 3 && a[0]))) || (x && ((j == 0 && a[3]) || (j == 3 && a[1])));
+                    let arm = (z && ((i == 0 && a[2]) || (i == 3 && a[0])))
+                        || (x && ((j == 0 && a[3]) || (j == 3 && a[1])));
                     if wide || (x && z) || arm {
-                        cells.insert((b.0 * QUARTERS + i, b.1, b.2 * QUARTERS + j), Cell::Floor(0));
+                        cells.insert(
+                            (b.0 * QUARTERS + i, b.1, b.2 * QUARTERS + j),
+                            Cell::Floor(0),
+                        );
                     }
                 }
             }
         }
         let cells: Vec<(At, Cell)> = cells.into_iter().collect();
-        let (name, kind) = if stairs { ("Ramp", Kind::Stairs) } else { ("Corridor", Kind::Corridor) };
+        let (name, kind) = if stairs {
+            ("Ramp", Kind::Stairs)
+        } else {
+            ("Corridor", Kind::Corridor)
+        };
         let last = mouth(end?.0 .0, out);
-        self.put_all(Area { name: name.into(), kind, paint, open: [false; 4] }, &cells, floors)?;
+        self.put_all(
+            Area {
+                name: name.into(),
+                kind,
+                paint,
+                open: [false; 4],
+            },
+            &cells,
+            floors,
+        )?;
         Some((last, out))
     }
 }
@@ -743,17 +1127,36 @@ impl Arena {
 /// An arena for these settings: the best of many tries. The same settings
 /// and seed always give the same one.
 pub fn roll(p: &Params, seed: i64) -> Arena {
-    const TRIES: i128 = 40;
-    let hands = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8) as i128;
+    const TRIES: i128 = 56;
+    let hands = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 8) as i128;
     let try_one = |i: i128| {
         let a = attempt(p, &mut PyRandom::new(i128::from(seed) * 1000 + i))?;
         Some((score(p, &a), i, a))
     };
     // (Of equals the first, whoever made it.)
-    let better = |a: (f64, i128, Arena), b: (f64, i128, Arena)| if (b.0, -b.1) > (a.0, -a.1) { b } else { a };
+    let better = |a: (f64, i128, Arena), b: (f64, i128, Arena)| {
+        if (b.0, -b.1) > (a.0, -a.1) {
+            b
+        } else {
+            a
+        }
+    };
     let best = std::thread::scope(|s| {
-        let all: Vec<_> = (0..hands).map(|h| s.spawn(move || (h..TRIES).step_by(hands as usize).filter_map(try_one).reduce(better))).collect();
-        all.into_iter().filter_map(|h| h.join().ok()?).reduce(better)
+        let all: Vec<_> = (0..hands)
+            .map(|h| {
+                s.spawn(move || {
+                    (h..TRIES)
+                        .step_by(hands as usize)
+                        .filter_map(try_one)
+                        .reduce(better)
+                })
+            })
+            .collect();
+        all.into_iter()
+            .filter_map(|h| h.join().ok()?)
+            .reduce(better)
     });
     // (A hall alone always fits.)
     let mut a = best.map(|b| b.2).unwrap_or_else(|| plain(p));
@@ -762,19 +1165,40 @@ pub fn roll(p: &Params, seed: i64) -> Arena {
 }
 
 fn side(p: &Params) -> i32 {
-    SIZES[p.size.min(SIZES.len() - 1)].1 * QUARTERS
+    // (Two teams' halves need room round the middle.)
+    let more = if p.mode == Mode::CaptureTheFlag { 2 } else { 0 };
+    (SIZES[p.size.min(SIZES.len() - 1)].1 + more) * QUARTERS
 }
 
 fn plain(p: &Params) -> Arena {
-    let mut a = Arena { side: side(p), even: false, ..Default::default() };
+    let mut a = Arena {
+        side: side(p),
+        even: false,
+        ..Default::default()
+    };
     let t = &PREFABS[1];
-    let cells = moved(&Shape::of(t.variants[0].1, t.variants[0].2, 0), (QUARTERS, 0, QUARTERS));
-    a.put(Area { name: t.name.into(), kind: t.kind, paint: 0, open: [false; 4] }, &cells);
+    let cells = moved(
+        &Shape::of(t.variants[0].1, t.variants[0].2, 0),
+        (QUARTERS, 0, QUARTERS),
+    );
+    a.put(
+        Area {
+            name: t.name.into(),
+            kind: t.kind,
+            paint: 0,
+            open: [false; 4],
+        },
+        &cells,
+    );
     a
 }
 
 fn moved(shape: &Shape, by: At) -> Vec<(At, Cell)> {
-    shape.cells.iter().map(|((x, s, z), c)| ((x + by.0, s + by.1, z + by.2), *c)).collect()
+    shape
+        .cells
+        .iter()
+        .map(|((x, s, z), c)| ((x + by.0, s + by.1, z + by.2), *c))
+        .collect()
 }
 
 fn weighed<'a, T>(rng: &mut PyRandom, of: &'a [(f64, T)]) -> &'a T {
@@ -793,7 +1217,11 @@ fn attempt(p: &Params, rng: &mut PyRandom) -> Option<Arena> {
     let tight = p.tight.clamp(0, 100) as f64 / 100.0;
     let even = p.mode == Mode::CaptureTheFlag;
     let side = side(p);
-    let mut a = Arena { side, even, ..Default::default() };
+    let mut a = Arena {
+        side,
+        even,
+        ..Default::default()
+    };
     let paint = |rng: &mut PyRandom| rng.randbelow(8) as usize;
 
     // The heart of it.
@@ -802,7 +1230,15 @@ fn attempt(p: &Params, rng: &mut PyRandom) -> Option<Arena> {
         let shape = Shape::of(EVEN[usize::from(!tall)], "", 0);
         let (w, _, d) = shape.size;
         let cells = moved(&shape, ((side - w) / 2, 0, (side - d) / 2));
-        a.put(Area { name: "Atrium".into(), kind: Kind::Atrium, paint: paint(rng), open: [false; 4] }, &cells);
+        a.put(
+            Area {
+                name: "Atrium".into(),
+                kind: Kind::Atrium,
+                paint: paint(rng),
+                open: [false; 4],
+            },
+            &cells,
+        );
     } else {
         let t = &PREFABS[usize::from(floors == 1)];
         // A small, tight map has a small heart.
@@ -813,11 +1249,30 @@ fn attempt(p: &Params, rng: &mut PyRandom) -> Option<Arena> {
         let off = |rng: &mut PyRandom, w: i32| {
             let room = side - w;
             // (Of places there are, one off the middle.)
-            let of: Vec<i32> = (0..=room / QUARTERS).map(|b| b * QUARTERS).filter(|b| 2 * b != room).collect();
-            if of.is_empty() { 0 } else { *rng.choice(&of) }
+            let of: Vec<i32> = (0..=room / QUARTERS)
+                .map(|b| b * QUARTERS)
+                .filter(|b| 2 * b != room)
+                .collect();
+            if of.is_empty() {
+                0
+            } else {
+                *rng.choice(&of)
+            }
         };
-        let at = (off(rng, w), rng.randbelow((floors - 1).max(1) as u64) as i32, off(rng, d));
-        a.put(Area { name: t.variants[v].0.into(), kind: Kind::Atrium, paint: paint(rng), open: shape.open }, &moved(&shape, at));
+        let at = (
+            off(rng, w),
+            rng.randbelow((floors - 1).max(1) as u64) as i32,
+            off(rng, d),
+        );
+        a.put(
+            Area {
+                name: t.variants[v].0.into(),
+                kind: Kind::Atrium,
+                paint: paint(rng),
+                open: shape.open,
+            },
+            &moved(&shape, at),
+        );
     }
 
     // The places round it, nobody's twice in the same way.
@@ -846,7 +1301,12 @@ fn attempt(p: &Params, rng: &mut PyRandom) -> Option<Arena> {
             continue;
         }
         let shape = Shape::of(t.variants[v].1, t.variants[v].2, rng.randbelow(4) as usize);
-        let area = Area { name: format!("{} {}", t.name, t.variants[v].0.to_lowercase()), kind: t.kind, paint: paint(rng), open: shape.open };
+        let area = Area {
+            name: format!("{} {}", t.name, t.variants[v].0.to_lowercase()),
+            kind: t.kind,
+            paint: paint(rng),
+            open: shape.open,
+        };
         // Against what is there, or, the tighter the oftener, off on its own
         // for passages to lead to.
         if rng.random() < 0.75 - 0.45 * tight {
@@ -854,9 +1314,16 @@ fn attempt(p: &Params, rng: &mut PyRandom) -> Option<Arena> {
                 edges = a.edges(None);
             }
             let (pair, dir) = *rng.choice(&edges);
-            let mut lone = Arena { side: 99, ..Default::default() };
+            let mut lone = Arena {
+                side: 99,
+                ..Default::default()
+            };
             lone.put(area.clone(), &shape.cells);
-            let mine: Vec<_> = lone.edges(None).into_iter().filter(|e| e.1 == (dir + 2) % 4).collect();
+            let mine: Vec<_> = lone
+                .edges(None)
+                .into_iter()
+                .filter(|e| e.1 == (dir + 2) % 4)
+                .collect();
             let shut = shape.open.contains(&true) && !shape.open[(dir + 2) % 4];
             if mine.is_empty() || (shut && rng.random() < 0.8) {
                 continue;
@@ -878,10 +1345,16 @@ fn attempt(p: &Params, rng: &mut PyRandom) -> Option<Arena> {
                 continue;
             }
             let any = |rng: &mut PyRandom, n: i32| rng.randbelow((n + 1) as u64) as i32;
-            let at = (any(rng, (side - w) / QUARTERS) * QUARTERS, any(rng, floors - h), any(rng, (side - d) / QUARTERS) * QUARTERS);
+            let at = (
+                any(rng, (side - w) / QUARTERS) * QUARTERS,
+                any(rng, floors - h),
+                any(rng, (side - d) / QUARTERS) * QUARTERS,
+            );
             // Room to walk up to it.
             let cells = moved(&shape, at);
-            let near = cells.iter().any(|(c, _)| (0..4).any(|d| a.cells.contains_key(&step(*c, d))));
+            let near = cells
+                .iter()
+                .any(|(c, _)| (0..4).any(|d| a.cells.contains_key(&step(*c, d))));
             if !near && a.put_all(area, &cells, floors).is_some() {
                 edges.clear();
                 had.insert((k, v));
@@ -910,14 +1383,20 @@ fn attempt(p: &Params, rng: &mut PyRandom) -> Option<Arena> {
                 continue;
             }
             for _ in 0..10 {
-                let mut to: Vec<usize> = (0..a.areas.len()).filter(|j| *j != i && far[*j] > 1).collect();
+                let mut to: Vec<usize> = (0..a.areas.len())
+                    .filter(|j| *j != i && far[*j] > 1)
+                    .collect();
                 if to.is_empty() {
                     break;
                 }
                 // The tighter, the longer round.
                 to.sort_by_key(|j| std::cmp::Reverse(far[*j]));
                 let to = to[(rng.random() * rng.random() * to.len() as f64) as usize];
-                let edges: Vec<_> = a.edges(Some(i)).into_iter().filter(|e| !a.busy(e.0[0], e.1) && !a.busy(e.0[1], e.1)).collect();
+                let edges: Vec<_> = a
+                    .edges(Some(i))
+                    .into_iter()
+                    .filter(|e| !a.busy(e.0[0], e.1) && !a.busy(e.0[1], e.1))
+                    .collect();
                 if edges.is_empty() {
                     break;
                 }
@@ -953,11 +1432,18 @@ fn attempt(p: &Params, rng: &mut PyRandom) -> Option<Arena> {
     let reached = a.walk(&[start]);
     let kept: BTreeSet<usize> = reached.keys().map(|at| a.cells[at].0).collect();
     a.cells.retain(|_, c| kept.contains(&c.0));
-    a.joins.retain(|j| kept.contains(&j.areas.0) && kept.contains(&j.areas.1));
+    a.joins
+        .retain(|j| kept.contains(&j.areas.0) && kept.contains(&j.areas.1));
     a.gates.retain(|g| g.iter().all(|g| kept.contains(&g.area)));
     a.index();
-    let standing = a.cells.iter().filter(|c| matches!(c.1 .1, Cell::Floor(_) | Cell::Ramp(..)));
-    standing.clone().all(|c| reached.contains_key(c.0)).then_some(())?;
+    let standing = a
+        .cells
+        .iter()
+        .filter(|c| matches!(c.1 .1, Cell::Floor(_) | Cell::Ramp(..)));
+    standing
+        .clone()
+        .all(|c| reached.contains_key(c.0))
+        .then_some(())?;
     Some(a)
 }
 
@@ -981,14 +1467,28 @@ fn opens(p: &Params, rng: &mut PyRandom, a: &Arena, (x, y): (usize, usize), dir:
 fn gates(p: &Params, a: &mut Arena, rng: &mut PyRandom) {
     let wall = |a: &Arena, i: usize| -> Vec<Gate> {
         let e = a.edges(Some(i)).into_iter();
-        let bare = e.filter(|(q, d)| q.iter().all(|c| !a.cells.contains_key(&step(*c, *d)) && !a.busy(*c, *d)));
-        bare.map(|(cells, dir)| Gate { cells, dir, area: i }).collect()
+        let bare = e.filter(|(q, d)| {
+            q.iter()
+                .all(|c| !a.cells.contains_key(&step(*c, *d)) && !a.busy(*c, *d))
+        });
+        bare.map(|(cells, dir)| Gate {
+            cells,
+            dir,
+            area: i,
+        })
+        .collect()
     };
     let mut left = p.portals.clamp(0, 3);
     while left > 0 {
         left -= 1;
-        let ends: Vec<usize> = (1..a.areas.len()).filter(|i| a.links(*i) == 1 && !wall(a, *i).is_empty()).collect();
-        let some: Vec<usize> = (1..a.areas.len()).filter(|i| a.links(*i) > 0 && a.areas[*i].kind != Kind::Atrium && !wall(a, *i).is_empty()).collect();
+        let ends: Vec<usize> = (1..a.areas.len())
+            .filter(|i| a.links(*i) == 1 && !wall(a, *i).is_empty())
+            .collect();
+        let some: Vec<usize> = (1..a.areas.len())
+            .filter(|i| {
+                a.links(*i) > 0 && a.areas[*i].kind != Kind::Atrium && !wall(a, *i).is_empty()
+            })
+            .collect();
         if some.is_empty() {
             return;
         }
@@ -998,14 +1498,29 @@ fn gates(p: &Params, a: &mut Arena, rng: &mut PyRandom) {
         } else {
             let far = a.hops(x);
             let of = if ends.len() > 1 { &ends } else { &some };
-            let Some(y) = of.iter().copied().filter(|y| far[*y] != usize::MAX && far[*y] > 2).max_by_key(|y| far[*y]) else { continue };
+            let Some(y) = of
+                .iter()
+                .copied()
+                .filter(|y| far[*y] != usize::MAX && far[*y] > 2)
+                .max_by_key(|y| far[*y])
+            else {
+                continue;
+            };
             y
         };
         if x == y || a.gates.iter().flatten().any(|g| g.area == x || g.area == y) {
             continue;
         }
         let g = *rng.choice(&wall(a, x));
-        let h = if a.even { Gate { cells: g.cells.map(|c| a.image(c)), dir: (g.dir + 2) % 4, area: y } } else { *rng.choice(&wall(a, y)) };
+        let h = if a.even {
+            Gate {
+                cells: g.cells.map(|c| a.image(c)),
+                dir: (g.dir + 2) % 4,
+                area: y,
+            }
+        } else {
+            *rng.choice(&wall(a, y))
+        };
         a.gates.push([g, h]);
     }
 }
@@ -1013,13 +1528,24 @@ fn gates(p: &Params, a: &mut Arena, rng: &mut PyRandom) {
 fn score(p: &Params, a: &Arena) -> f64 {
     let n = a.areas.len();
     let kept: BTreeSet<usize> = a.cells.values().map(|c| c.0).collect();
-    let ends = kept.iter().filter(|i| a.links(**i) < 2).count() as f64;
+    let ends = a.dead_ends() as f64;
     let floors = a.cells.keys().map(|c| c.1).collect::<BTreeSet<_>>().len() as f64;
-    let walked = a.cells.values().filter(|c| matches!(c.1, Cell::Floor(_) | Cell::Ramp(..))).count() as f64;
+    let walked = a
+        .cells
+        .values()
+        .filter(|c| matches!(c.1, Cell::Floor(_) | Cell::Ramp(..)))
+        .count() as f64;
     let whole = f64::from(a.side * a.side);
     let round = (a.joins.len() + a.gates.len()) as f64 - kept.len() as f64 + 1.0;
-    let halls = kept.iter().filter(|i| matches!(a.areas[**i].kind, Kind::Atrium | Kind::Hall | Kind::Vault)).count() as f64;
-    let mut s = 30.0 * (walked / whole).min(0.6) + 2.0 * round.min(8.0) - 9.0 * ends - 0.5 * (n - kept.len()) as f64;
+    let halls = kept
+        .iter()
+        .filter(|i| matches!(a.areas[**i].kind, Kind::Atrium | Kind::Hall | Kind::Vault))
+        .count() as f64;
+    let mut s = 30.0 * (walked / whole).min(0.6) + 2.0 * round.min(8.0)
+        - 9.0 * ends
+        - 0.5 * (n - kept.len()) as f64;
+    // A few places at the very least.
+    s -= 14.0 * (5.0 - kept.len() as f64).max(0.0);
     s += 4.0 * (floors - p.floors as f64) + 12.0 * (a.crossings() as f64 / whole).min(0.35);
     s += (1.0 - 0.6 * p.tight as f64 / 100.0) * halls.min(8.0);
     if !a.even {
@@ -1052,31 +1578,111 @@ pub const LOOKS: [Look; 3] = [
     Look {
         name: "1970s office",
         rooms: &[
-            ("1970s/carpet_mustard.png", "1970s/plaster_cream.png", "1970s/ceiling_linear.png", WARM),
-            ("1970s/terrazzo_polished.png", "1970s/hessian_wall.png", "1970s/soffit_dark.png", WARM),
-            ("1970s/carpet_orange.png", "1970s/walnut_panel.png", "1970s/ceiling_perforated.png", WARM),
-            ("1970s/carpet_avocado.png", "1970s/plaster_cream.png", "1970s/ceiling_suspended.png", WARM),
-            ("1970s/carpet_maroon.png", "1970s/wallpaper_ovals.png", "1970s/ceiling_suspended.png", WARM),
-            ("1970s/carpet_rust.png", "1970s/cork_tiles.png", "1970s/ceiling_suspended.png", WARM),
-            ("1970s/vinyl_tiles.png", "1970s/plaster_cream.png", "1970s/ceiling_linear.png", COOL),
+            (
+                "1970s/carpet_mustard.png",
+                "1970s/plaster_cream.png",
+                "1970s/ceiling_linear.png",
+                WARM,
+            ),
+            (
+                "1970s/terrazzo_polished.png",
+                "1970s/hessian_wall.png",
+                "1970s/soffit_dark.png",
+                WARM,
+            ),
+            (
+                "1970s/carpet_orange.png",
+                "1970s/walnut_panel.png",
+                "1970s/ceiling_perforated.png",
+                WARM,
+            ),
+            (
+                "1970s/carpet_avocado.png",
+                "1970s/plaster_cream.png",
+                "1970s/ceiling_suspended.png",
+                WARM,
+            ),
+            (
+                "1970s/carpet_maroon.png",
+                "1970s/wallpaper_ovals.png",
+                "1970s/ceiling_suspended.png",
+                WARM,
+            ),
+            (
+                "1970s/carpet_rust.png",
+                "1970s/cork_tiles.png",
+                "1970s/ceiling_suspended.png",
+                WARM,
+            ),
+            (
+                "1970s/vinyl_tiles.png",
+                "1970s/plaster_cream.png",
+                "1970s/ceiling_linear.png",
+                COOL,
+            ),
         ],
         ways: &[
-            ("1970s/lino_greygreen.png", "1970s/plaster_sage.png", "1970s/ceiling_suspended.png", COOL),
-            ("1970s/vinyl_tiles.png", "1970s/paint_orange.png", "1970s/ceiling_suspended.png", WARM),
-            ("1970s/carpet_orange.png", "1970s/hessian_wall.png", "1970s/ceiling_perforated.png", WARM),
-            ("1970s/quarry_tiles.png", "1970s/paint_teal.png", "1970s/concrete_board.png", COOL),
+            (
+                "1970s/lino_greygreen.png",
+                "1970s/plaster_sage.png",
+                "1970s/ceiling_suspended.png",
+                COOL,
+            ),
+            (
+                "1970s/vinyl_tiles.png",
+                "1970s/paint_orange.png",
+                "1970s/ceiling_suspended.png",
+                WARM,
+            ),
+            (
+                "1970s/carpet_orange.png",
+                "1970s/hessian_wall.png",
+                "1970s/ceiling_perforated.png",
+                WARM,
+            ),
+            (
+                "1970s/quarry_tiles.png",
+                "1970s/paint_teal.png",
+                "1970s/concrete_board.png",
+                COOL,
+            ),
         ],
     },
     Look {
         name: "Basement",
         rooms: &[
-            ("1970s/concrete_board.png", "1970s/concrete_board.png", "1970s/soffit_dark.png", COOL),
-            ("1970s/quarry_tiles.png", "1970s/paint_teal.png", "1970s/concrete_board.png", COOL),
-            ("1970s/concrete_board.png", "1970s/brick_brown.png", "1970s/concrete_board.png", WARM),
+            (
+                "1970s/concrete_board.png",
+                "1970s/concrete_board.png",
+                "1970s/soffit_dark.png",
+                COOL,
+            ),
+            (
+                "1970s/quarry_tiles.png",
+                "1970s/paint_teal.png",
+                "1970s/concrete_board.png",
+                COOL,
+            ),
+            (
+                "1970s/concrete_board.png",
+                "1970s/brick_brown.png",
+                "1970s/concrete_board.png",
+                WARM,
+            ),
         ],
         ways: &[
-            ("1970s/quarry_tiles.png", "1970s/paint_orange.png", "1970s/concrete_board.png", WARM),
-            ("1970s/concrete_board.png", "1970s/paint_grey_dark.png", "1970s/concrete_board.png", [255, 190, 130]),
+            (
+                "1970s/quarry_tiles.png",
+                "1970s/paint_orange.png",
+                "1970s/concrete_board.png",
+                WARM,
+            ),
+            (
+                "1970s/concrete_board.png",
+                "1970s/paint_grey_dark.png",
+                "1970s/concrete_board.png",
+                [255, 190, 130],
+            ),
         ],
     },
 ];
@@ -1085,7 +1691,11 @@ const NODRAW: &str = "tools/nodraw.jpg";
 
 fn paint(look: usize, a: &Area) -> Paint {
     let l = &LOOKS[look.min(LOOKS.len() - 1)];
-    let of = if matches!(a.kind, Kind::Corridor | Kind::Stairs) { l.ways } else { l.rooms };
+    let of = if matches!(a.kind, Kind::Corridor | Kind::Stairs) {
+        l.ways
+    } else {
+        l.rooms
+    };
     of[a.paint % of.len()]
 }
 
@@ -1161,7 +1771,13 @@ fn block(name: &str, lo: [i32; 3], hi: [i32; 3], faces: [&str; 6]) -> Value {
 /// A solid of planes within a box: (normal, distance from its middle,
 /// texture).
 fn solid(name: &str, lo: [i32; 3], hi: [i32; 3], planes: &[([f64; 3], f64, &str)]) -> Value {
-    let planes = planes.iter().map(|(n, d, t)| object([("n", nums(*n)), ("d", (*d).into()), ("texture", (*t).into())]));
+    let planes = planes.iter().map(|(n, d, t)| {
+        object([
+            ("n", nums(*n)),
+            ("d", (*d).into()),
+            ("texture", (*t).into()),
+        ])
+    });
     let pos = [0, 1, 2].map(|i| f64::from(lo[i] + hi[i]) / 2.0);
     let size = [0, 1, 2].map(|i| f64::from(hi[i] - lo[i]));
     object([
@@ -1187,7 +1803,9 @@ impl Arena {
 
     /// Whether a wall stands on this side of the cell, whole.
     pub fn walled(&self, at: At, dir: usize) -> bool {
-        let Some(c) = self.cells.get(&at) else { return false };
+        let Some(c) = self.cells.get(&at) else {
+            return false;
+        };
         self.cells.get(&step(at, dir)).is_none_or(|n| n.0 != c.0) && !self.busy(at, dir)
     }
 
@@ -1213,9 +1831,17 @@ impl Arena {
                     continue;
                 }
                 let (mine, theirs) = (Some(paints[area].1), other.map(|o| paints[o].1));
-                let side = if dir < 2 { (mine, theirs) } else { (theirs, mine) };
+                let side = if dir < 2 {
+                    (mine, theirs)
+                } else {
+                    (theirs, mine)
+                };
                 let axis = dir % 2;
-                let (plane, along) = if axis == 0 { (at.0.max(on.0), at.2) } else { (at.2.max(on.2), at.0) };
+                let (plane, along) = if axis == 0 {
+                    (at.0.max(on.0), at.2)
+                } else {
+                    (at.2.max(on.2), at.0)
+                };
                 let wall = planes.entry((axis, plane)).or_default();
                 for piece in 0..3 {
                     for up in 0..2 {
@@ -1234,7 +1860,8 @@ impl Arena {
             }
         }
         let jamb = (2 * CELL - DOOR.0) / 2;
-        let along = |k: i32| k.div_euclid(3) * CELL + [0, jamb, CELL - jamb][k.rem_euclid(3) as usize];
+        let along =
+            |k: i32| k.div_euclid(3) * CELL + [0, jamb, CELL - jamb][k.rem_euclid(3) as usize];
         let high = |k: i32| k.div_euclid(2) * STOREY - THICK + (k.rem_euclid(2)) * (DOOR.1 + THICK);
         let at_node = |axis: usize, plane: i32, k: i32, y: (i32, i32)| -> Option<Side> {
             let wall = planes.get(&(axis, plane))?;
@@ -1251,7 +1878,9 @@ impl Arena {
                 let (mut start, mut end) = (own, own);
                 if a0 % 3 == 0 || a1 % 3 == 0 {
                     for (k, first) in [(a0, true), (a1, false)] {
-                        if k.rem_euclid(3) != 0 || wall.get(&(if first { k - 1 } else { k }, y0)).is_some() {
+                        if k.rem_euclid(3) != 0
+                            || wall.get(&(if first { k - 1 } else { k }, y0)).is_some()
+                        {
                             continue;
                         }
                         let node = k.div_euclid(3);
@@ -1263,7 +1892,8 @@ impl Arena {
                             (Some(_), Some(_)) => *face = NODRAW,
                             (Some(s), None) | (None, Some(s)) if axis == 1 => {
                                 *face = if first { s.0 } else { s.1 }.unwrap_or(NODRAW);
-                                *(if first { &mut lo } else { &mut hi }) += if first { -THICK / 2 } else { THICK / 2 };
+                                *(if first { &mut lo } else { &mut hi }) +=
+                                    if first { -THICK / 2 } else { THICK / 2 };
                             }
                             (None, None) => {}
                             _ => *face = NODRAW,
@@ -1273,11 +1903,25 @@ impl Arena {
                 let (y0, y1) = (high(y0), high(y1));
                 let t = THICK / 2;
                 // Over a doorway its underside is seen.
-                let under = if (y0 + THICK).rem_euclid(STOREY) != 0 { own } else { NODRAW };
-                out.push(if axis == 0 {
-                    block("Wall", [p - t, y0, lo], [p + t, y1, hi], [end, start, over, low, NODRAW, under])
+                let under = if (y0 + THICK).rem_euclid(STOREY) != 0 {
+                    own
                 } else {
-                    block("Wall", [lo, y0, p - t], [hi, y1, p + t], [over, low, end, start, NODRAW, under])
+                    NODRAW
+                };
+                out.push(if axis == 0 {
+                    block(
+                        "Wall",
+                        [p - t, y0, lo],
+                        [p + t, y1, hi],
+                        [end, start, over, low, NODRAW, under],
+                    )
+                } else {
+                    block(
+                        "Wall",
+                        [lo, y0, p - t],
+                        [hi, y1, p + t],
+                        [over, low, end, start, NODRAW, under],
+                    )
                 });
             }
         }
@@ -1286,7 +1930,10 @@ impl Arena {
         type Slab = (i32, &'static str, &'static str);
         let mut slabs: BTreeMap<i32, BTreeMap<(i32, i32), Slab>> = BTreeMap::new();
         for (&(x, s, z), &(area, cell)) in &self.cells {
-            let below = self.cells.get(&(x, s - 1, z)).map_or(NODRAW, |c| paints[c.0].2);
+            let below = self
+                .cells
+                .get(&(x, s - 1, z))
+                .map_or(NODRAW, |c| paints[c.0].2);
             let floor = paints[area].0;
             let slab = match cell {
                 Cell::Air => None,
@@ -1298,20 +1945,29 @@ impl Arena {
                 slabs.entry(s).or_default().insert((x, z), slab);
             }
             if !self.cells.contains_key(&(x, s + 1, z)) {
-                slabs.entry(s + 1).or_default().insert((x, z), (0, NODRAW, paints[area].2));
+                slabs
+                    .entry(s + 1)
+                    .or_default()
+                    .insert((x, z), (0, NODRAW, paints[area].2));
             }
         }
         for (s, cells) in &slabs {
             for ([x0, z0, x1, z1], (h, top, down)) in melt(cells) {
                 // A side is seen where there is air or a lower floor.
                 let side = |cells: Vec<(i32, i32)>| {
-                    let open = cells.into_iter().any(|(x, z)| match self.cells.get(&(x, *s, z)).map(|c| c.1) {
-                        Some(Cell::Air) => true,
-                        Some(Cell::Floor(l)) => l < h,
-                        Some(Cell::Pillar | Cell::Ramp(..)) => h > 0,
-                        None => false,
+                    let open = cells.into_iter().any(|(x, z)| {
+                        match self.cells.get(&(x, *s, z)).map(|c| c.1) {
+                            Some(Cell::Air) => true,
+                            Some(Cell::Floor(l)) => l < h,
+                            Some(Cell::Pillar | Cell::Ramp(..)) => h > 0,
+                            None => false,
+                        }
                     });
-                    if open && top != NODRAW { top } else { NODRAW }
+                    if open && top != NODRAW {
+                        top
+                    } else {
+                        NODRAW
+                    }
                 };
                 let faces = [
                     side((x0..x1).map(|x| (x, z1)).collect()),
@@ -1322,13 +1978,23 @@ impl Arena {
                     down,
                 ];
                 let y = s * STOREY;
-                let name = if top == NODRAW && down != NODRAW { "Ceiling" } else { "Floor" };
-                out.push(block(name, [x0 * CELL, y - THICK, z0 * CELL], [x1 * CELL, y + h, z1 * CELL], faces));
+                let name = if top == NODRAW && down != NODRAW {
+                    "Ceiling"
+                } else {
+                    "Floor"
+                };
+                out.push(block(
+                    name,
+                    [x0 * CELL, y - THICK, z0 * CELL],
+                    [x1 * CELL, y + h, z1 * CELL],
+                    faces,
+                ));
             }
         }
 
         // Ramps: whole runs of them, as wide as they are.
-        let mut runs: BTreeMap<(i32, usize, i32, i32, i32, i32, &str, &str), BTreeSet<i32>> = BTreeMap::new();
+        let mut runs: BTreeMap<(i32, usize, i32, i32, i32, i32, &str, &str), BTreeSet<i32>> =
+            BTreeMap::new();
         for (&at, &(area, cell)) in &self.cells {
             let Cell::Ramp(d, lo, _) = cell else { continue };
             let on = |at: At, sign: i32| {
@@ -1341,7 +2007,9 @@ impl Arena {
             if on(at, -1).is_some_and(|b| b.2 == lo) {
                 continue;
             }
-            let Cell::Ramp(_, _, mut hi) = cell else { continue };
+            let Cell::Ramp(_, _, mut hi) = cell else {
+                continue;
+            };
             let (mut q, mut long) = (at, 1);
             while let Some((n, l, h)) = on(q, 1) {
                 if l != hi {
@@ -1349,13 +2017,23 @@ impl Arena {
                 }
                 (q, hi, long) = (n, h, long + 1);
             }
-            let (from, across) = if d % 2 == 0 { (at.0, at.2) } else { (at.2, at.0) };
-            runs.entry((at.1, d, from, long, lo, hi, paints[area].0, paints[area].1)).or_default().insert(across);
+            let (from, across) = if d % 2 == 0 {
+                (at.0, at.2)
+            } else {
+                (at.2, at.0)
+            };
+            runs.entry((at.1, d, from, long, lo, hi, paints[area].0, paints[area].1))
+                .or_default()
+                .insert(across);
         }
         for ((s, d, from, long, lo, hi, top, side), across) in runs {
             let rows: BTreeMap<(i32, i32), ()> = across.into_iter().map(|a| ((a, 0), ())).collect();
             for ([a, _, b, _], ()) in melt(&rows) {
-                let (near, far) = if d < 2 { (from, from + long) } else { (from - long + 1, from + 1) };
+                let (near, far) = if d < 2 {
+                    (from, from + long)
+                } else {
+                    (from - long + 1, from + 1)
+                };
                 let (y0, y1) = (s * STOREY, s * STOREY + hi);
                 let (p, q) = if d % 2 == 0 {
                     ([near * CELL, y0, a * CELL], [far * CELL, y1, b * CELL])
@@ -1389,26 +2067,43 @@ impl Arena {
         }
 
         for (&at, &(area, cell)) in &self.cells {
-            let room = matches!(self.areas[area].kind, Kind::Atrium | Kind::Hall | Kind::Vault);
+            let room = matches!(
+                self.areas[area].kind,
+                Kind::Atrium | Kind::Hall | Kind::Vault
+            );
             let (x, y, z) = (at.0 * CELL, at.1 * STOREY, at.2 * CELL);
             let wall = paints[area].1;
             let top = self.ceiling(at);
             if cell == Cell::Pillar {
                 let (lo, hi) = (CELL / 2 - 32, CELL / 2 + 32);
                 let faces = [wall, wall, wall, wall, NODRAW, NODRAW];
-                out.push(block("Pillar", [x + lo, y, z + lo], [x + hi, top, z + hi], faces));
+                out.push(block(
+                    "Pillar",
+                    [x + lo, y, z + lo],
+                    [x + hi, top, z + hi],
+                    faces,
+                ));
             }
             // Corners are cut, as high as the walls that make them.
             let Cell::Floor(h) = cell else { continue };
             for d in (0..4).filter(|_| room) {
                 let e = (d + 1) % 4;
                 let storeys = at.1..=(top + THICK) / STOREY - 1;
-                if !storeys.clone().all(|s| self.walled((at.0, s, at.2), d) && self.walled((at.0, s, at.2), e)) {
+                if !storeys
+                    .clone()
+                    .all(|s| self.walled((at.0, s, at.2), d) && self.walled((at.0, s, at.2), e))
+                {
                     continue;
                 }
                 let (dx, dz) = (DIRS[d].0 + DIRS[e].0, DIRS[d].1 + DIRS[e].1);
                 const LEG: i32 = 80;
-                let span = |o: i32, d: i32| if d > 0 { (o + CELL - LEG, o + CELL) } else { (o, o + LEG) };
+                let span = |o: i32, d: i32| {
+                    if d > 0 {
+                        (o + CELL - LEG, o + CELL)
+                    } else {
+                        (o, o + LEG)
+                    }
+                };
                 let ((x0, x1), (z0, z1)) = (span(x, dx), span(z, dz));
                 let (half, tall) = (f64::from(LEG) / 2.0, f64::from(top - y - h) / 2.0);
                 let r = std::f64::consts::FRAC_1_SQRT_2;
@@ -1444,11 +2139,18 @@ pub enum Mark {
 }
 
 fn mid((x, _, z): At) -> (f64, f64) {
-    (f64::from(x * CELL + CELL / 2), f64::from(z * CELL + CELL / 2))
+    (
+        f64::from(x * CELL + CELL / 2),
+        f64::from(z * CELL + CELL / 2),
+    )
 }
 
 fn thing_at(kind: &str, name: String, pos: [f64; 3], more: Vec<(&str, Value)>) -> Value {
-    let mut p = object([("type", kind.into()), ("name", name.clone().into()), ("id", name.into())]);
+    let mut p = object([
+        ("type", kind.into()),
+        ("name", name.clone().into()),
+        ("id", name.into()),
+    ]);
     if let Some(m) = p.as_object_mut() {
         for (k, v) in more {
             m.insert(k, v);
@@ -1466,7 +2168,12 @@ impl Arena {
         let level = |at: &At| matches!(self.cells.get(at), Some((_, Cell::Floor(_))));
         // Not in a doorway, nor before a portal.
         let doors = |at: &At| (0..4).any(|d| self.busy(*at, d));
-        let mut free: Vec<At> = self.cells.keys().copied().filter(|a| level(a) && !doors(a)).collect();
+        let mut free: Vec<At> = self
+            .cells
+            .keys()
+            .copied()
+            .filter(|a| level(a) && !doors(a))
+            .collect();
         if free.is_empty() {
             free = self.cells.keys().copied().filter(level).collect();
         }
@@ -1476,13 +2183,22 @@ impl Arena {
         rng.shuffle(&mut free);
         let sky = |&(x, s, z): &At| {
             let near = (-2..=2).flat_map(|i| (-2..=2).map(move |j| (x + i, s, z + j)));
-            near.filter(|a| matches!(self.cells.get(a), Some((_, Cell::Air)))).count()
+            near.filter(|a| matches!(self.cells.get(a), Some((_, Cell::Air))))
+                .count()
         };
-        let heart: Vec<At> = free.iter().copied().filter(|a| self.areas[self.cells[a].0].kind == Kind::Atrium).collect();
+        let heart: Vec<At> = free
+            .iter()
+            .copied()
+            .filter(|a| self.areas[self.cells[a].0].kind == Kind::Atrium)
+            .collect();
         let haste = if self.even {
             let at = (self.side / 2, 0, self.side / 2);
             let up = (at.0, 1, at.2);
-            if level(&up) { up } else { at }
+            if level(&up) {
+                up
+            } else {
+                at
+            }
         } else {
             *heart.iter().max_by_key(|a| sky(a)).unwrap_or(&free[0])
         };
@@ -1491,7 +2207,9 @@ impl Arena {
         // The farthest there is from all of these.
         let farthest = |from: &[At], of: &[At]| {
             let far = self.walk(from);
-            of.iter().copied().max_by_key(|a| far.get(a).copied().unwrap_or(-1))
+            of.iter()
+                .copied()
+                .max_by_key(|a| far.get(a).copied().unwrap_or(-1))
         };
         let big = p.size.min(3);
         let halves = if self.even { 2 } else { 1 };
@@ -1503,18 +2221,32 @@ impl Arena {
         let mut taken = vec![haste];
         if self.even {
             // The bases: as far from each other as there is, by foot.
-            let base = free.iter().copied().take(40).max_by_key(|a| self.walk(&[*a]).get(&self.image(*a)).copied().unwrap_or(-1));
+            let base = free
+                .iter()
+                .copied()
+                .take(40)
+                .max_by_key(|a| self.walk(&[*a]).get(&self.image(*a)).copied().unwrap_or(-1));
             let base = base.unwrap_or(free[0]);
             for (blue, at) in [(false, base), (true, self.image(base))] {
                 out.push((Mark::Flag(blue), at));
                 taken.push(at);
             }
             let near = self.walk(&[base]);
-            let mut round: Vec<At> = free.iter().copied().filter(|a| near.get(a).is_some_and(|d| (2..=7).contains(d))).collect();
+            let mut round: Vec<At> = free
+                .iter()
+                .copied()
+                .filter(|a| near.get(a).is_some_and(|d| (2..=7).contains(d)))
+                .collect();
             round.retain(|a| *a != self.image(*a));
             let mut starts = vec![base];
             for _ in 0..4 {
-                let far = |a: &At| starts.iter().map(|b| (a.0 - b.0).abs() + (a.2 - b.2).abs() + 4 * (a.1 - b.1).abs()).min().unwrap_or(0);
+                let far = |a: &At| {
+                    starts
+                        .iter()
+                        .map(|b| (a.0 - b.0).abs() + (a.2 - b.2).abs() + 4 * (a.1 - b.1).abs())
+                        .min()
+                        .unwrap_or(0)
+                };
                 if let Some(at) = round.iter().copied().max_by_key(far) {
                     starts.push(at);
                     out.push((Mark::Team(false), at));
@@ -1525,7 +2257,9 @@ impl Arena {
         }
         for (what, n) in all {
             for _ in 0..(n + halves - 1) / halves {
-                let Some(at) = farthest(&taken, &free) else { continue };
+                let Some(at) = farthest(&taken, &free) else {
+                    continue;
+                };
                 if taken.contains(&at) {
                     continue;
                 }
@@ -1538,7 +2272,11 @@ impl Arena {
             }
         }
         // By a wall, out of the way.
-        let walls: Vec<At> = free.iter().copied().filter(|a| self.cells[a].1 == Cell::Floor(0) && self.shoved(*a).is_some()).collect();
+        let walls: Vec<At> = free
+            .iter()
+            .copied()
+            .filter(|a| self.cells[a].1 == Cell::Floor(0) && self.shoved(*a).is_some())
+            .collect();
         for _ in 0..[2, 3, 4, 6][big] / halves {
             if let Some(at) = farthest(&taken, &walls).filter(|a| !taken.contains(a)) {
                 out.push((Mark::Barrel, at));
@@ -1553,7 +2291,11 @@ impl Arena {
             let mut starts: Vec<At> = Vec::new();
             free.retain(|a| !taken.contains(a));
             for _ in 0..8 {
-                let from = if starts.is_empty() { vec![haste] } else { starts.clone() };
+                let from = if starts.is_empty() {
+                    vec![haste]
+                } else {
+                    starts.clone()
+                };
                 if let Some(at) = farthest(&from, &free).filter(|a| !starts.contains(a)) {
                     starts.push(at);
                     out.push((Mark::Start, at));
@@ -1578,22 +2320,35 @@ impl Arena {
         let mut under: BTreeMap<(usize, i32), BTreeSet<(i32, i32)>> = BTreeMap::new();
         for (&at, &(area, cell)) in &self.cells {
             if !matches!(cell, Cell::Air) {
-                under.entry((area, self.ceiling(at))).or_default().insert((at.0, at.2));
+                under
+                    .entry((area, self.ceiling(at)))
+                    .or_default()
+                    .insert((at.0, at.2));
             }
         }
         for ((area, top), mut dark) in under {
-            let tall = f64::from(top) > 0.0 && self.cells.iter().any(|(at, c)| c.0 == area && self.ceiling(*at) == top && top - at.1 * STOREY > STOREY);
+            let tall = f64::from(top) > 0.0
+                && self.cells.iter().any(|(at, c)| {
+                    c.0 == area && self.ceiling(*at) == top && top - at.1 * STOREY > STOREY
+                });
             let reach = if tall { 5 } else { 4 };
             let all = dark.clone();
             while !dark.is_empty() {
-                let near = |a: &(i32, i32), b: &(i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs()) <= reach;
+                let near = |a: &(i32, i32), b: &(i32, i32)| {
+                    (a.0 - b.0).abs().max((a.1 - b.1).abs()) <= reach
+                };
                 // (Of equals, the one nearest the middle of what it lights.)
                 let gain = |a: &(i32, i32)| {
                     let lit: Vec<_> = dark.iter().filter(|b| near(a, b)).collect();
-                    let off: i32 = lit.iter().map(|b| (a.0 - b.0).abs() + (a.1 - b.1).abs()).sum();
+                    let off: i32 = lit
+                        .iter()
+                        .map(|b| (a.0 - b.0).abs() + (a.1 - b.1).abs())
+                        .sum();
                     (lit.len(), -off)
                 };
-                let Some(at) = all.iter().copied().max_by_key(gain) else { break };
+                let Some(at) = all.iter().copied().max_by_key(gain) else {
+                    break;
+                };
                 dark.retain(|b| !near(&at, b));
                 let (x, z) = mid((at.0, 0, at.1));
                 let n = out.len() + 1;
@@ -1603,7 +2358,10 @@ impl Arena {
                     format!("Light {n}"),
                     [x, f64::from(top) - 36.0, z],
                     vec![
-                        ("colour", list(paint(look, &self.areas[area]).3.map(Value::from))),
+                        (
+                            "colour",
+                            list(paint(look, &self.areas[area]).3.map(Value::from)),
+                        ),
                         ("intensity", 1.1.into()),
                         ("radius", radius.into()),
                         ("state", "on".into()),
@@ -1626,7 +2384,11 @@ impl Arena {
                 let off = f64::from(CELL / 2 - THICK / 2);
                 let yaw = [270.0, 180.0, 90.0, 0.0][g.dir];
                 let floor = f64::from(g.cells[0].1 * STOREY);
-                let pos = [(x0 + x1) / 2.0 + dx * off, floor + f64::from(DOOR.1) / 2.0, (z0 + z1) / 2.0 + dz * off];
+                let pos = [
+                    (x0 + x1) / 2.0 + dx * off,
+                    floor + f64::from(DOOR.1) / 2.0,
+                    (z0 + z1) / 2.0 + dz * off,
+                ];
                 out.push(thing_at(
                     "portal",
                     name(k),
@@ -1683,7 +2445,11 @@ impl Arena {
                 all
             };
             let kind = |kind: &str, value: i64, after: i64| {
-                vec![("collect_type", Value::from(kind)), ("collect_value", value.into()), ("collect_respawn_time", after.into())]
+                vec![
+                    ("collect_type", Value::from(kind)),
+                    ("collect_value", value.into()),
+                    ("collect_respawn_time", after.into()),
+                ]
             };
             let item = |gun: &str, value: i64| {
                 let mut k = kind("item", value, 8);
@@ -1704,7 +2470,9 @@ impl Arena {
                         _ if blue => "Blue",
                         _ => "Red",
                     });
-                    let first = !out.iter().any(|t: &Value| t.get("type").and_then(Value::as_str) == Some("playerstart"));
+                    let first = !out.iter().any(|t: &Value| {
+                        t.get("type").and_then(Value::as_str) == Some("playerstart")
+                    });
                     let mut more = vec![
                         ("angle", angle.into()),
                         ("primary", first.into()),
@@ -1717,8 +2485,14 @@ impl Arena {
                     thing_at("playerstart", named, [x, y + 100.0, z], more)
                 }
                 Mark::Flag(blue) => {
-                    let (of, file) = if blue { ("Blue flag", "blue") } else { ("Red flag", "red") };
-                    let sprite = |s: &str| Value::from(format!("assets/sprites/multiplayer/{file}_flag{s}.webp"));
+                    let (of, file) = if blue {
+                        ("Blue flag", "blue")
+                    } else {
+                        ("Red flag", "red")
+                    };
+                    let sprite = |s: &str| {
+                        Value::from(format!("assets/sprites/multiplayer/{file}_flag{s}.webp"))
+                    };
                     let more = vec![
                         ("render_mode", "model".into()),
                         ("model_path", "assets/models/menu_stand.obj".into()),
@@ -1739,13 +2513,43 @@ impl Arena {
                 Mark::Haste => {
                     let mut more = kind("event", 25, 60);
                     more.push(("coin", list([245, 232, 197].map(Value::from))));
-                    thing_at("prop_physics", "Haste".into(), up, lying("assets/sprites/multiplayer/haste.webp", more))
+                    thing_at(
+                        "prop_physics",
+                        "Haste".into(),
+                        up,
+                        lying("assets/sprites/multiplayer/haste.webp", more),
+                    )
                 }
-                Mark::Launcher => thing_at("prop_physics", name("Rocket Launcher"), up, lying("assets/sprites/gun3.png", item("gun3", 8))),
-                Mark::Shotgun => thing_at("prop_physics", name("Shotgun"), up, lying("assets/sprites/gun2.png", item("gun2", 25))),
-                Mark::Rockets => thing_at("prop_physics", name("Rockets"), up, lying("assets/sprites/rockets.png", kind("rockets", 3, 20))),
-                Mark::Ammo => thing_at("prop_physics", name("Ammo"), up, lying("assets/sprites/ammo.png", kind("ammo", 8, 20))),
-                Mark::Health => thing_at("prop_physics", name("Health"), up, lying("assets/sprites/health.png", kind("health", 50, 20))),
+                Mark::Launcher => thing_at(
+                    "prop_physics",
+                    name("Rocket Launcher"),
+                    up,
+                    lying("assets/sprites/gun3.png", item("gun3", 8)),
+                ),
+                Mark::Shotgun => thing_at(
+                    "prop_physics",
+                    name("Shotgun"),
+                    up,
+                    lying("assets/sprites/gun2.png", item("gun2", 25)),
+                ),
+                Mark::Rockets => thing_at(
+                    "prop_physics",
+                    name("Rockets"),
+                    up,
+                    lying("assets/sprites/rockets.png", kind("rockets", 3, 20)),
+                ),
+                Mark::Ammo => thing_at(
+                    "prop_physics",
+                    name("Ammo"),
+                    up,
+                    lying("assets/sprites/ammo.png", kind("ammo", 8, 20)),
+                ),
+                Mark::Health => thing_at(
+                    "prop_physics",
+                    name("Health"),
+                    up,
+                    lying("assets/sprites/health.png", kind("health", 50, 20)),
+                ),
                 Mark::Barrel => {
                     let (dx, dz) = self.shoved(at).unwrap_or_default();
                     let more = vec![
@@ -1777,6 +2581,11 @@ impl Arena {
         let mut things = self.things(p, &brushes);
         things.extend(self.lights(p.look));
         things.extend(self.portals());
-        object([("version", 5.into()), ("mass_unit", "kg".into()), ("brushes", list(brushes)), ("things", list(things))])
+        object([
+            ("version", 5.into()),
+            ("mass_unit", "kg".into()),
+            ("brushes", list(brushes)),
+            ("things", list(things)),
+        ])
     }
 }

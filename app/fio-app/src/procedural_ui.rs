@@ -14,7 +14,11 @@ const GROUND: Color32 = Color32::from_rgb(0x1B, 0x21, 0x2B);
 const GREEN: Color32 = Color32::from_rgb(0x2E, 0x7D, 0x32);
 /// Rooms' Generate rests this long after a press.
 const COOLDOWN: Duration = Duration::from_secs(1);
-const SIZE_NAMES: [&str; 3] = ["Small (1024x1024)", "Medium (2048x2048)", "Large (4096x4096)"];
+const SIZE_NAMES: [&str; 3] = [
+    "Small (1024x1024)",
+    "Medium (2048x2048)",
+    "Large (4096x4096)",
+];
 /// A line of the bar.
 const LINE: f32 = 34.0;
 const CARD: Vec2 = vec2(372.0, 344.0);
@@ -75,7 +79,10 @@ impl Flow {
         if self.at.x + wide > self.x1 && self.at.x > self.x0 {
             self.at = pos2(self.x0, self.at.y + LINE);
         }
-        let r = Rect::from_min_size(pos2(self.at.x, self.at.y + (LINE - 26.0) * 0.5), vec2(wide, 26.0));
+        let r = Rect::from_min_size(
+            pos2(self.at.x, self.at.y + (LINE - 26.0) * 0.5),
+            vec2(wide, 26.0),
+        );
         self.at.x += wide + 14.0;
         r
     }
@@ -120,12 +127,20 @@ fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
         let by = 0.62 + 0.38 * at.1 as f32 / top.max(1) as f32;
         let corners = |low: [f32; 4]| {
             let [a, b, c, d] = low;
-            [flat(x, a, z), flat(x + 1.0, b, z), flat(x + 1.0, c, z + 1.0), flat(x, d, z + 1.0)]
+            [
+                flat(x, a, z),
+                flat(x + 1.0, b, z),
+                flat(x + 1.0, c, z + 1.0),
+                flat(x, d, z + 1.0),
+            ]
         };
         let level = |h: i32| high(at.1, h);
         match cell {
             Cell::Air => {}
-            Cell::Floor(h) => picture.push((corners([level(h); 4]), shade(hue, by * if h > 0 { 1.14 } else { 1.0 }))),
+            Cell::Floor(h) => picture.push((
+                corners([level(h); 4]),
+                shade(hue, by * if h > 0 { 1.14 } else { 1.0 }),
+            )),
             Cell::Pillar => picture.push((corners([level(0); 4]), shade(hue, by * 0.55))),
             Cell::Ramp(d, lo, hi) => {
                 let (l, h) = (level(lo), level(hi));
@@ -140,12 +155,17 @@ fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
             if arena.walled(at, dir) {
                 let (p, q) = (flat(a.0, y, a.1), flat(b.0, y, b.1));
                 let up = vec2(0.0, -if cell == Cell::Air { 0.55 } else { 0.85 });
-                picture.push(([p, q, q + up, p + up], shade(hue, by * if dir == 2 { 0.5 } else { 0.68 })));
+                picture.push((
+                    [p, q, q + up, p + up],
+                    shade(hue, by * if dir == 2 { 0.5 } else { 0.68 }),
+                ));
             }
         }
     }
     let mut dots = Vec::new();
-    let on = |at: (i32, i32, i32), up: f32| flat(at.0 as f32 + 0.5, high(at.1, 0) + up, at.2 as f32 + 0.5);
+    let on = |at: (i32, i32, i32), up: f32| {
+        flat(at.0 as f32 + 0.5, high(at.1, 0) + up, at.2 as f32 + 0.5)
+    };
     for (what, at) in arena.marks(&params) {
         let (c, r) = match what {
             Mark::Haste => (Color32::from_rgb(0xFF, 0xE6, 0x5A), 5.0),
@@ -160,14 +180,25 @@ fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
         let [r, g, b] = arena_gen::PORTALS[i % 3].map(|c| c as u8);
         for gate in pair {
             let (dx, dz) = DIRS[gate.dir];
-            let [p, q] = gate.cells.map(|c| (c.0 as f32 + 0.5 + dx as f32 * 0.45, c.2 as f32 + 0.5 + dz as f32 * 0.45));
+            let [p, q] = gate.cells.map(|c| {
+                (
+                    c.0 as f32 + 0.5 + dx as f32 * 0.45,
+                    c.2 as f32 + 0.5 + dz as f32 * 0.45,
+                )
+            });
             let y = high(gate.cells[0].1, 0);
             let (p, q) = (flat(p.0, y, p.1), flat(q.0, y, q.1));
-            picture.push(([p, q, q + vec2(0.0, -1.3), p + vec2(0.0, -1.3)], Color32::from_rgb(r, g, b)));
+            picture.push((
+                [p, q, q + vec2(0.0, -1.3), p + vec2(0.0, -1.3)],
+                Color32::from_rgb(r, g, b),
+            ));
         }
     }
     let mut all = Rect::NOTHING;
-    picture.iter().flat_map(|q| q.0).for_each(|p| all.extend_with(p));
+    picture
+        .iter()
+        .flat_map(|q| q.0)
+        .for_each(|p| all.extend_with(p));
     let scale = 1.0 / all.width().max(all.height()).max(1.0);
     let place = |p: Pos2| ((p - all.center()) * scale + vec2(0.5, 0.5)).to_pos2();
     picture.iter_mut().for_each(|q| q.0 = q.0.map(place));
@@ -175,10 +206,15 @@ fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
 
     let areas: std::collections::BTreeSet<usize> = arena.cells.values().map(|c| c.0).collect();
     let across = |f: fn(&(i32, i32, i32)) -> i32| {
-        let (lo, hi) = arena.cells.keys().map(f).fold((i32::MAX, i32::MIN), |m, v| (m.0.min(v), m.1.max(v)));
+        let (lo, hi) = arena
+            .cells
+            .keys()
+            .map(f)
+            .fold((i32::MAX, i32::MIN), |m, v| (m.0.min(v), m.1.max(v)));
         (hi - lo + 1) * arena_gen::CELL
     };
-    let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let count =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let facts = [
         count(areas.len(), "area", "areas"),
         count(top as usize + 1, "floor", "floors"),
@@ -186,7 +222,13 @@ fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
         count(arena.brushes(params.look).len(), "brush", "brushes"),
     ]
     .join("  ·  ");
-    Rolled { arena, params, picture, dots, facts }
+    Rolled {
+        arena,
+        params,
+        picture,
+        dots,
+        facts,
+    }
 }
 
 impl App {
@@ -205,7 +247,10 @@ impl App {
 
     /// The bar along the top of the 3D view, and what was rolled under it.
     pub(crate) fn generator_bar(&mut self, ui: &mut Ui, view: Rect) {
-        let r = Rect::from_min_size(view.min, vec2(view.width(), self.ui.procedural.high.min(view.height())));
+        let r = Rect::from_min_size(
+            view.min,
+            vec2(view.width(), self.ui.procedural.high.min(view.height())),
+        );
         ui.interact(r, id("ground"), Sense::click_and_drag());
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("generator-bar"));
         ui.set_clip_rect(ui.clip_rect().intersect(r));
@@ -217,7 +262,10 @@ impl App {
 
         // The tabs, what to do now, and the way out.
         let y = r.min.y + LINE * 0.5;
-        let mut row = crate::nav_bar::Along { x: r.min.x + 8.0, y };
+        let mut row = crate::nav_bar::Along {
+            x: r.min.x + 8.0,
+            y,
+        };
         for (i, (name, tip)) in [
             ("Rooms", "Rooms and corridors at random on one floor\nFor example, a quick map to try monsters in"),
             ("Multiplayer", "Arenas for Free for All, Team Deathmatch and Capture the Flag\nWith several floors, bridges, ramps and portals"),
@@ -232,8 +280,14 @@ impl App {
             }
         }
         let close = Rect::from_min_size(pos2(r.max.x - 40.0, y - 13.0), vec2(32.0, 26.0));
-        let b = Button { icon: Some(Icon::Close), ..Default::default() };
-        if b.show(ui, close, id("close")).on_hover_text("Close the generator").clicked() {
+        let b = Button {
+            icon: Some(Icon::Close),
+            ..Default::default()
+        };
+        if b.show(ui, close, id("close"))
+            .on_hover_text("Close the generator")
+            .clicked()
+        {
             self.ui.procedural.open = false;
         }
         let w = &self.ui.procedural;
@@ -241,10 +295,18 @@ impl App {
             (0, ..) => "Generate opens a new map each time",
             (_, _, true) => "Rolling…",
             (_, None, _) => "1 of 2   Choose the settings, then press Roll",
-            (_, Some(_), _) if w.accepted => "The arena is in your map: press Play to try it, or roll another",
-            (_, Some(_), _) => "2 of 2   Accept builds it. Roll again makes another; your map is not touched",
+            (_, Some(_), _) if w.accepted => {
+                "The arena is in your map: press Play to try it, or roll another"
+            }
+            (_, Some(_), _) => {
+                "2 of 2   Accept builds it. Roll again makes another; your map is not touched"
+            }
         };
-        p.with_clip_rect(Rect::from_min_max(pos2(row.x, r.min.y), pos2(close.min.x - 6.0, r.max.y))).text(
+        p.with_clip_rect(Rect::from_min_max(
+            pos2(row.x, r.min.y),
+            pos2(close.min.x - 6.0, r.max.y),
+        ))
+        .text(
             pos2(row.x + 10.0, y),
             Align2::LEFT_CENTER,
             say,
@@ -253,7 +315,11 @@ impl App {
         );
 
         let x0 = r.min.x + 10.0;
-        let mut flow = Flow { at: pos2(x0, r.min.y + LINE), x0, x1: r.max.x - 10.0 };
+        let mut flow = Flow {
+            at: pos2(x0, r.min.y + LINE),
+            x0,
+            x1: r.max.x - 10.0,
+        };
         if self.ui.procedural.tab == 0 {
             self.rooms_settings(ui, &mut flow);
         } else {
@@ -272,8 +338,17 @@ impl App {
     fn rooms_settings(&mut self, ui: &mut Ui, flow: &mut Flow) {
         let w = &mut self.ui.procedural;
         let p = &mut w.params;
-        let mut size = WORLD_SIZES.iter().position(|s| *s == p.world_width).unwrap_or(1);
-        if qt::combo(ui, flow.field(ui, "Map size", 170.0), id("size"), &mut size, &SIZE_NAMES) {
+        let mut size = WORLD_SIZES
+            .iter()
+            .position(|s| *s == p.world_width)
+            .unwrap_or(1);
+        if qt::combo(
+            ui,
+            flow.field(ui, "Map size", 170.0),
+            id("size"),
+            &mut size,
+            &SIZE_NAMES,
+        ) {
             (p.world_width, p.world_height) = (WORLD_SIZES[size], WORLD_SIZES[size]);
         }
         for (label, key, v, (min, max), step) in [
@@ -281,19 +356,54 @@ impl App {
             ("Smallest", "min", &mut p.min_room, limits::MIN_ROOM, 64),
             ("Largest", "max", &mut p.max_room, limits::MAX_ROOM, 64),
         ] {
-            qt::spin(ui, flow.field(ui, label, 78.0), id(key), v, min, max, step, "");
+            qt::spin(
+                ui,
+                flow.field(ui, label, 78.0),
+                id(key),
+                v,
+                min,
+                max,
+                step,
+                "",
+            );
         }
         let f = flow.field(ui, "Wall texture", 150.0);
-        ui.put(f, egui::TextEdit::singleline(&mut p.wall_tex).id(id("wall")).align(egui::Align2::LEFT_CENTER))
-            .on_hover_text("A file of assets/textures; default.png where there is none of that name");
-        for (label, on) in [("Random walls", &mut p.random_wall_texture), ("Random floors", &mut p.random_floor_texture)] {
+        ui.put(
+            f,
+            egui::TextEdit::singleline(&mut p.wall_tex)
+                .id(id("wall"))
+                .align(egui::Align2::LEFT_CENTER),
+        )
+        .on_hover_text("A file of assets/textures; default.png where there is none of that name");
+        for (label, on) in [
+            ("Random walls", &mut p.random_wall_texture),
+            ("Random floors", &mut p.random_floor_texture),
+        ] {
             let r = flow.take(36.0 + qt::text_width(ui, label, &qt::font(ui)));
             qt::check(ui, r, id(label), on, label);
         }
         for (label, key, on, v, (min, max)) in [
-            ("Monsters", "monsters", &mut p.spawn_monsters, &mut p.monster_count, limits::MONSTER_COUNT),
-            ("Health", "health", &mut p.spawn_health, &mut p.health_count, limits::HEALTH_COUNT),
-            ("Steps", "steps", &mut p.enable_floors, &mut p.floor_room_count, limits::FLOOR_ROOM_COUNT),
+            (
+                "Monsters",
+                "monsters",
+                &mut p.spawn_monsters,
+                &mut p.monster_count,
+                limits::MONSTER_COUNT,
+            ),
+            (
+                "Health",
+                "health",
+                &mut p.spawn_health,
+                &mut p.health_count,
+                limits::HEALTH_COUNT,
+            ),
+            (
+                "Steps",
+                "steps",
+                &mut p.enable_floors,
+                &mut p.floor_room_count,
+                limits::FLOOR_ROOM_COUNT,
+            ),
         ] {
             let words = 36.0 + qt::text_width(ui, label, &qt::font(ui));
             let r = flow.take(words + 66.0);
@@ -302,11 +412,27 @@ impl App {
             qt::spin(ui, f, id(key).with("n"), v, min, max, 1, "");
         }
         let left = w.last.and_then(|t| COOLDOWN.checked_sub(t.elapsed()));
-        let (fill, ink) = if left.is_none() { (GREEN, Color32::WHITE) } else { (BUTTON, DIM) };
-        let go = flow.button(ui, Button { text: "Generate", fill, ink, ..Default::default() }, "generate");
+        let (fill, ink) = if left.is_none() {
+            (GREEN, Color32::WHITE)
+        } else {
+            (BUTTON, DIM)
+        };
+        let go = flow.button(
+            ui,
+            Button {
+                text: "Generate",
+                fill,
+                ink,
+                ..Default::default()
+            },
+            "generate",
+        );
         if let Some(wait) = left {
             ui.ctx().request_repaint_after(wait);
-        } else if go.on_hover_text("Make a new map with these settings").clicked() {
+        } else if go
+            .on_hover_text("Make a new map with these settings")
+            .clicked()
+        {
             w.last = Some(Instant::now());
             let params = w.params.clone();
             self.generate_map(&params);
@@ -316,7 +442,8 @@ impl App {
     fn arena_settings(&mut self, ui: &mut Ui, flow: &mut Flow) {
         let p = &mut self.ui.procedural.arena;
         let tip = |ui: &Ui, r: Rect, key: &str, text: &str| {
-            ui.interact(r, id(key).with("tip"), Sense::hover()).on_hover_text(text);
+            ui.interact(r, id(key).with("tip"), Sense::hover())
+                .on_hover_text(text);
         };
         let r = flow.field(ui, "Game", 160.0);
         tip(ui, r, "mode", "Free for All arenas are never symmetrical\nCapture the Flag arenas are, so that both teams have the same way to go");
@@ -325,22 +452,46 @@ impl App {
             p.mode = [Mode::Deathmatch, Mode::CaptureTheFlag][mode];
         }
         let r = flow.field(ui, "Size", 96.0);
-        tip(ui, r, "arena size", "How much ground it may take\nFor example, Tiny for 2 to 4 fighters, Medium for 8");
-        qt::combo(ui, r, id("arena size"), &mut p.size, &arena_gen::SIZES.map(|s| s.0));
+        tip(
+            ui,
+            r,
+            "arena size",
+            "How much ground it may take\nFor example, Tiny for 2 to 4 fighters, Medium for 8",
+        );
+        qt::combo(
+            ui,
+            r,
+            id("arena size"),
+            &mut p.size,
+            &arena_gen::SIZES.map(|s| s.0),
+        );
         let r = flow.field(ui, "Floors", 56.0);
-        tip(ui, r, "floors", "Floors over each other, joined by ramps\nFor example, 2 for a bridge over a hall");
+        tip(
+            ui,
+            r,
+            "floors",
+            "Floors over each other, joined by ramps\nFor example, 2 for a bridge over a hall",
+        );
         qt::spin(ui, r, id("floors"), &mut p.floors, 1, 4, 1, "");
 
         // Open spaces to the left, tight corridors to the right.
         let f = qt::font(ui);
         let (a, b) = ("Open spaces", "Tight corridors");
-        let (wa, wb) = (qt::text_width(ui, a, &f) + 8.0, qt::text_width(ui, b, &f) + 8.0);
+        let (wa, wb) = (
+            qt::text_width(ui, a, &f) + 8.0,
+            qt::text_width(ui, b, &f) + 8.0,
+        );
         let r = flow.take(wa + 130.0 + wb);
         qt::label(ui, r, a, qt::p().text);
         let bar = Rect::from_min_size(pos2(r.min.x + wa, r.min.y), vec2(130.0, r.height()));
         qt::slider(ui, bar, id("tight"), &mut p.tight)
             .on_hover_text("Left: big open spaces. Right: many tight corridors\nEven the tightest is over 200 units wide");
-        qt::label(ui, Rect::from_min_max(pos2(bar.max.x + 8.0, r.min.y), r.max), b, qt::p().text);
+        qt::label(
+            ui,
+            Rect::from_min_max(pos2(bar.max.x + 8.0, r.min.y), r.max),
+            b,
+            qt::p().text,
+        );
 
         let r = flow.field(ui, "Joins", 104.0);
         tip(ui, r, "joins", "Where two areas meet\nOpen ends: the whole wall between them is gone\nDoorways: a doorway in the wall\nBoth: mostly open, a doorway here and there");
@@ -356,8 +507,17 @@ impl App {
         qt::combo(ui, r, id("look"), &mut p.look, &LOOKS.map(|l| l.name));
         let busy = self.ui.procedural.rolling.is_some();
         let again = self.ui.procedural.rolled.is_some();
-        let b = Button { text: if again { "Roll again" } else { "Roll" }, fill: if busy { BUTTON } else { ON }, ink: Color32::WHITE, ..Default::default() };
-        if flow.button(ui, b, "roll").on_hover_text("Make an arena with these settings, and see it first").clicked() {
+        let b = Button {
+            text: if again { "Roll again" } else { "Roll" },
+            fill: if busy { BUTTON } else { ON },
+            ink: Color32::WHITE,
+            ..Default::default()
+        };
+        if flow
+            .button(ui, b, "roll")
+            .on_hover_text("Make an arena with these settings, and see it first")
+            .clicked()
+        {
             self.roll_arena(new_seed());
         }
     }
@@ -374,7 +534,7 @@ impl App {
     }
 
     /// What was rolled, once it is there.
-    fn arena_came(&mut self, ctx: &egui::Context) {
+    pub(crate) fn arena_came(&mut self, ctx: &egui::Context) {
         let w = &mut self.ui.procedural;
         if w.rolling.as_ref().is_some_and(|r| r.is_finished()) {
             if let Some(Ok(rolled)) = w.rolling.take().map(|r| r.join()) {
@@ -395,37 +555,71 @@ impl App {
         }
         let at = pos2(view.max.x - CARD.x - 12.0, under + 12.0);
         let (mut accept, mut again) = (false, false);
-        egui::Area::new(id("card")).order(egui::Order::Middle).fixed_pos(at).show(ctx, |ui| {
-            let (r, _) = ui.allocate_exact_size(CARD, Sense::click_and_drag());
-            let Some(rolled) = &self.ui.procedural.rolled else { return };
-            let p = ui.painter().clone();
-            p.rect(r, 6.0, NOTE_GROUND, Stroke::new(1.0, EDGE), egui::StrokeKind::Inside);
-            let side = CARD.x - 24.0;
-            let picture = Rect::from_min_size(r.min + vec2(12.0, 10.0), vec2(side, 258.0));
-            let scale = picture.height().min(picture.width());
-            let place = |q: Pos2| picture.center() + (q.to_vec2() - vec2(0.5, 0.5)) * scale * 1.12;
-            let mut mesh = egui::Mesh::default();
-            for (q, c) in &rolled.picture {
-                let n = mesh.vertices.len() as u32;
-                q.iter().for_each(|q| mesh.colored_vertex(place(*q), *c));
-                mesh.add_triangle(n, n + 1, n + 2);
-                mesh.add_triangle(n, n + 2, n + 3);
-            }
-            p.with_clip_rect(picture).add(Shape::mesh(mesh));
-            for (q, c, big) in &rolled.dots {
-                p.circle(place(*q), *big, *c, Stroke::new(1.0, Color32::BLACK));
-            }
-            p.text(pos2(r.center().x, picture.max.y + 12.0), Align2::CENTER_CENTER, &rolled.facts, qt::font(ui), DIM);
-            let line = Rect::from_min_max(pos2(r.min.x + 12.0, r.max.y - 42.0), pos2(r.max.x - 12.0, r.max.y - 12.0));
-            let [left, right] = qt::halves(line);
-            accept = qt::button_in(ui, left, id("accept"), "Accept", true, [GREEN, GREEN.gamma_multiply(1.15)])
+        egui::Area::new(id("card"))
+            .order(egui::Order::Middle)
+            .fixed_pos(at)
+            .show(ctx, |ui| {
+                let (r, _) = ui.allocate_exact_size(CARD, Sense::click_and_drag());
+                let Some(rolled) = &self.ui.procedural.rolled else {
+                    return;
+                };
+                let p = ui.painter().clone();
+                p.rect(
+                    r,
+                    6.0,
+                    NOTE_GROUND,
+                    Stroke::new(1.0, EDGE),
+                    egui::StrokeKind::Inside,
+                );
+                let side = CARD.x - 24.0;
+                let picture = Rect::from_min_size(r.min + vec2(12.0, 10.0), vec2(side, 258.0));
+                let scale = picture.height().min(picture.width());
+                let place =
+                    |q: Pos2| picture.center() + (q.to_vec2() - vec2(0.5, 0.5)) * scale * 1.12;
+                let mut mesh = egui::Mesh::default();
+                for (q, c) in &rolled.picture {
+                    let n = mesh.vertices.len() as u32;
+                    q.iter().for_each(|q| mesh.colored_vertex(place(*q), *c));
+                    mesh.add_triangle(n, n + 1, n + 2);
+                    mesh.add_triangle(n, n + 2, n + 3);
+                }
+                p.with_clip_rect(picture).add(Shape::mesh(mesh));
+                for (q, c, big) in &rolled.dots {
+                    p.circle(place(*q), *big, *c, Stroke::new(1.0, Color32::BLACK));
+                }
+                p.text(
+                    pos2(r.center().x, picture.max.y + 12.0),
+                    Align2::CENTER_CENTER,
+                    &rolled.facts,
+                    qt::font(ui),
+                    DIM,
+                );
+                let line = Rect::from_min_max(
+                    pos2(r.min.x + 12.0, r.max.y - 42.0),
+                    pos2(r.max.x - 12.0, r.max.y - 12.0),
+                );
+                let [left, right] = qt::halves(line);
+                accept = qt::button_in(
+                    ui,
+                    left,
+                    id("accept"),
+                    "Accept",
+                    true,
+                    [GREEN, GREEN.gamma_multiply(1.15)],
+                )
                 .on_hover_text("Build it in the editor, as brushes and entities")
                 .clicked();
-            let busy = self.ui.procedural.rolling.is_some();
-            again = qt::button(ui, right, id("again"), if busy { "Rolling…" } else { "Roll again" }, false)
+                let busy = self.ui.procedural.rolling.is_some();
+                again = qt::button(
+                    ui,
+                    right,
+                    id("again"),
+                    if busy { "Rolling…" } else { "Roll again" },
+                    false,
+                )
                 .on_hover_text("Another one with the same settings")
                 .clicked();
-        });
+            });
         if accept {
             self.accept_arena();
         } else if again {
@@ -436,7 +630,9 @@ impl App {
     /// Build what was rolled: a new map, after the open one's unsaved
     /// changes were asked about.
     pub(crate) fn accept_arena(&mut self) {
-        let Some(r) = &self.ui.procedural.rolled else { return };
+        let Some(r) = &self.ui.procedural.rolled else {
+            return;
+        };
         let map = r.arena.build(&r.params);
         self.ui.procedural.accepted = true;
         self.open_generated(map);

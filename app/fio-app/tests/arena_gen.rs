@@ -1,6 +1,8 @@
 //! Arenas of the generator's Multiplayer tab.
 
-use fio_app::arena_gen::{roll, Cell, Joins, Mode, Params, CELL, DOOR, LOOKS, PREFABS, SIZES};
+use fio_app::arena_gen::{
+    roll, Cell, Joins, Mode, Params, CELL, DOOR, LOOKS, PREFABS, SIZES, STOREY,
+};
 use fio_json::{dumps_compact, Value};
 use std::collections::BTreeSet;
 
@@ -8,7 +10,11 @@ fn settings() -> Vec<(Params, i64)> {
     let mut out = Vec::new();
     for i in 0..24i64 {
         let p = Params {
-            mode: if i % 3 == 2 { Mode::CaptureTheFlag } else { Mode::Deathmatch },
+            mode: if i % 3 == 2 {
+                Mode::CaptureTheFlag
+            } else {
+                Mode::Deathmatch
+            },
             size: (i % 4) as usize,
             floors: 1 + i % 4,
             tight: i * 37 % 101,
@@ -53,24 +59,34 @@ fn check(part: usize) {
         let a = roll(&p, seed);
         let took = t.elapsed();
         let who = format!("{p:?} seed {seed}");
-        let stand: BTreeSet<_> = a.cells.iter().filter(|c| matches!(c.1 .1, Cell::Floor(_) | Cell::Ramp(..))).map(|c| *c.0).collect();
+        let stand: BTreeSet<_> = a
+            .cells
+            .iter()
+            .filter(|c| matches!(c.1 .1, Cell::Floor(_) | Cell::Ramp(..)))
+            .map(|c| *c.0)
+            .collect();
         let first = *stand.iter().next().unwrap();
         let reached = a.walk(&[first]);
-        assert!(stand.iter().all(|c| reached.contains_key(c)), "{who}\n{}", picture(&a));
+        assert!(
+            stand.iter().all(|c| reached.contains_key(c)),
+            "{who}\n{}",
+            picture(&a)
+        );
         let same = a.symmetry();
         if p.mode == Mode::Deathmatch {
             assert!(same < 0.9, "{who}: {same}\n{}", picture(&a));
         } else {
             assert!(same > 0.999, "{who}: {same}\n{}", picture(&a));
         }
+        assert!(a.areas.len() > 3, "{who}\n{}", picture(&a));
         let map = a.build(&p);
         let (b, th) = (list(&map, "brushes").len(), list(&map, "things").len());
         let w = fio_app::mapview::load_doc(&map).unwrap();
         assert_eq!((w.brushes.len(), w.things.len()), (b, th));
         let used: BTreeSet<_> = a.cells.values().map(|c| c.0).collect();
         eprintln!(
-            "{:?} size {} floors {} tight {:>3}: {} areas {} joins {} portals, {} crossings, same {same:.2}, {b} brushes {th} things, {took:?}",
-            p.mode, SIZES[p.size].0, p.floors, p.tight, used.len(), a.joins.len(), a.gates.len(), a.crossings()
+            "{:?} size {} floors {} tight {:>3}: {} areas {} joins {} portals, {} dead ends, {} crossings, same {same:.2}, {b} brushes {th} things, {took:?}",
+            p.mode, SIZES[p.size].0, p.floors, p.tight, used.len(), a.joins.len(), a.gates.len(), a.dead_ends(), a.crossings()
         );
         if [2, 3, 14].contains(&seed) {
             eprintln!("{}", picture(&a));
@@ -97,7 +113,11 @@ fn the_textures_are_there() {
     let mut assets = fio_sim::assets::Assets::new(&fio_sim::assets::default_project_root());
     for look in 0..LOOKS.len() {
         for seed in 1..4 {
-            let p = Params { look, size: 1, ..Default::default() };
+            let p = Params {
+                look,
+                size: 1,
+                ..Default::default()
+            };
             let map = roll(&p, seed).build(&p);
             for b in list(&map, "brushes") {
                 if let Some(Value::Object(t)) = b.get("textures") {
@@ -110,4 +130,65 @@ fn the_textures_are_there() {
         }
     }
     assert!(PREFABS.iter().all(|p| !p.variants.is_empty()));
+}
+
+/// A scout with a walker's body gets from one start to every area, over the
+/// brushes and through the portals as they are built.
+fn scouted(mode: Mode, seeds: std::ops::Range<i64>) {
+    use fio_nav::scout::{starts_of, Scout};
+    for seed in seeds {
+        let p = Params {
+            mode,
+            size: (seed % 2) as usize,
+            floors: 1 + seed % 3,
+            tight: seed * 41 % 101,
+            portals: seed % 2,
+            ..Default::default()
+        };
+        let a = roll(&p, seed);
+        let world = fio_world::World::from_level(&a.build(&p)).unwrap();
+        let scene = fio_nav::scene::Scene::of(&world, None);
+        let mut mesh = fio_nav::Mesh::for_kind(false);
+        let starts = starts_of(&world, &scene, false);
+        assert_eq!(starts.len(), 8, "every start has a floor under it");
+        let mut scout = Scout::new(&scene, &mesh, starts[..1].to_vec());
+        let mut seen: BTreeSet<usize> = BTreeSet::new();
+        while let Some(s) = scout.step() {
+            let cell = |v: f64| (v / f64::from(CELL)).floor() as i32;
+            let storey = ((s.foot.at[1] + 8.0) / f64::from(STOREY)).floor() as i32;
+            seen.extend(
+                a.cells
+                    .get(&(cell(s.foot.at[0]), storey, cell(s.foot.at[2])))
+                    .map(|c| c.0),
+            );
+        }
+        scout.leave(&mut mesh, &mut fio_format::ids::SeqUuids::default());
+        drop(scout);
+        let all: BTreeSet<usize> = a.cells.values().map(|c| c.0).collect();
+        let missed: Vec<_> = all
+            .difference(&seen)
+            .map(|i| (i, &a.areas[*i].name))
+            .collect();
+        eprintln!(
+            "{mode:?} {seed}: {} of {} areas, {} nodes",
+            seen.len(),
+            all.len(),
+            mesh.nodes.len()
+        );
+        assert!(
+            missed.is_empty(),
+            "{p:?} seed {seed}: {missed:?}\n{}",
+            picture(&a)
+        );
+    }
+}
+
+#[test]
+fn a_scout_gets_everywhere_in_a_free_for_all_arena() {
+    scouted(Mode::Deathmatch, 1..5);
+}
+
+#[test]
+fn a_scout_gets_everywhere_in_a_capture_the_flag_arena() {
+    scouted(Mode::CaptureTheFlag, 1..4);
 }
