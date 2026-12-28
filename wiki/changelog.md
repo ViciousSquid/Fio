@@ -5,6 +5,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Bodies, shots and signs are drawn in the right order.** What is nearer covers what is behind it, however many bodies lie about. Example: a body at the far end of a corridor no longer shows in front of the bot before you.
 - **The level generator makes multiplayer arenas.** **Tools > Procedural Map Generator** has a **Multiplayer** tab: roll arenas with several floors for Free for All or Capture the Flag, see a picture of each, and accept the one you like. Then drag its sections, which snap together where their openings match, or add prefabs. Example: a small Capture the Flag arena with two floors. [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
 - **Multiplayer's menu is clearer.** The map is chosen from a list with a picture of each. **BACK** is always at the bottom left and the page's main button at the right. Every map can be played in every mode. Example: choose CTF Tunnel for a Deathmatch. The bots are **Mixed** at first: half of them fly.
 - **Who killed you.** In Multiplayer the camera follows your killer when you die, and says who did it with what. Example: "Killed by Gooch with Rocket Launcher". Turn the view with the mouse; the left button brings you back.

@@ -294,6 +294,14 @@ type Under = (bool, PickupLook, u64, Option<u32>, bool, u64);
 
 /// The first player's place among the rows of a [`List`]: after them all.
 const FIRST_PLAYER: u32 = u32::MAX - 16;
+/// And the first of what is in no table's row: the bodies left behind, shots
+/// and what is over a head. Drawn apart they would cover whoever stands
+/// before them.
+const FIRST_LOOSE: u32 = 1 << 31;
+
+/// What a [`List`] draws that is in no table's row: so many bodies, then
+/// what goes just before whoever is where it is.
+type Loose<'a> = (usize, &'a [SpriteInstance]);
 
 /// The sprites as one eye sees them, back to front by their distance across
 /// the ground, ties in table order, as Python's stable sort leaves them.
@@ -310,6 +318,8 @@ struct List {
     at: Vec<f64>,
     /// The players' bodies as last drawn, and their distances.
     players: Vec<(f64, SpriteInstance)>,
+    /// Likewise what is loose.
+    loose: Vec<(f64, SpriteInstance)>,
     /// The instances written since the renderer took them.
     changed: Option<std::ops::Range<usize>>,
 }
@@ -349,6 +359,10 @@ impl List {
         // (In the players' order, which `put_players` goes by.)
         let players = rows.iter().filter(|r| r.1 >= FIRST_PLAYER);
         self.players = players.map(|r| (r.0, r.2)).collect();
+        let loose = rows
+            .iter()
+            .filter(|r| (FIRST_LOOSE..FIRST_PLAYER).contains(&r.1));
+        self.loose = loose.map(|r| (r.0, r.2)).collect();
         rows.sort_unstable_by(|a, b| behind(&(a.0, a.1), &(b.0, b.1)));
         self.at.clear();
         self.at.resize(count, f64::NAN);
@@ -428,19 +442,56 @@ impl List {
 
     /// The players' bodies.
     fn put_players(&mut self, eye: [f64; 3], players: &[SpriteInstance]) -> bool {
-        if players.len() == self.players.len()
-            && players.iter().zip(&self.players).all(|(a, b)| *a == b.1)
-        {
-            return false;
-        }
-        let now: Vec<_> = players.iter().map(|p| (player_depth(p, eye), *p)).collect();
-        let was = std::mem::replace(&mut self.players, now);
-        let mut news = false;
-        for i in 0..was.len().max(players.len()) {
-            let now = self.players.get(i).copied();
-            news |= self.put(FIRST_PLAYER + i as u32, was.get(i).map(|w| w.0), now);
-        }
+        let now = |i: usize| (player_depth(&players[i], eye), players[i]);
+        let mut was = std::mem::take(&mut self.players);
+        let news = self.put_all(FIRST_PLAYER, &mut was, players, now);
+        self.players = was;
         news
+    }
+
+    /// What is in no row.
+    fn put_loose(&mut self, eye: [f64; 3], loose: Loose<'_>) -> bool {
+        let now = |i: usize| (loose_depth(loose, i, eye), loose.1[i]);
+        let mut was = std::mem::take(&mut self.loose);
+        let news = self.put_all(FIRST_LOOSE, &mut was, loose.1, now);
+        self.loose = was;
+        news
+    }
+
+    /// `all` are drawn from row `first` on, where `was` were.
+    fn put_all(
+        &mut self,
+        first: u32,
+        was: &mut Vec<(f64, SpriteInstance)>,
+        all: &[SpriteInstance],
+        now: impl Fn(usize) -> (f64, SpriteInstance),
+    ) -> bool {
+        let mut news = false;
+        for i in 0..was.len().max(all.len()) {
+            if was.get(i).is_some_and(|w| all.get(i) == Some(&w.1)) {
+                continue;
+            }
+            let new = (i < all.len()).then(|| now(i));
+            news |= self.put(first + i as u32, was.get(i).map(|w| w.0), new);
+            match (new, i < was.len()) {
+                (Some(n), true) => was[i] = n,
+                (Some(n), false) => was.push(n),
+                (None, _) => {}
+            }
+        }
+        was.truncate(all.len());
+        news
+    }
+}
+
+/// Where the loose sprite `i` goes: what is worn or said by somebody is at
+/// their place, and before them.
+fn loose_depth((bodies, all): Loose<'_>, i: usize, eye: [f64; 3]) -> f64 {
+    let d = player_depth(&all[i], eye);
+    if i < bodies {
+        d
+    } else {
+        d + 1.0 - d * 1e-4
     }
 }
 
@@ -765,6 +816,12 @@ pub struct Sprites {
     lying: std::collections::BTreeMap<u32, SpriteInstance>,
     /// The bodies left behind, the oldest first: at most [`BODIES`].
     remains: std::collections::VecDeque<SpriteInstance>,
+    /// How many of the oldest have gone since, round and round: so each keeps
+    /// its place among what is loose.
+    gone: usize,
+    /// What is in no table's row, the bodies first.
+    loose: Vec<SpriteInstance>,
+    loose_bodies: usize,
     /// None are left behind (Settings > Corpses remain, off).
     no_bodies: bool,
     imploding: Vec<Imploding>,
@@ -1405,21 +1462,49 @@ impl Sprites {
         for (list, (eye, players)) in lists.iter_mut().zip(&mirrors) {
             mirrored |= draw(self, list, *eye, false, players);
         }
-        if mirrored {
-            self.mirrored.clear();
-            self.mirror_ranges.clear();
-            for list in &lists {
-                let from = self.mirrored.len() as u32;
-                self.mirrored.extend(&list.instances);
-                self.mirror_ranges.push(from..self.mirrored.len() as u32);
-            }
-            self.mirrored_version += 1;
-        }
         (self.mirrors, self.mirror_lists) = (mirrors, lists);
+        if mirrored {
+            self.lay_out_mirrors();
+        }
         touched.clear();
         self.touched = touched;
         self.version += u64::from(news);
         news
+    }
+
+    /// The mirrors' lists one after the other.
+    fn lay_out_mirrors(&mut self) {
+        self.mirrored.clear();
+        self.mirror_ranges.clear();
+        for list in &self.mirror_lists {
+            let from = self.mirrored.len() as u32;
+            self.mirrored.extend(&list.instances);
+            self.mirror_ranges.push(from..self.mirrored.len() as u32);
+        }
+        self.mirrored_version += 1;
+    }
+
+    /// Beside the bodies, `others` are drawn that are in no table's row: each
+    /// where it goes among the rest, in every list.
+    fn put_loose(&mut self, others: impl IntoIterator<Item = SpriteInstance>) {
+        let n = self.remains.len();
+        self.loose_bodies = n;
+        self.loose.clear();
+        let first = if n > 0 { (n - self.gone % n) % n } else { 0 };
+        self.loose
+            .extend((0..n).map(|i| self.remains[(first + i) % n]));
+        self.loose.extend(others);
+        let loose = (n, &self.loose[..]);
+        if let Some(eye) = self.list.eye {
+            self.version += u64::from(self.list.put_loose(eye, loose));
+        }
+        let mut mirrored = false;
+        for list in &mut self.mirror_lists {
+            mirrored |= list.eye.is_some_and(|eye| list.put_loose(eye, loose));
+        }
+        if mirrored {
+            self.lay_out_mirrors();
+        }
     }
 
     /// The sprites as the camera sees them, back to front.
@@ -1465,6 +1550,10 @@ impl Sprites {
             for (p, row) in players.iter().zip(FIRST_PLAYER..) {
                 rows.push((player_depth(p, eye), row, *p));
             }
+            let loose = (self.loose_bodies, &self.loose[..]);
+            for (i, l) in self.loose.iter().enumerate() {
+                rows.push((loose_depth(loose, i, eye), FIRST_LOOSE + i as u32, *l));
+            }
             return list.fill(eye, rows, table.count());
         }
         let mut news = false;
@@ -1482,6 +1571,7 @@ impl Sprites {
             );
         }
         news |= list.put_players(eye, players);
+        news |= list.put_loose(eye, (self.loose_bodies, &self.loose));
         #[cfg(debug_assertions)]
         if self.checks.due() {
             let (mut fresh, looked) = (List::default(), self.rows_read);
@@ -1699,6 +1789,7 @@ impl Sprites {
         }
         if self.remains.len() >= BODIES {
             self.remains.pop_front();
+            self.gone = (self.gone + 1) % BODIES;
         }
         self.remains.push_back(body);
     }
@@ -1729,6 +1820,7 @@ impl Sprites {
         self.no_bodies = !on;
         if !on {
             self.remains.clear();
+            self.gone = 0;
         }
     }
 
@@ -1736,6 +1828,7 @@ impl Sprites {
     pub fn forget_bodies(&mut self) {
         self.lying.clear();
         self.remains.clear();
+        self.gone = 0;
     }
 
     /// Whoever is drawn as `row` is dead, in the picture `dead` and `size`:
@@ -1998,6 +2091,9 @@ impl Sprites {
             self.living.clear();
             self.sinking.clear();
             self.forget_bodies();
+            if !self.loose.is_empty() {
+                self.put_loose([]);
+            }
             if !self.play.is_empty() || self.rockets != 0 {
                 self.play.clear();
                 self.rockets = 0;
@@ -2189,9 +2285,12 @@ impl Sprites {
         for (who, lines) in s.hurt_numbers.shown() {
             use fio_sim::hurt_numbers::Whose;
             let there = match who {
-                Whose::Player(n) => place(n).map(|(at, tall)| (at, tall, !over_and_on(&s.players[n].above).0.is_empty())),
+                Whose::Player(n) => place(n)
+                    .map(|(at, tall)| (at, tall, !over_and_on(&s.players[n].above).0.is_empty())),
                 Whose::Monster(h) => table.row(h).filter(|r| table.visible(*r)).map(|r| {
-                    let wears = table.worn().any(|(row, _, worn)| row == r && !over_and_on(worn).0.is_empty());
+                    let wears = table
+                        .worn()
+                        .any(|(row, _, worn)| row == r && !over_and_on(worn).0.is_empty());
                     (table.pos(r), f64::from(table.sprite_size(r)[1]), wears)
                 }),
             };
@@ -2242,7 +2341,6 @@ impl Sprites {
                 }
             }
         }
-        play.extend(&self.remains);
         // Angels that have died.
         let now = s.render_clock();
         self.imploding.retain_mut(|i| {
@@ -2312,6 +2410,9 @@ impl Sprites {
                 ..SpriteInstance::billboard(at.map(|v| v as f32), size, t)
             });
         }
+        // All but the rockets' glow goes among the other sprites, by how far it
+        // is.
+        self.put_loose(play.split_off(rockets));
         if play != self.play || rockets != self.rockets {
             self.play = play;
             self.rockets = rockets;
@@ -3157,6 +3258,43 @@ mod tests {
         assert!(sprites.instances().iter().all(|i| i.pick == [0.0; 4]));
     }
 
+    /// Whoever stands before a body covers it, however many lie about and
+    /// whenever they died; what somebody wears is over them, and under whoever
+    /// stands before both.
+    #[test]
+    fn what_is_nearer_covers_what_is_behind_it() {
+        let one = |z: f32, tex: u32| SpriteInstance::billboard([0.0, 0.0, z], [100.0; 2], tex);
+        let eye = [0.0; 3];
+        let mut s = Sprites::default();
+        let lives = [one(100.0, 1), one(300.0, 3)];
+        let rows = lives
+            .iter()
+            .zip(0..)
+            .map(|(i, row)| (player_depth(i, eye), row, *i));
+        s.list.fill(eye, rows.collect(), 2);
+        // (The nearest died first, and the farthest last.)
+        for (z, tex) in [(50.0, 0), (200.0, 2), (400.0, 5)] {
+            s.leave(one(z, tex));
+        }
+        s.put_loose([one(300.0, 4)]);
+        let order = |s: &Sprites| s.instances().iter().map(|i| i.tex).collect::<Vec<_>>();
+        assert_eq!(order(&s), [5, 3, 4, 2, 1, 0]);
+        // So it stays once there are as many as there can be.
+        for n in 0..BODIES + 7 {
+            s.leave(one(500.0 + n as f32, 9));
+            if n % 100 == 0 || n + 3 > BODIES {
+                s.put_loose([]);
+            }
+        }
+        s.put_loose([]);
+        assert_eq!(s.instances().len(), BODIES + 2);
+        let far: Vec<f32> = s.instances().iter().map(|i| i.pos[2]).collect();
+        assert!(far.windows(2).all(|w| w[0] >= w[1]), "back to front");
+        s.forget_bodies();
+        s.put_loose([]);
+        assert_eq!(order(&s), [3, 1]);
+    }
+
     /// Rows and players put at random, moved, taken out and made afresh: the
     /// list is what sorting them all gives, and what lies outside the part
     /// said to have changed has not.
@@ -3178,11 +3316,16 @@ mod tests {
         };
         let mut rows: Vec<Option<SpriteInstance>> = vec![None; ROWS];
         let mut players: Vec<SpriteInstance> = Vec::new();
+        let mut loose: Vec<SpriteInstance> = Vec::new();
         let mut list = List::default();
         list.fill(eye, Vec::new(), ROWS);
         let mut drawn: Vec<SpriteInstance> = Vec::new();
         for step in 0..3000 {
-            match roll(8) {
+            match roll(9) {
+                8 => {
+                    loose = (0..roll(6)).map(|_| any(&mut roll)).collect();
+                    list.put_loose(eye, (loose.len(), &loose));
+                }
                 0 => {
                     players = (0..roll(4)).map(|_| any(&mut roll)).collect();
                     list.put_players(eye, &players);
@@ -3196,8 +3339,10 @@ mod tests {
                         .iter()
                         .zip(FIRST_PLAYER..)
                         .map(|(p, row)| (player_depth(p, eye), row, *p));
+                    let lie = loose.iter().zip(FIRST_LOOSE..);
+                    let lie = lie.map(|(p, row)| (player_depth(p, eye), row, *p));
                     assert!(
-                        !list.fill(eye, all.chain(bodies).collect(), ROWS),
+                        !list.fill(eye, all.chain(lie).chain(bodies).collect(), ROWS),
                         "nothing changed"
                     );
                 }
@@ -3210,6 +3355,7 @@ mod tests {
             let mut want: Vec<(f64, SpriteInstance)> = rows
                 .iter()
                 .flatten()
+                .chain(&loose)
                 .chain(&players)
                 .map(|i| (player_depth(i, eye), *i))
                 .collect();
