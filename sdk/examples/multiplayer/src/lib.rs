@@ -96,9 +96,9 @@ const FLYER_SCREAMS: [&str; 2] = [
     "assets/sounds/multiplayer/rageflyer2.wav",
 ];
 /// Heard everywhere when a flag is taken from its own place, and when one is
-/// captured: beneath `assets/sounds`.
-const FLAG_TAKEN: &str = "multiplayer/flag_taken.mp3";
-const CAPTURED: &str = "multiplayer/captured.mp3";
+/// captured.
+const FLAG_TAKEN: &str = "assets/sounds/multiplayer/flag_taken.mp3";
+const CAPTURED: &str = "assets/sounds/multiplayer/captured.mp3";
 /// The teams' flags, as whoever carries one wears it.
 const FLAGS: [&str; 2] = [
     "assets/sprites/multiplayer/red_flag.png",
