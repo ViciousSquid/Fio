@@ -209,7 +209,7 @@ fn shipped(slot: usize) -> Item {
         2 => {
             w.mode = Mode::Projectile;
             w.damage = 50;
-            w.cooldown = 0.8;
+            w.cooldown = 0.4;
             w.ammo = 10;
             w.ammo_per_shot = 1;
             w.rockets = true;
