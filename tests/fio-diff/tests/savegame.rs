@@ -260,7 +260,7 @@ fn saves_of_fio_3_open_and_play_on() {
                 }
             }
         }
-        if DAYLIGHT.contains(&name.as_str()) {
+        if DAYLIGHT.contains(&name) {
             daylight(&mut was);
             daylight(&mut is);
         }
@@ -309,6 +309,24 @@ fn daylight(save: &mut Map) {
                 .expect("properties");
             p.remove("colour");
             p.remove("intensity");
+        }
+        // (So do the lamps that are the sun's light in a room, by their name.)
+        let named = |p: &Value| Some(p.as_object()?.get("name")?.as_str()?.contains("_Sun_"));
+        if t.get("properties").and_then(named) == Some(true) {
+            let p = t.get_mut("properties").and_then(Value::as_object_mut);
+            p.expect("properties").remove("colour");
+        }
+        // (A lamp that is the sun stands and shines by the same cycle.)
+        let sun = t
+            .get("properties")
+            .and_then(|p| p.as_object()?.get("follows_sun")?.as_bool());
+        if sun == Some(true) {
+            t.remove("pos");
+            let p = t.get_mut("properties").and_then(Value::as_object_mut);
+            let p = p.expect("properties");
+            for key in ["colour", "intensity", "spot_yaw", "spot_pitch"] {
+                p.remove(key);
+            }
         }
     }
 }
@@ -562,6 +580,9 @@ fn every_runtime_carries_on() {
                 // (The husk in the air, as above.)
                 if let Some(rest) = rust.get_mut("at_rest").and_then(Value::as_object_mut) {
                     rest.retain(|id, _| !id.ends_with("34"));
+                    if rest.is_empty() {
+                        rust.remove("at_rest");
+                    }
                 }
             }
             let mut d = Vec::new();

@@ -1300,7 +1300,10 @@ mod tests {
         // of 512, then of 256.
         let sides = |most: u64| {
             let mut t = Textures::new(&std::env::temp_dir());
-            t.set_budget(Budget::of(most + 2 * layer_bytes(0)));
+            // (Set by hand: one that small is told only then.)
+            let mut budget = Budget::of(most + 2 * layer_bytes(0));
+            budget.by_hand = true;
+            t.set_budget(budget);
             t.preload_bytes((0..5).map(|i| (format!("{i}"), png.clone())).collect());
             t.wait();
             [0, 1, 2, 3, 4].map(|i| {

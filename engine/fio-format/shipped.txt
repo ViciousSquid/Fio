@@ -732,6 +732,7 @@ e166f8f2 assets/models/prop_book_cover_m.webp
 eebc495c assets/models/tbm/tbm_plain1.webp
 886953cd assets/models/tbm/tbm_plain1_m.webp
 d812a98a assets/models/tbm/tbm_plain1_n.webp
+9a09e649 assets/models/tbm_light/tbm_flank.collision.json
 30259b7f assets/models/tbm_light/tbm_flank.glb
 66e36b8f assets/models/tbm_light/tbm_inner.glb
 9f8c2e23 assets/models/tbm_light/tbm_inner.mat.json
@@ -780,6 +781,7 @@ ae3c4fce assets/models/tbm_light/tbm_livery.webp
 20530718 assets/models/tbm_light/tbm_livery_m.webp
 befcf0df assets/models/tbm_light/tbm_livery_n.webp
 8b0e5463 assets/models/tbm_light/tbm_pinion.glb
+7a9b7d58 assets/models/tbm_light/tbm_rear.collision.json
 a7f8e641 assets/models/tbm_light/tbm_rear.glb
 9f8c2e23 assets/models/tbm_open/tbm_light_arms.mat.json
 7aa66b31 assets/models/tbm_open/tbm_light_arms.webp
@@ -809,6 +811,7 @@ cf479130 assets/models/tbm_open/tbm_light_picks_m.webp
 3357d814 assets/models/tbm_open/tbm_light_ring.webp
 04818564 assets/models/tbm_open/tbm_light_ring_m.webp
 074b6e99 assets/models/tbm_open/tbm_light_ring_n.webp
+183279b9 assets/models/tbm_open/tbm_wheel.collision.json
 8508e02c assets/models/tbm_open/tbm_wheel.glb
 47f2de10 assets/models/tidy_object.mtl
 f892ffa8 assets/models/tidy_object.obj
