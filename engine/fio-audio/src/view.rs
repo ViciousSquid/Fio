@@ -77,6 +77,8 @@ struct Meta {
     global: bool,
     volume: f64,
     music: bool,
+    /// How much of it comes through, 0 to 1.
+    through: f64,
 }
 
 impl Meta {
@@ -88,7 +90,7 @@ impl Meta {
             self.position,
             self.radius,
             self.global,
-            self.volume,
+            self.volume * self.through,
             volumes[usize::from(self.music)],
         )
         .gains()
@@ -254,6 +256,16 @@ impl AudioView {
         self.tracked.contains_key(&owner)
     }
 
+    /// So much of the owner's loop comes through, 0 to 1 (walls, doors).
+    pub fn set_through(&mut self, owner: u64, through: f64) {
+        if let Some(t) = self.tracked.get_mut(&owner) {
+            if t.meta.through != through {
+                t.meta.through = through;
+                self.mixed = None;
+            }
+        }
+    }
+
     /// `begin_level(things)`: the level's speaker files, loaded now.
     pub fn begin_level<'a>(&mut self, sound_files: impl IntoIterator<Item = &'a str>) -> usize {
         self.library.begin_level(sound_files)
@@ -405,6 +417,7 @@ impl AudioView {
             global: p.global,
             volume: p.volume,
             music: is_music(&p.file),
+            through: 1.0,
         };
         match p.owner {
             Some(owner) if p.looping => {

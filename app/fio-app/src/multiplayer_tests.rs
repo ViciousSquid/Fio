@@ -382,8 +382,9 @@ fn bots_can_get_everywhere_in_every_arena() {
             "{map}: {:?}",
             found.iter().map(|s| &s.title).collect::<Vec<_>>()
         );
-        // On foot, and in the air.
-        assert_eq!(nav.meshes.len(), 2);
+        // On foot and in the air; in space there are only flyers.
+        let flyers_only = map == "CTF_Fortress";
+        assert_eq!(nav.meshes.len(), if flyers_only { 1 } else { 2 });
         for mesh in &nav.meshes {
             for l in &mesh.links {
                 assert!(scene.link_works(mesh, l), "{map}, {}: {l:?}", mesh.name);
@@ -664,7 +665,7 @@ pub(crate) fn arenas(a: &mut App) -> Vec<String> {
     press(a, "ArenaPick");
     let mut all = shown(a);
     // (More than six can be gone along.)
-    if all.len() == 6 {
+    if on_screen(a, "Menu", "ArenaDown").is_some() {
         (0..4).for_each(|_| press(a, "ArenaUp"));
         all = shown(a);
         for _ in 0..4 {
@@ -793,6 +794,48 @@ fn the_settings_page_is_the_player_s_alone() {
     assert_eq!(along(&mut a, "MusicSlider"), Some(0.9));
     press(&mut a, "SettingsBack");
     assert_eq!(on_screen(&mut a, "Menu", "Host").as_deref(), Some("START"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// DM Atrium's lifts have a Speaker each inside, which plays their music from
+/// the beginning on and goes wherever its lift goes.
+#[test]
+fn the_atriums_lifts_take_their_music_along() {
+    let _one = one_package();
+    let dir = folder("multiplayer-lifts");
+    let rules = [("menu", "no"), ("bots", "0")];
+    let mut a = package(&dir, "DM_Atrium", &rules);
+    run(&mut a, 5);
+    let at = |a: &App, name: &str| {
+        let ObjectRef::Thing(h) = named(a, name) else {
+            panic!("{name}")
+        };
+        let t = &a.ed.world.things;
+        t.pos[t.row(h).unwrap()]
+    };
+    // Beside the closed doors nothing of it is heard, and at open ones it is.
+    let clear = |a: &App| {
+        let v = fio_math::Vec3::from_array;
+        let grid = &a.session.as_ref().unwrap().grid;
+        grid.has_line_of_sight(v([-290.0, 100.0, -650.0]), v([-290.0, 100.0, -847.0]), true)
+    };
+    println!("doors at first: {}", clear(&a));
+    for door in ["N", "S"] {
+        command(&mut a, &format!("fire \"Lift East door G {door}\" Open"));
+    }
+    run(&mut a, 2 * SECOND);
+    println!("doors open: {}", clear(&a));
+    for (lift, stop) in [("East", "4"), ("West", "2")] {
+        let speaker = format!("Lift {lift} Music");
+        let from = at(&a, &speaker);
+        command(&mut a, &format!("fire \"Lift {lift} Car\" SetPathTarget \"Lift {lift} Stop {stop}\""));
+        command(&mut a, &format!("fire \"Lift {lift} Car\" MoveToPathNode"));
+        run(&mut a, 15 * SECOND);
+        let gone = at(&a, &speaker) - from;
+        println!("{lift}: {from:?} {gone:?}");
+        assert!(gone.y > 200.0 && gone.x == 0.0 && gone.z == 0.0, "{lift}: {gone:?}");
+    }
+    println!("lift away: {}", clear(&a));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -246974,7 +246974,8 @@
      200.0,
      0.0
     ],
-    "stops_music": true
+    "stops_music": true,
+    "walls_block": true
    },
    "io_connections": []
   },

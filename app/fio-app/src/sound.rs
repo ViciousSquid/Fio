@@ -35,34 +35,47 @@ pub struct GameAudio {
     voices: Voices,
     /// The music that plays.
     music: Option<(String, f64)>,
-    /// The level's Speakers with music of their own, and whether somebody is
-    /// where one of them stops all other.
-    alone: Vec<Alone>,
+    /// The level's Speakers in rooms of their own, and whether somebody is
+    /// where one of them stops all other music.
+    rooms: Vec<Room>,
     hushed: bool,
+    /// The session's clock at the last frame, and how long nobody has been
+    /// there.
+    clock: f64,
+    left: f64,
 }
 
-/// A Speaker that stops other music (`stops_music`), and where it does: in a
-/// box about it, on the lift it rides, or as far as it is heard.
+/// A Speaker that stops other music (`stops_music`) or that walls and doors
+/// block (`walls_block`), and its room: a box about it, on the lift it rides,
+/// or as far as it is heard.
 #[derive(Debug)]
-struct Alone {
+struct Room {
     speaker: Handle,
+    alone: bool,
+    walls: bool,
+    /// How much of it comes through, once that is known.
+    through: Option<f64>,
     /// The box's middle from the Speaker, and half of it.
     lift: Option<[[f64; 3]; 2]>,
     /// None: everywhere.
     radius: Option<f64>,
 }
 
-impl Alone {
+impl Room {
     /// Those of `world`, as it is before anything moves.
-    fn all(world: &World) -> Vec<Alone> {
+    fn all(world: &World) -> Vec<Room> {
         let t = &world.things;
-        let is = |r: &usize| t.props[*r].get("stops_music").is_some_and(Value::truthy);
+        let has = |r: usize, key| t.props[r].get(key).is_some_and(Value::truthy);
+        let is = |r: &usize| has(*r, "stops_music") || has(*r, "walls_block");
         let of = |r: usize| {
             let p = &t.props[r];
             let global = p.get("global").is_some_and(Value::truthy);
             let radius = p.get("radius").and_then(Value::as_f64).unwrap_or(512.0);
-            Alone {
+            Room {
                 speaker: t.handle(r),
+                alone: has(r, "stops_music"),
+                walls: has(r, "walls_block"),
+                through: None,
                 lift: lift_of(world, r),
                 radius: (!global).then_some(radius),
             }
@@ -83,6 +96,32 @@ impl Alone {
             }
             (None, None) => true,
         }
+    }
+
+    /// Whether it can be heard at `ear`, past walls and doors: `clear` tells
+    /// if nothing is between two points.
+    fn comes_to(
+        &self,
+        speaker: [f64; 3],
+        ear: [f32; 3],
+        clear: &dyn Fn([f32; 3], [f32; 3]) -> bool,
+    ) -> bool {
+        let far = |r: f64| (0..3).map(|k| (f64::from(ear[k]) - speaker[k]).powi(2)).sum::<f64>() > r * r;
+        if self.lift.is_some() && self.hears(speaker, ear, false) {
+            return true;
+        }
+        if self.radius.is_some_and(far) {
+            return false;
+        }
+        let Some([middle, half]) = self.lift else {
+            return clear(ear, speaker.map(|v| v as f32));
+        };
+        // (Somewhere in the lift, as high as the ear: its doorway need not be
+        // straight ahead.)
+        let at = |k: usize, by: f64| speaker[k] + middle[k] + by * half[k];
+        let high = f64::from(ear[1]).clamp(at(1, -0.5), at(1, 0.5));
+        let spots = [(0.0, 0.0), (0.6, 0.0), (-0.6, 0.0), (0.0, 0.6), (0.0, -0.6)];
+        spots.iter().any(|&(x, z)| clear(ear, [at(0, x), high, at(2, z)].map(|v| v as f32)))
     }
 }
 
@@ -242,6 +281,10 @@ impl Voices {
 /// The music's owner number: apart from all others.
 const MUSIC: u64 = 1 << 60;
 
+/// How long whoever has left a room with music of its own waits for the other,
+/// in seconds: nobody can have songs begin over and over at a doorway.
+const AWAY: f64 = 1.5;
+
 /// Where whoever has a voice is drawn.
 fn voices<'a>(s: &'a PlaySession, world: &World) -> Vec<(Whose, &'a str, [f64; 3])> {
     let place = |who: Whose| match who {
@@ -364,8 +407,10 @@ impl GameAudio {
             engines: Engines::default(),
             voices: Voices::default(),
             music: None,
-            alone: Vec::new(),
+            rooms: Vec::new(),
             hushed: false,
+            clock: 0.0,
+            left: 0.0,
         }
     }
 
@@ -378,7 +423,7 @@ impl GameAudio {
     /// `begin_level(things)`: every thing's `sound_file`, loaded as Play
     /// starts; and the sounds the map's console commands play (Rust only).
     pub fn begin_level(&mut self, world: &World) -> usize {
-        self.alone = Alone::all(world);
+        self.rooms = Room::all(world);
         let files: Vec<String> = world
             .things
             .props
@@ -411,19 +456,40 @@ impl GameAudio {
             place(&mut self.queue, &s.motion);
             flying = rockets(s);
             along = voices(s, world);
+            let passed = (s.clock - self.clock).clamp(0.0, 0.1);
+            self.clock = s.clock;
+            let v = fio_math::Vec3::from_array;
+            let clear = |a: [f32; 3], b: [f32; 3]| s.grid.has_line_of_sight(v(a), v(b), true);
+            let mut alone = false;
+            for room in &mut self.rooms {
+                let owner = owner_key(Owner::Thing(room.speaker));
+                let row = world.things.row(room.speaker);
+                let Some(r) = row.filter(|_| self.view.plays(owner)) else {
+                    continue;
+                };
+                let at = world.things.pos[r].to_array();
+                let heard = listeners.iter().any(|l| match room.walls {
+                    true => room.comes_to(at, l.pos, &clear),
+                    false => room.hears(at, l.pos, self.hushed),
+                });
+                alone |= heard && room.alone;
+                if room.walls {
+                    // (A third of a second from none of it to all.)
+                    let to = f64::from(u8::from(heard));
+                    let was = room.through.unwrap_or(to);
+                    let now = was + (to - was).clamp(-3.0 * passed, 3.0 * passed);
+                    room.through = Some(now);
+                    self.view.set_through(owner, now);
+                }
+            }
+            // (Whoever goes in and out does not hear a song begin over and over.)
+            self.left = if alone { 0.0 } else { self.left + passed };
+            self.hushed = alone || (self.hushed && self.left < AWAY);
         }
         let mut requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
         self.engines.follow(&flying, &mut requests);
         self.voices.follow(&along, &mut requests);
         if let Some(music) = music {
-            self.hushed = self.alone.iter().any(|a| {
-                let at = world.things.row(a.speaker).map(|r| world.things.pos[r]);
-                self.view.plays(owner_key(Owner::Thing(a.speaker)))
-                    && at.is_some_and(|at| {
-                        let there = |l: &Listener| a.hears(at.to_array(), l.pos, self.hushed);
-                        listeners.iter().any(there)
-                    })
-            });
             self.play_music(music, &mut requests);
         }
         self.view.frame_at(requests, listeners);
@@ -525,7 +591,7 @@ mod tests {
                        {"type": "speaker", "pos": [0, 0, 900], "properties": {"stops_music": true, "radius": 100}},
                        {"type": "speaker", "pos": [0, 0, 0], "properties": {"radius": 100}}]}"#;
         let world = World::from_level(&fio_json::parse(level).unwrap()).unwrap();
-        let all = Alone::all(&world);
+        let all = Room::all(&world);
         assert_eq!(all.len(), 2);
         // (It has gone up by 1000.)
         let in_lift = |ear, was| all[0].hears([100.0, 1146.0, 50.0], ear, was);
@@ -534,6 +600,11 @@ mod tests {
         assert!(in_lift([100.0, 1090.0, 110.0], true), "not quite out");
         assert!(!in_lift([100.0, 1090.0, 120.0], true));
         assert!(!in_lift([100.0, 90.0, 0.0], false), "under it");
+        // Past walls: whoever is in the lift, or near it and nothing between.
+        let there = |ear, open| all[0].comes_to([100.0, 1146.0, 50.0], ear, &|_, _| open);
+        assert!(there([100.0, 1090.0, 0.0], false));
+        assert!(!there([100.0, 1090.0, 200.0], false) && there([100.0, 1090.0, 200.0], true));
+        assert!(!there([100.0, 1090.0, 700.0], true), "too far");
         assert!(all[1].hears([0.0, 0.0, 900.0], [0.0, 60.0, 850.0], false));
         assert!(!all[1].hears([0.0, 0.0, 900.0], [0.0, 60.0, 800.0], false));
     }
@@ -548,9 +619,10 @@ mod tests {
             let file = root.join(format!("sdk/examples/multiplayer/maps/{map}.json"));
             let level = fio_json::parse(&std::fs::read_to_string(file).unwrap()).unwrap();
             let world = World::from_level(&level).unwrap();
-            let all = Alone::all(&world);
+            let all = Room::all(&world);
             assert_eq!(all.len(), lifts, "{map}");
             for lift in all {
+                assert!(lift.alone && lift.walls);
                 let r = world.things.row(lift.speaker).unwrap();
                 let name = world.things.props[r].get("sound_file").unwrap();
                 let pcm = audio.view.library.get(name.as_str().unwrap());
