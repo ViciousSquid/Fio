@@ -820,6 +820,7 @@ ea1014a9 assets/models/undercroft/gr_fern.glb
 863949f8 assets/models/undercroft/gr_fungus.glb
 40f71e6e assets/models/undercroft/gr_ivy.glb
 75d49d23 assets/models/undercroft/gr_lip.glb
+aad53800 assets/models/undercroft/gr_shaft.glb
 ed5baaef assets/models/undercroft/gr_wallivy.glb
 00000000 assets/music/.gitkeep
 5030164d assets/noise_3d.bin
@@ -2430,6 +2431,7 @@ b8e07233 assets/textures/decals/dn_no2.webp
 e8d52a99 assets/textures/decals/gr_glow_b.webp
 71c05ae7 assets/textures/decals/gr_mossfloor_a.webp
 1bf0ab04 assets/textures/decals/gr_mossfloor_b.webp
+86638f14 assets/textures/decals/gr_mossfoot.webp
 83b9db0f assets/textures/decals/grime_01.mat.json
 e4d7546d assets/textures/decals/grime_01.png
 35b098a8 assets/textures/decals/grime_01_m.webp
@@ -2994,6 +2996,8 @@ ca608ff7 assets/textures/undercroft/gr_mossrock_n.webp
 b25a9482 assets/textures/undercroft/gr_plant.webp
 de80052f assets/textures/undercroft/gr_plant_m.webp
 71f91f06 assets/textures/undercroft/gr_plant_n.webp
+74f6919e assets/textures/undercroft/gr_shaft.mat.json
+00395212 assets/textures/undercroft/gr_shaft.webp
 a388ad50 assets/textures/undercroft/gr_sky2.mat.json
 0a91032e assets/textures/undercroft/gr_sky2.webp
 73090d92 assets/textures/undercroft/gr_sky2_m.webp
