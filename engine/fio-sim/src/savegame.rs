@@ -887,6 +887,10 @@ impl PlaySession {
         ];
         let random = random.into_iter().map(|(k, v)| (k.to_string(), v));
         out.insert("random", Value::Object(random.collect()));
+        // (Where what a blast throws goes.)
+        if self.explosions.serial != 0 {
+            out.insert("thrown", Value::Int(self.explosions.serial as i64));
+        }
         if self.world_speed != 1.0 {
             out.insert("world_speed", Value::Float(self.world_speed));
         }
@@ -1788,6 +1792,7 @@ impl PlaySession {
                 self.props.restore_brush_body(world, row, centre, turn);
             }
         }
+        self.explosions.serial = number(rust, "thrown").map_or(0, |n| n as u64);
         // The monsters think every other tick: keep to the save's beat.
         if let Some(ticks) = number(rust, "ticks") {
             if (ticks as u64) % 2 != self.ticks % 2 {

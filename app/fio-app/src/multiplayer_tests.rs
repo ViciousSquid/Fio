@@ -858,7 +858,8 @@ fn the_atriums_lifts_take_their_music_along() {
     hear(&mut a, 2 * SECOND, lobby);
     assert_eq!(a.audio.music(), None, "the doors are open");
     // (The song's end is a few seconds long.)
-    hear(&mut a, 12 * SECOND, lobby);
+    hear(&mut a, 12 * SECOND, cab);
+    assert_eq!(a.audio.music(), None);
     assert_eq!(a.audio.view.playing(), 1, "the lift's music");
     // In and out as fast as one likes begins no song.
     for _ in 0..20 {
@@ -876,15 +877,18 @@ fn the_atriums_lifts_take_their_music_along() {
         let car = format!("Lift {lift} Car");
         tell(&mut a, &car, "SetPathTarget", &format!("Lift {lift} Stop {stop}"));
         tell(&mut a, &car, "MoveToPathNode", "");
+        let mut most = 0.0f32;
         for tick in 0..12 * SECOND {
             let s = at(&a, &speaker);
             let loud = hear(&mut a, 1, [s.x, s.y - 60.0, s.z]);
             assert_eq!(a.audio.music(), None, "{lift} {tick}");
-            if tick > SECOND {
+            // (Later it has sounds of its own: it arrives, its doors.)
+            if (SECOND..2 * SECOND).contains(&tick) {
                 assert_eq!(a.audio.view.playing(), 1, "{lift} {tick}: only the lift's");
-                assert!(loud >= 0.0);
+                most = most.max(loud);
             }
         }
+        assert!(most > 0.02, "{lift}: its music is {most} loud");
         let gone = at(&a, &speaker) - from;
         assert!(
             gone.y > 200.0 && gone.x == 0.0 && gone.z == 0.0,
