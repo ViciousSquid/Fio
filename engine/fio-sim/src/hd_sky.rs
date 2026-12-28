@@ -55,9 +55,14 @@ const fn f(key: &'static str, default: f64, low: f64, high: f64) -> Field {
     }
 }
 
+/// The light every place has with no lamp near, in display units: the 0.1
+/// each shader adds by itself.
+pub const OWN_AMBIENT: f64 = 0.1;
+
 /// `hd_graphics.FIELDS`, in order (Levitate's `Environment` defaults).
 /// `hd_clouds` is Rust's own: Python's clouds are the procedural sky's alone.
-pub const FIELDS: [Field; 29] = [
+/// So are `hd_brightness` and the two of the ambient light.
+pub const FIELDS: [Field; 32] = [
     Field {
         key: "hd_sky",
         kind: Kind::Choice,
@@ -110,6 +115,7 @@ pub const FIELDS: [Field; 29] = [
     },
     f("hd_haze", 0.00003, 0.0, 0.01),
     f("hd_haze_falloff", 0.0008, 0.0, 0.05),
+    f("hd_brightness", 1.0, 0.0, 3.0),
     f("hd_exposure", 0.0, -4.0, 4.0),
     f("hd_bloom", 0.10, 0.0, 1.0),
     f("hd_ao", 1.0, 0.0, 2.0),
@@ -122,6 +128,14 @@ pub const FIELDS: [Field; 29] = [
     },
     f("hd_saturation", 1.04, 0.0, 2.0),
     f("hd_contrast", 1.05, 0.5, 2.0),
+    Field {
+        key: "hd_ambient_color",
+        kind: Kind::Colour,
+        default: Default::Rgb([1.0, 1.0, 1.0]),
+        low: 0.0,
+        high: 1.0,
+    },
+    f("hd_ambient", OWN_AMBIENT, 0.0, 1.0),
     f("hd_vignette", 0.22, 0.0, 1.0),
     f("hd_grain", 0.012, 0.0, 0.2),
 ];
@@ -281,12 +295,18 @@ pub struct HdSky {
     pub ground_color: Option<[f64; 3]>,
     pub haze: f64,
     pub haze_falloff: f64,
+    /// The finished picture times this, in display units (1: as it is).
+    pub brightness: f64,
     pub exposure: f64,
     pub bloom: f64,
     pub ao: f64,
     pub tint: Option<[f64; 3]>,
     pub saturation: f64,
     pub contrast: f64,
+    /// The ambient light's colour (linear), and how much there is of it in
+    /// all ([`OWN_AMBIENT`]: what a map always had).
+    pub ambient_color: Option<[f64; 3]>,
+    pub ambient: f64,
     pub vignette: f64,
     pub grain: f64,
 }
@@ -296,6 +316,13 @@ impl HdSky {
     /// procedural sky (which only Advanced shows) and no other.
     pub fn has_clouds(&self) -> bool {
         self.clouds.unwrap_or(self.sky == SKY_PROCEDURAL)
+    }
+
+    /// The map's ambient light as the shaders take it: what it adds to (or
+    /// takes from) [`OWN_AMBIENT`], in display units.
+    pub fn ambient_light(&self) -> [f64; 3] {
+        let colour = self.ambient_color.unwrap_or([1.0; 3]);
+        colour.map(|v| det::powf(v, 1.0 / 2.2) * self.ambient - OWN_AMBIENT)
     }
 
     /// The settings as Python's dict holds them (keys in `FIELDS` order,
@@ -333,12 +360,19 @@ impl HdSky {
         m.insert("ground_color", c(self.ground_color));
         m.insert("haze", n(self.haze));
         m.insert("haze_falloff", n(self.haze_falloff));
+        if self.brightness != 1.0 {
+            m.insert("brightness", n(self.brightness));
+        }
         m.insert("exposure", n(self.exposure));
         m.insert("bloom", n(self.bloom));
         m.insert("ao", n(self.ao));
         m.insert("tint", c(self.tint));
         m.insert("saturation", n(self.saturation));
         m.insert("contrast", n(self.contrast));
+        if self.ambient_light() != [0.0; 3] {
+            m.insert("ambient_color", c(self.ambient_color));
+            m.insert("ambient", n(self.ambient));
+        }
         m.insert("vignette", n(self.vignette));
         m.insert("grain", n(self.grain));
         Value::Object(m)
@@ -411,12 +445,15 @@ pub fn sky_settings(props: &Map, sky_image: &str) -> HdSky {
         ground_color: col("hd_ground_color"),
         haze: num("hd_haze"),
         haze_falloff: num("hd_haze_falloff"),
+        brightness: num("hd_brightness"),
         exposure: num("hd_exposure"),
         bloom: num("hd_bloom"),
         ao: num("hd_ao"),
         tint: col("hd_tint"),
         saturation: num("hd_saturation"),
         contrast: num("hd_contrast"),
+        ambient_color: col("hd_ambient_color"),
+        ambient: num("hd_ambient"),
         vignette: num("hd_vignette"),
         grain: num("hd_grain"),
     }
@@ -534,6 +571,38 @@ mod tests {
         assert_eq!(s.sun_color, None);
         assert_eq!(s.contrast, 1.05);
         assert_eq!(s.grain, 0.2);
+    }
+
+    /// A map that says nothing of brightness or ambient light has none of
+    /// either changed, and Python's keys are all there are.
+    #[test]
+    fn the_picture_is_as_it_was_until_it_is_set() {
+        for props in ["{}", r#"{"hd_exposure": -0.65, "hd_contrast": 1.25}"#] {
+            let s = sky_settings(&map(props), "");
+            assert_eq!((s.brightness, s.ambient_light()), (1.0, [0.0; 3]));
+            let v = s.to_value();
+            for key in ["brightness", "ambient", "ambient_color"] {
+                assert_eq!(v.get(key), None, "{key}");
+            }
+        }
+        let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-9);
+        // As the console's `ambient 0.28 0.18 0.08` lights it.
+        let s = sky_settings(
+            &map(
+                r#"{"hd_ambient": 0.4, "hd_ambient_color": [242.25, 178.5, 114.75], "hd_brightness": 9}"#,
+            ),
+            "",
+        );
+        assert!(
+            near(s.ambient_light(), [0.28, 0.18, 0.08]),
+            "{:?}",
+            s.ambient_light()
+        );
+        assert_eq!(s.brightness, 3.0);
+        assert_eq!(s.to_value().get("ambient"), Some(&Value::Float(0.4)));
+        // None at all: what the shaders add by themselves is taken away.
+        let s = sky_settings(&map(r#"{"hd_ambient": 0}"#), "");
+        assert_eq!(s.ambient_light(), [-0.1; 3]);
     }
 
     #[test]

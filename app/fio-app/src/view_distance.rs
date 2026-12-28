@@ -57,7 +57,9 @@ pub struct ViewDistance {
     fog_end: Option<f64>,
     fog_density: f64,
     fog_color: [f64; 3],
-    ambient: [f64; 3],
+    /// The console's ambient light, if it set one: it goes before the map's.
+    ambient: Option<[f64; 3]>,
+    map_ambient: [f64; 3],
 }
 
 impl Default for ViewDistance {
@@ -77,7 +79,8 @@ impl ViewDistance {
             fog_end: None,
             fog_density: DEFAULT_FOG_DENSITY,
             fog_color: DEFAULT_FOG_COLOR,
-            ambient: [0.0; 3],
+            ambient: None,
+            map_ambient: [0.0; 3],
         }
     }
 
@@ -145,16 +148,28 @@ impl ViewDistance {
     pub fn set_fog_color(&mut self, c: [f64; 3]) {
         self.fog_color = clamp_color(c);
     }
+    /// The ambient light there is: the console's, else the map's.
     pub fn ambient(&self) -> [f64; 3] {
+        self.ambient.unwrap_or(self.map_ambient)
+    }
+    /// The console's alone (`None`: it set none).
+    pub fn asked_ambient(&self) -> Option<[f64; 3]> {
         self.ambient
     }
-    pub fn set_ambient(&mut self, c: [f64; 3]) {
-        self.ambient = clamp_color(c);
+    pub fn set_ambient(&mut self, c: Option<[f64; 3]>) {
+        self.ambient = c.map(clamp_color);
+    }
+    /// The open map's (`HdSky::ambient_light`): below 0 it takes away what
+    /// each shader adds by itself. Whether that changed what is seen.
+    pub fn set_map_ambient(&mut self, c: [f64; 3]) -> bool {
+        let was = self.ambient();
+        self.map_ambient = c.map(|v| clamp(v, -fio_sim::hd_sky::OWN_AMBIENT, 1.0));
+        self.ambient() != was
     }
     /// `set_ambient_level(level)`: a neutral grey.
     pub fn set_ambient_level(&mut self, level: f64) {
         let l = clamp(level, 0.0, 1.0);
-        self.ambient = [l; 3];
+        self.ambient = Some([l; 3]);
     }
 
     /// `visual_horizon`: past it there is nothing to see, the fog being
@@ -207,7 +222,7 @@ impl ViewDistance {
         let auto_s = if self.fog_start.is_some() { "" } else { " (auto)" };
         let auto_e = if self.fog_end.is_some() { "" } else { " (auto)" };
         let [r, g, b] = self.fog_color;
-        let [ar, ag, ab] = self.ambient;
+        let [ar, ag, ab] = self.ambient();
         let mut rows = vec![("View Distance", format!("{:.0}", self.distance))];
         if let Some(limit) = self.limit {
             rows.push(("View Limit", format!("{limit:.0} (effective {:.0})", self.effective_distance())));
@@ -231,7 +246,7 @@ impl ViewDistance {
             far: self.far_plane() as f32,
             fog: [start as f32, end as f32, self.fog_density as f32, if self.fog_enabled { 1.0 } else { 0.0 }],
             color: self.fog_color.map(|c| c as f32),
-            ambient: self.ambient.map(|c| c as f32),
+            ambient: self.ambient().map(|c| c as f32),
         }
     }
 }
@@ -243,6 +258,21 @@ pub struct FogUniform {
     pub fog: [f32; 4],
     pub color: [f32; 3],
     pub ambient: [f32; 3],
+}
+
+impl FogUniform {
+    /// Times `gain`, for Classic's picture of a map with more brightness.
+    pub fn brighter(self, gain: f32) -> FogUniform {
+        if gain == 1.0 {
+            return self;
+        }
+        let own = fio_sim::hd_sky::OWN_AMBIENT as f32;
+        FogUniform {
+            color: self.color.map(|c| (c * gain).min(1.0)),
+            ambient: self.ambient.map(|a| (own + a) * gain - own),
+            ..self
+        }
+    }
 }
 
 impl Default for FogUniform {
@@ -321,6 +351,28 @@ mod tests {
             vd.set_limit(none);
             assert_eq!(vd.limit(), None);
         }
+    }
+
+    /// The map's ambient light shows until the console says otherwise, and
+    /// again once it no longer does.
+    #[test]
+    fn the_consoles_ambient_light_goes_before_the_maps() {
+        let mut vd = ViewDistance::default();
+        let plain = vd.uniform();
+        assert!(!vd.set_map_ambient([0.0; 3]));
+        assert_eq!(vd.uniform(), plain);
+        assert_eq!(plain.brighter(1.0), plain);
+        assert!(vd.set_map_ambient([0.2, 0.1, -0.3]));
+        assert_eq!(vd.ambient(), [0.2, 0.1, -0.1]);
+        vd.set_ambient_level(0.5);
+        assert!(!vd.set_map_ambient([0.3; 3]));
+        assert_eq!(vd.ambient(), [0.5; 3]);
+        vd.set_ambient(None);
+        assert_eq!(vd.ambient(), [0.3; 3]);
+        // Twice as bright: the shaders' own 0.1 as well.
+        let twice = vd.uniform().brighter(2.0);
+        assert!((twice.ambient[0] - 0.7).abs() < 1e-6 && twice.fog == plain.fog);
+        assert!((twice.color[2] - 0.3).abs() < 1e-6);
     }
 
     #[test]

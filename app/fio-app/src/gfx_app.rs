@@ -44,6 +44,8 @@ impl App {
             crate::gfx_start::all(gfx);
         } else {
             self.scene.sync_look(&self.ed.world, self.session.as_ref());
+            let ambient = self.scene.look.ambient;
+            self.ui.view_distance.set_map_ambient(ambient);
             self.scene.want_clouds(gfx.wanted() == Lighting::Full);
             let clouds = self.scene.look.clouds.is_some_and(|c| c.set);
             crate::gfx_start::for_map(gfx, ground, clouds);

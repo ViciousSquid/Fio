@@ -59,6 +59,14 @@ impl App {
         }
     }
 
+    /// The look's ambient light is the map's, behind the console's own.
+    pub(crate) fn sync_map_ambient(&mut self) {
+        let ambient = self.scene.look.ambient;
+        if self.ui.view_distance.set_map_ambient(ambient) {
+            self.refresh_view();
+        }
+    }
+
     fn vd(&self) -> &ViewDistance {
         &self.ui.view_distance
     }
@@ -237,17 +245,71 @@ impl App {
         );
     }
 
-    /// `cmd_ambient`: `ambient <level> | <r> <g> <b> | off`, a light over
-    /// the whole level with no entity added.
+    /// `r_brightness`, `r_contrast` and `r_exposure`: the map's own value
+    /// (the Player Start's `hd_*` of that name) gives way to another till Fio
+    /// is closed, or, from a map, till its Play stops.
+    pub(crate) fn cmd_picture(&mut self, what: &str, a: &str) {
+        let field = fio_sim::hd_sky::field(&format!("hd_{what}")).expect("an hd_* number");
+        let word = a.split_whitespace().next().unwrap_or_default();
+        if !word.is_empty() {
+            let asked = match word.to_lowercase().as_str() {
+                "off" | "none" | "default" => None,
+                _ => match py_float_parse(word).filter(|v| v.is_finite()) {
+                    Some(v) => Some(v.clamp(field.low, field.high)),
+                    None => {
+                        let (low, high) = (field.low, field.high);
+                        let usage = format!("Usage: r_{what} <{low} to {high}> | default");
+                        return self.log("Error", usage);
+                    }
+                },
+            };
+            *self.asked_picture(what) = asked;
+            self.request_redraw();
+        }
+        let look = &self.scene.look;
+        let now = match what {
+            "brightness" => look.brightness,
+            "contrast" => f64::from(look.contrast),
+            _ => look.exposure_ev,
+        };
+        let now = match *self.asked_picture(what) {
+            Some(v) => format!("{v:.2}"),
+            None if word.is_empty() => format!("{now:.2} (the map's own)"),
+            // (The next frame has it.)
+            None => "the map's own".into(),
+        };
+        let simple = self.lighting != fio_app::quality::Lighting::Full;
+        let note = if simple && what != "brightness" {
+            " (shows with full lighting only; the view is lit simply)"
+        } else {
+            ""
+        };
+        let name = [&what[..1].to_uppercase(), &what[1..]].concat();
+        self.log("Info", format!("{name}: {now}{note}"));
+    }
+
+    fn asked_picture(&mut self, what: &str) -> &mut Option<f64> {
+        let p = &mut self.scene.picture;
+        match what {
+            "brightness" => &mut p.brightness,
+            "contrast" => &mut p.contrast,
+            _ => &mut p.exposure,
+        }
+    }
+
+    /// `cmd_ambient`: `ambient <level> | <r> <g> <b> | off | default`, a light
+    /// over the whole level with no entity added; `default` is the map's own.
     pub(crate) fn cmd_ambient(&mut self, a: &str) {
         let parts: Vec<&str> = a.split_whitespace().collect();
-        let usage = "Usage: ambient <level> | <r> <g> <b> | off";
+        let usage = "Usage: ambient <level> | <r> <g> <b> | off | default";
         if parts.is_empty() {
             let [r, g, b] = self.vd().ambient();
             return self.log("Info", format!("Ambient light: [{r:.2}, {g:.2}, {b:.2}]"));
         }
         if matches!(parts[0].to_lowercase().as_str(), "off" | "none") {
-            self.ui.view_distance.set_ambient([0.0; 3]);
+            self.ui.view_distance.set_ambient(Some([0.0; 3]));
+        } else if parts[0].eq_ignore_ascii_case("default") {
+            self.ui.view_distance.set_ambient(None);
         } else if parts.len() == 1 {
             let Some(level) = py_float_parse(parts[0]) else {
                 return self.log("Error", usage);
@@ -262,7 +324,7 @@ impl App {
             let Some(color) = parse_color(&parts[..parts.len().min(3)]) else {
                 return self.log("Error", usage);
             };
-            self.ui.view_distance.set_ambient(color);
+            self.ui.view_distance.set_ambient(Some(color));
         }
         self.refresh_view();
         let [r, g, b] = self.vd().ambient();

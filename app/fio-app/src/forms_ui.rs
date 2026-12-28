@@ -322,8 +322,9 @@ fn pair(
     });
 }
 
-/// The HD Sky section (`build_hd_sky_section`) and the Clouds': each open
-/// from the start only on a map that has set something of it.
+/// The Picture section, the HD Sky one (`build_hd_sky_section`) and the
+/// Clouds': the last two open from the start only on a map that has set
+/// something of them.
 fn hd_sky(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
     use crate::ui::surface_inspector_ui::{spin, Spin};
     use fio_app::hd_sky_form::{ROWS, SECTIONS, SKIES};
@@ -332,10 +333,10 @@ fn hd_sky(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
         return;
     };
     let mut set: Vec<(&'static str, Option<Value>)> = Vec::new();
-    for (section, (title, note)) in SECTIONS.into_iter().enumerate() {
+    for (section, (title, note, first)) in SECTIONS.into_iter().enumerate() {
         let rows = || ROWS.iter().filter(|r| r.section() == section);
         let has = rows().any(|r| stored.contains_key(r.key));
-        let open = *st.revealed.entry(title).or_insert(has);
+        let open = *st.revealed.entry(title).or_insert(first || has);
         ui.add_space(4.0);
         if crate::props_ui::disclosure(ui, title, open).clicked() {
             st.revealed.insert(title, !open);

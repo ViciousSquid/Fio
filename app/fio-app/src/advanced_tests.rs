@@ -1126,3 +1126,63 @@ fn a_moving_sun_timed() {
         }
     }
 }
+
+/// The Player Start's Picture: each row changes what it says it does with
+/// simple and with full lighting, and the usual values change nothing.
+#[test]
+fn the_picture_of_a_map_is_its_player_starts() {
+    let Some(g) = open(None) else { return };
+    let mut a = app("picture", MAP, g);
+    let start = a.ed.primary_start().unwrap();
+    let mut shot = |a: &mut crate::App, more: &str| {
+        let r = a.ed.world.things.row(start).unwrap();
+        let old = a.ed.world.things.props[r].clone();
+        let mut p = old.clone();
+        for (k, v) in fio_json::parse(more).unwrap().as_object().unwrap().iter() {
+            p.insert(k.clone(), v.clone());
+        }
+        a.ed.set_thing_props(start, "Picture", p);
+        let rgba = picture(a);
+        a.ed.set_thing_props(start, "Picture", old);
+        let sum: u64 = rgba
+            .chunks(4)
+            .flat_map(|c| &c[..3])
+            .map(|v| u64::from(*v))
+            .sum();
+        (sum as f64 / (rgba.len() / 4 * 3) as f64, rgba)
+    };
+    for full in [false, true] {
+        if full {
+            let g = a.gfx.as_mut().unwrap();
+            g.hd_set.wait = true;
+            g.set_lighting(Lighting::Full);
+            g.finish_advanced(true);
+            a.lighting = Lighting::Full;
+            picture(&mut a);
+        }
+        let own = shot(&mut a, "{}");
+        let usual =
+            r#"{"hd_brightness": 1, "hd_ambient": 0.1, "hd_ambient_color": [255, 255, 255]}"#;
+        assert!(
+            shot(&mut a, usual).1 == own.1,
+            "full {full}: the usual values"
+        );
+        let mean = |a: &mut crate::App, more: &str| {
+            let m = shot(a, more).0;
+            println!("full {full}: {more} {m:.1}, its own {:.1}", own.0);
+            m
+        };
+        let half = mean(&mut a, r#"{"hd_brightness": 0.5}"#);
+        assert!((0.35..0.65).contains(&(half / own.0)), "{half}");
+        assert!(mean(&mut a, r#"{"hd_brightness": 1.5}"#) > own.0 * 1.15);
+        // (The editor's own marks are drawn over it, as bright as ever.)
+        assert!(mean(&mut a, r#"{"hd_brightness": 0}"#) < own.0 * 0.2);
+        assert!(mean(&mut a, r#"{"hd_ambient": 0.4}"#) > own.0 * 1.1);
+        assert!(mean(&mut a, r#"{"hd_ambient": 0}"#) < own.0);
+        // (These two are full lighting's alone.)
+        for more in [r#"{"hd_exposure": 1}"#, r#"{"hd_contrast": 1.6}"#] {
+            assert_eq!(shot(&mut a, more).1 != own.1, full, "{more}");
+        }
+        assert!(shot(&mut a, "{}").1 == own.1, "and back again");
+    }
+}

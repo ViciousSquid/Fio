@@ -544,7 +544,7 @@ fn view_distance_and_fog_commands_say_what_python_says() {
     );
     assert_eq!(
         run(&mut a, "ambient 0.1 0.2"),
-        ["[Error] Usage: ambient <level> | <r> <g> <b> | off"]
+        ["[Error] Usage: ambient <level> | <r> <g> <b> | off | default"]
     );
     assert_eq!(
         run(&mut a, "ambient off"),
@@ -2483,4 +2483,85 @@ fn a_map_is_loaded_with_its_radiosity() {
     p.insert("radiosity", fio_json::Value::Bool(false));
     a.ed.set_thing_props(h, "Radiosity", p);
     assert!(!sync(&mut a), "the box unticked");
+}
+
+/// The Player Start's picture and the console's words over it.
+#[test]
+fn the_pictures_commands_go_before_the_maps_own() {
+    let mut a = app("picture");
+    run(&mut a, "setprop start hd_exposure -0.25");
+    run(&mut a, "setprop start hd_ambient 0.3");
+    let seen = |a: &mut App| {
+        a.sync_scene();
+        let l = a.scene.look;
+        let ambient = (a.ui.view_distance.uniform().ambient[0] * 100.0).round();
+        (l.brightness, l.contrast, l.exposure_ev, ambient)
+    };
+    let own = (1.0, 1.05, -0.25, 20.0);
+    assert_eq!(seen(&mut a), own);
+    let simple = " (shows with full lighting only; the view is lit simply)";
+    let before = level(&a);
+    assert_eq!(
+        run(&mut a, "r_exposure"),
+        [format!("[Info] Exposure: -0.25 (the map's own){simple}")]
+    );
+    assert_eq!(run(&mut a, "r_brightness 1.2"), ["[Info] Brightness: 1.20"]);
+    // (Held within what the Player Start takes.)
+    assert_eq!(
+        run(&mut a, "contrast 9"),
+        [format!("[Info] Contrast: 2.00{simple}")]
+    );
+    run(&mut a, "exposure 1.5");
+    run(&mut a, "ambient off");
+    assert_eq!(seen(&mut a), (1.2, 2.0, 1.5, 0.0));
+    assert_eq!(
+        run(&mut a, "r_brightness bright"),
+        ["[Error] Usage: r_brightness <0 to 3> | default"]
+    );
+    assert_eq!(
+        run(&mut a, "r_exposure nan"),
+        ["[Error] Usage: r_exposure <-4 to 4> | default"]
+    );
+    assert_eq!(
+        run(&mut a, "r_brightness off"),
+        ["[Info] Brightness: the map's own"]
+    );
+    for line in ["r_contrast default", "r_exposure default"] {
+        run(&mut a, line);
+    }
+    assert_eq!(
+        run(&mut a, "ambient default"),
+        ["[Info] Ambient light: [0.20, 0.20, 0.20]"]
+    );
+    assert_eq!(seen(&mut a), own);
+    assert_eq!(level(&a), before, "nothing of it is in the map");
+    // The setting itself is an undo step, and is seen at once.
+    undo(&mut a);
+    assert_eq!(seen(&mut a), (1.0, 1.05, -0.25, 0.0));
+}
+
+/// A LogicCommand's word is for its Play.
+#[test]
+fn a_logic_command_changes_the_exposure_until_play_stops() {
+    let cmd = r#",
+    {"type": "logic_command", "pos": [0, 0, 0], "properties": {"type": "logic_command", "name": "cmd", "id": "t-cmd", "command": "r_exposure 0.5"}}"#;
+    let mut a = app_with("picture-logic", cmd);
+    run(&mut a, "setprop start hd_exposure -0.25");
+    let seen = |a: &mut App| {
+        a.sync_scene();
+        a.scene.look.exposure_ev
+    };
+    for _ in 0..2 {
+        a.toggle_play();
+        assert_eq!(seen(&mut a), -0.25, "a Play begins with the map's own");
+        run(&mut a, "fire cmd RunCommand");
+        for _ in 0..3 {
+            let s = a.session.as_mut().unwrap();
+            s.step(&mut a.ed.world, &Default::default());
+            a.run_map_commands();
+        }
+        assert_eq!(seen(&mut a), 0.5);
+        a.toggle_play();
+        assert_eq!(seen(&mut a), -0.25);
+    }
 }

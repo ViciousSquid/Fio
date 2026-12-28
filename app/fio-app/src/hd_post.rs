@@ -250,6 +250,7 @@ impl Frame {
         let (ao, turn) = crate::hd_ao::params(fx.ao_taps, self.proj[1], h);
         let thr = fio_app::hd::BLOOM_THRESHOLD / self.exposure.max(1e-6);
         let l = &self.look;
+        let tint = l.compose_tint();
         let sun = self.sun();
         let sun_rgb = l.sun.map_or([0.0; 3], |s| s.rgb.map(|v| v as f32));
         let (sun_uv, strength) = sun.unwrap_or(([0.0; 2], 0.0));
@@ -299,7 +300,7 @@ impl Frame {
                 if sun.is_some() { 1.0 } else { 0.0 },
                 (self.time % 64.0) as f32,
             ],
-            [l.tint[0], l.tint[1], l.tint[2], 0.0],
+            [tint[0], tint[1], tint[2], 0.0],
             [sun_rgb[0], sun_rgb[1], sun_rgb[2], 0.0],
             [
                 sun_uv[0] as f32,

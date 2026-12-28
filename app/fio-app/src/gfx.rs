@@ -1840,6 +1840,8 @@ pub struct Gfx {
     fx_lights_seen: Option<(u64, (u64, u64, u64), (u64, u64, u64), (usize, u64))>,
     /// Whether Advanced's own sun shone then ([`Gfx::own_sun`]).
     own_sun_seen: bool,
+    /// What the lamps were packed brighter by ([`Gfx::classic_gain`]).
+    gain_seen: f32,
     reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
     /// The Spotlights' cells, kept from one light grid to the next.
     grid_memory: fio_app::lightgrid::Memory,
@@ -3308,6 +3310,7 @@ impl Gfx {
             lights_seen: None,
             fx_lights_seen: None,
             own_sun_seen: false,
+            gain_seen: 1.0,
             reach_seen: None,
             grid_memory: Default::default(),
             light_count: 0,
@@ -3611,7 +3614,10 @@ impl Gfx {
         );
         let own_sun = self.own_sun(true);
         let sun_changed = std::mem::replace(&mut self.own_sun_seen, own_sun) != own_sun;
+        let gain = self.classic_gain();
+        let gain_changed = std::mem::replace(&mut self.gain_seen, gain) != gain;
         if sun_changed
+            || gain_changed
             || self.lights_seen != Some(scene.lights_version)
             || self.fx_lights_seen != Some(fx_seen)
         {
@@ -3736,6 +3742,8 @@ impl Gfx {
                     .zip(&sizes)
                     .flat_map(|(r, size)| {
                         let mut row = gpu_light_row(r.try_into().expect("16 floats"), *size);
+                        // (Classic's strength; Advanced has its light apart.)
+                        row[3] *= gain;
                         if row[11] >= 1.0 && !self.graphics.on(Knob::Cookies) {
                             row[11] = 0.0;
                         }
@@ -3967,6 +3975,21 @@ impl Gfx {
             && self.shadows.enabled()
             && self.hd_preset.shadow_size > 0;
         (hd || classic) && self.look.sun.as_ref().is_some_and(shines)
+    }
+
+    /// How much brighter than usual Classic's lights are, for the map's
+    /// brightness (`Look::classic_gain`).
+    fn classic_gain(&self) -> f32 {
+        if self.shows_hd() {
+            1.0
+        } else {
+            self.look.classic_gain()
+        }
+    }
+
+    /// The fog and the ambient light as a view is given them.
+    fn shown_fog(&self) -> fio_app::view_distance::FogUniform {
+        self.fog.brighter(self.classic_gain())
     }
 
     /// Whether the 3D view is Advanced's: its Wireframe, Solid Lit and
@@ -4871,7 +4894,7 @@ impl Gfx {
         self.portal_target(PROBE_SLOT, size);
         let was = (self.playing, self.display, self.hide_nodraw);
         (self.playing, self.display, self.hide_nodraw) = (true, Display::Textured, true);
-        let [r, g, b] = self.fog.color.map(f64::from);
+        let [r, g, b] = self.shown_fog().color.map(f64::from);
         let pos = self.probes.held[i].probe.pos.map(|v| v as f32);
         for (k, view) in crate::probe_gfx::FACES.into_iter().enumerate() {
             let face = Camera {
@@ -4937,7 +4960,7 @@ impl Gfx {
     /// its clear colour.
     fn view_uniform(&self, cam: &Camera, size: [u32; 2]) -> (Vec<f32>, wgpu::Color) {
         let aspect = size[0] as f32 / size[1] as f32;
-        let fu = self.fog;
+        let fu = self.shown_fog();
         let mut u = cam.eye_proj(aspect, fu.far).to_vec();
         let [r, g, b] = fu.color;
         u.extend([
@@ -5021,7 +5044,8 @@ impl Gfx {
             let (rows, light) = match (&self.shadows.sun, sun) {
                 (Some(map), Some(sun)) => (
                     map.rows(Some(sun), self.look.shadow_strength),
-                    fio_app::hd::classic_sun(&sun, self.look.classic_sun),
+                    fio_app::hd::classic_sun(&sun, self.look.classic_sun)
+                        .map(|v| v * self.classic_gain()),
                 ),
                 _ => ([0.0; 28], [0.0; 3]),
             };
@@ -5559,10 +5583,10 @@ impl Gfx {
                     pass = begin_view(enc, colour, Some(depth), None, DepthUse::Read);
                     binds(&mut pass, lights);
                 }
-                // Classic's grade of the sky cycle's moment, after the
-                // scene (`_draw_classic_tint`, Forward only); nothing is
+                // Classic's grade of the sky cycle's moment, and the map's
+                // brightness where it is below 1, after the scene (`_draw_classic_tint`, Forward only); nothing is
                 // drawn without one.
-                if let (None, Some(c)) = (hd, self.look.classic_tint) {
+                if let (None, Some(c)) = (hd, self.look.classic_frame(is_3d(slot))) {
                     pass.set_pipeline(&self.tint_pipe);
                     pass.set_blend_constant(wgpu::Color {
                         r: c[0] as f64,

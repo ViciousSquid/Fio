@@ -628,6 +628,13 @@ pub const ACCEPTED: &[&str] = &[
     "r_clearcolor",
     "r_ambient",
     "ambient",
+    // The map's picture (the Player Start's), for a while.
+    "r_brightness",
+    "brightness",
+    "r_contrast",
+    "contrast",
+    "r_exposure",
+    "exposure",
     // Advanced's material maps (owner additions, [`RUST_COMMANDS`]).
     "r_parallax",
     "r_lodbias",
@@ -700,6 +707,12 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[];
 pub const RUST_COMMANDS: &[&str] = &[
     // What the right mouse button does, for a key of the user's (`bind E use`).
     "use",
+    "r_brightness",
+    "brightness",
+    "r_contrast",
+    "contrast",
+    "r_exposure",
+    "exposure",
     "r_parallax",
     "r_lodbias",
     "image_lodbias",
@@ -1013,7 +1026,10 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_fogend", "fogend"], "<units> | auto - Where fog is fully opaque"),
         (&["r_fogdensity", "fogdensity"], "<value> - 0 = linear ramp; higher thickens the near half"),
         (&["r_fogcolor", "r_fogcolour", "fogcolor", "fogcolour"], "<R> <G> <B> - Fog colour, and the sky behind it"),
-        (&["r_ambient", "ambient"], "<level> | <R> <G> <B> | off - Global omnidirectional light (no entity added)"),
+        (&["r_ambient", "ambient"], "<level> | <R> <G> <B> | off | default - Global omnidirectional light (no entity added); default: the map's own"),
+        (&["r_brightness", "brightness"], "[<0 to 3> | default] - How bright the picture is: 1 as made; default: the map's own (not saved)"),
+        (&["r_contrast", "contrast"], "[<0.5 to 2> | default] - Full lighting: how far light and dark are apart; default: the map's own (not saved)"),
+        (&["r_exposure", "exposure"], "[<-4 to 4> | default] - Full lighting: each 1 up takes in twice the light; default: the map's own (not saved)"),
         (&["skycycle", "r_skycycle"], "[speed <x> | stage <n> | seek <seconds> | hold | go | restart] - Play: the map's sky cycle (time of day)"),
     ]),
     (Some("Movement & Physics"), None, &[

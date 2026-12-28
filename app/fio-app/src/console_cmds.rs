@@ -68,6 +68,9 @@ fn leaves_objects_alone(cmd: &str) -> bool {
                 | "fogcolour"
                 | "fogvolumetric"
                 | "ambient"
+                | "brightness"
+                | "contrast"
+                | "exposure"
                 | "noclip"
                 | "cam"
                 | "camera"
@@ -268,6 +271,9 @@ impl App {
                 self.cmd_fog_color(a)
             }
             "r_ambient" | "ambient" => self.cmd_ambient(a),
+            "r_brightness" | "brightness" => self.cmd_picture("brightness", a),
+            "r_contrast" | "contrast" => self.cmd_picture("contrast", a),
+            "r_exposure" | "exposure" => self.cmd_picture("exposure", a),
             "monster_kill" | "kill_monster" => self.cmd_monster_kill(a),
             // Their old names, and where they brought one back: where it lay.
             "monster_revive" => self.cmd_respawn(&if a.is_empty() {

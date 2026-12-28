@@ -1232,6 +1232,7 @@ fn view(a: &App) -> String {
         a.scene.no_reflections,
         a.scene.radiosity(),
         a.scene.placed.fade,
+        a.scene.picture,
     );
     let ui = (a.ui.display, a.ui.display_before, a.ui.camera_mode);
     format!(
@@ -1240,7 +1241,7 @@ fn view(a: &App) -> String {
     )
 }
 
-const VIEW: [&str; 18] = [
+const VIEW: [&str; 21] = [
     "r_viewdistance 900",
     "r_distancefog off",
     "r_fogstart 10",
@@ -1248,6 +1249,9 @@ const VIEW: [&str; 18] = [
     "r_fogdensity 3",
     "r_fogcolor 1 0 0",
     "ambient 0.9",
+    "r_brightness 2",
+    "r_contrast 2",
+    "r_exposure 2",
     "wireframe on",
     "waterquality",
     "reflections off",

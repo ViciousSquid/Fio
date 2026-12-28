@@ -114,6 +114,13 @@ twice in every picture, even under a sun that stood still. How the sun moves in 
 **One sun, not two (owner, 2026-12-26):** a lamp that follows the sun is Classic's sun, and Advanced added it to its own, with
 its shadow maps, and made the exposure darker for it. Where Advanced's sun shines, such a lamp is now out in it, has no maps
 and does not count for the exposure (`Gfx::own_sun`, `there_is_one_sun_not_two`); a map whose brightness was set with both needs the sun's Intensity (HD Sky) or the exposure looked at.
+**The map's picture (owner, 2026-12-28), Rust only:** the Player Start's `hd_brightness` (1), `hd_ambient_color` (white) and
+`hd_ambient` (0.1, the shaders' own) beside `hd_exposure` and `hd_contrast`, as its "Picture" rows. No shader was changed:
+Advanced has the brightness in the compose pass's tint (`Look::compose_tint`); Classic darkens the finished frame with the sky
+cycle's tint pass, and above 1 its lamps, sun, ambient light and fog are scaled (`Look::classic_gain`), which leaves the sky image
+and terrain's own sunlight alone. Exposure and contrast stay Advanced's: maps have both set, and their Classic picture may not
+change. The console's `r_brightness`, `r_contrast`, `r_exposure` (`Scene::picture`) and `ambient` go before the map's; from a
+map they end with its Play (`view_hold.rs`).
 **A sun in Classic (owner, 2026-12-26: "add if faster"), Rust only:** the Player Start's `hd_sun_classic` (0, as ever: none) is
 how bright the HD sky's sun is in Classic, in display units (`hd::classic_sun`); lamps that follow the sun are then out there too.
 It is Advanced's sun map (`passes/sun_map.rs`), read by brushes, models, terrain, grass and fog. Never without its shadows: with

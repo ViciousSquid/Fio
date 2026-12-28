@@ -949,9 +949,11 @@ pub struct Scene {
     /// renderer re-reads it then, never per frame.
     pub look: crate::hd::Look,
     pub look_version: u64,
+    /// What the console has in place of the map's own picture.
+    pub picture: crate::hd::Asked,
     /// What the look was last made from: (the cycle's, its look version)
-    /// or (the map's, `starts_version`).
-    look_key: Option<(bool, u64)>,
+    /// or (the map's, `starts_version`); and what the console asked for.
+    look_key: Option<(bool, u64, crate::hd::Asked)>,
     /// Bumped when the things journal names a PlayerStart (where the map's
     /// HD look lives), and which thing slots hold one.
     starts_version: u64,
@@ -1174,6 +1176,7 @@ impl Scene {
             entities_play: None,
             look: Default::default(),
             look_version: 0,
+            picture: Default::default(),
             look_key: None,
             starts_version: 0,
             start_slots: Vec::new(),
@@ -3093,8 +3096,8 @@ impl Scene {
         let _stage = fio_prof::tally::within("look and sky");
         let cycle = session.map(|s| &s.sky_cycle).filter(|c| c.active());
         let key = match cycle {
-            Some(c) => (true, c.look_version()),
-            None => (false, self.starts_version),
+            Some(c) => (true, c.look_version(), self.picture),
+            None => (false, self.starts_version, self.picture),
         };
         if self.look_key == Some(key) {
             return false;
@@ -3110,6 +3113,7 @@ impl Scene {
             },
             None => crate::hd::Look::new(&fio_sim::hd_sky::map_sky(world), None),
         };
+        look = self.picture.of(look);
         look.clouds = look
             .clouds
             .filter(|_| self.graphics.on(crate::graphics::Knob::Clouds));

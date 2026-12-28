@@ -1,5 +1,5 @@
-//! The primary PlayerStart's "HD Sky" (`editor/hd_sky_panel.py`) and "Clouds"
-//! sections as data: a row per `hd_*` property, which of them the chosen sky uses, and
+//! The primary PlayerStart's "Picture", "HD Sky" (`editor/hd_sky_panel.py`) and
+//! "Clouds" sections as data: a row per `hd_*` property, which of them the chosen sky uses, and
 //! what an edit stores. Drawn by `forms_ui.rs`.
 
 use fio_json::{Map, Value};
@@ -15,8 +15,16 @@ pub const CLOUDS_NOTE: &str =
     "A layer of clouds drifting with the wind while the map plays, over any sky \
      and at every quality.";
 
-/// The two sections: title, note.
-pub const SECTIONS: [(&str, &str); 2] = [("HD Sky", NOTE), ("Clouds", CLOUDS_NOTE)];
+pub const PICTURE_NOTE: &str =
+    "How light or dark this map looks, whatever its sky. Shown in the 3D view as you change it.";
+
+/// The sections: title, note, and whether each is open from the start (else
+/// only on a map that has set something of it).
+pub const SECTIONS: [(&str, &str, bool); 3] = [
+    ("Picture", PICTURE_NOTE, true),
+    ("HD Sky", NOTE, false),
+    ("Clouds", CLOUDS_NOTE, false),
+];
 
 /// The sky's kinds as the Sky box lists them (`SKY_LABELS`).
 pub const SKIES: [(&str, &str); 3] = [
@@ -29,6 +37,8 @@ pub const SKIES: [(&str, &str); 3] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum When {
     Always,
+    /// In the Picture section, always.
+    Picture,
     /// Any but None.
     Lit,
     Procedural,
@@ -48,7 +58,7 @@ pub struct Row {
 }
 
 /// `hd_graphics.FIELDS`, as the sections show them.
-pub const ROWS: [Row; 29] = [
+pub const ROWS: [Row; 32] = [
     Row { key: "hd_sky", label: "Sky", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "What lights an HD frame from above. Default: Panorama when the map has a sky image, otherwise None." },
     Row { key: "hd_sun", label: "Sun", step: 0.01, decimals: 2, when: When::Lit, needs_sun: false, tip: "A directional sun with a shadow map. On by default for a procedural sky, off for a panorama (which has no known sun)." },
     Row { key: "hd_sun_azimuth", label: "Azimuth", step: 1.0, decimals: 1, when: When::Lit, needs_sun: true, tip: "Compass bearing of the sun in degrees: 0 is +Z, 90 is +X." },
@@ -70,12 +80,15 @@ pub const ROWS: [Row; 29] = [
     Row { key: "hd_ground_color", label: "Ground colour", step: 0.01, decimals: 2, when: When::Procedural, needs_sun: false, tip: "The ground's colour, for the light it bounces back up." },
     Row { key: "hd_haze", label: "Haze density", step: 1e-05, decimals: 5, when: When::Lit, needs_sun: false, tip: "Aerial perspective: extinction per world unit. A map with distance fog switched on uses its fog instead." },
     Row { key: "hd_haze_falloff", label: "Haze falloff", step: 0.0001, decimals: 4, when: When::Lit, needs_sun: false, tip: "How fast the haze thins with height." },
-    Row { key: "hd_exposure", label: "Exposure (EV)", step: 0.1, decimals: 1, when: When::Always, needs_sun: false, tip: "Exposure compensation in stops, on top of the exposure Fio works out from the map's sky and lights." },
+    Row { key: "hd_brightness", label: "Brightness", step: 0.05, decimals: 2, when: When::Picture, needs_sun: false, tip: "How bright the whole picture is. 1: as it is made. For example: 1.3 for a map that is too dark on most screens, 0.7 for night. In simple lighting, more than 1 makes the map's lights, fog and ambient light brighter; the sky image, and the sunlight of terrain with Own sunlight, stay as they are." },
+    Row { key: "hd_exposure", label: "Exposure", step: 0.1, decimals: 1, when: When::Picture, needs_sun: false, tip: "How much light the camera takes in, on top of what Fio works out from the map's sky and lights: 1 is twice as much, -1 half as much. Lamps glow more as it goes up. For example: 0.5 for a cellar with few lamps. Works with full lighting only (View > Quality: Medium and up); for simple lighting, at Low, use Brightness." },
     Row { key: "hd_bloom", label: "Bloom", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
     Row { key: "hd_ao", label: "Ambient occlusion", step: 0.05, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
     Row { key: "hd_tint", label: "Tint", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "White balance: a colour multiplied in before tone mapping." },
     Row { key: "hd_saturation", label: "Saturation", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
-    Row { key: "hd_contrast", label: "Contrast", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
+    Row { key: "hd_contrast", label: "Contrast", step: 0.01, decimals: 2, when: When::Picture, needs_sun: false, tip: "How far light and dark are apart. 1.05: the usual. For example: 1.25 for black shadows and bright lamps, 0.9 for mist. Works with full lighting only (View > Quality: Medium and up)." },
+    Row { key: "hd_ambient_color", label: "Ambient light", step: 0.01, decimals: 2, when: When::Picture, needs_sun: false, tip: "The colour of the light that is everywhere, also where no lamp reaches. For example: pale blue for a moonlit yard. How much there is of it is the row below." },
+    Row { key: "hd_ambient", label: "Ambient strength", step: 0.01, decimals: 2, when: When::Picture, needs_sun: false, tip: "How much light there is where no lamp reaches. 0.1: the usual. 0: none, so what no lamp reaches is black. For example: 0.3 for a map where you can see into every corner. The console command 'ambient' goes before it, till 'ambient default'." },
     Row { key: "hd_vignette", label: "Vignette", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
     Row { key: "hd_grain", label: "Film grain", step: 0.002, decimals: 3, when: When::Always, needs_sun: false, tip: "" },
 ];
@@ -87,13 +100,17 @@ impl Row {
 
     /// Which of [`SECTIONS`] it is in.
     pub fn section(&self) -> usize {
-        usize::from(matches!(self.when, When::Clouds | When::Clouded))
+        match self.when {
+            When::Picture => 0,
+            When::Clouds | When::Clouded => 2,
+            _ => 1,
+        }
     }
 
     /// `refresh_visibility`.
     pub fn shown(&self, s: &HdSky) -> bool {
         let sky = match self.when {
-            When::Always => true,
+            When::Always | When::Picture => true,
             When::Lit => s.sky != SKY_NONE,
             When::Procedural => s.sky == SKY_PROCEDURAL,
             When::Clouds => true,
@@ -195,11 +212,42 @@ mod tests {
         assert_eq!(row("hd_tint").rgb(&m), Some([255, 11, 0]));
     }
 
+    /// Whatever the sky, and each in one place.
+    #[test]
+    fn the_picture_has_a_section_of_its_own_that_is_always_there() {
+        assert_eq!((SECTIONS[0].0, SECTIONS[0].2), ("Picture", true));
+        let picture = [
+            "hd_brightness",
+            "hd_exposure",
+            "hd_contrast",
+            "hd_ambient_color",
+            "hd_ambient",
+        ];
+        for (props, image) in [
+            ("{}", ""),
+            ("{}", "assets/x.webp"),
+            (r#"{"hd_sky": "procedural"}"#, ""),
+        ] {
+            let mut keys = shown(props, image);
+            keys.retain(|k| ROWS.iter().any(|r| r.key == *k && r.section() == 0));
+            assert_eq!(keys, picture, "{props} {image}");
+        }
+        let row = |k: &str| ROWS.iter().find(|r| r.key == k).unwrap();
+        for (key, usual) in [
+            ("hd_brightness", 1.0),
+            ("hd_exposure", 0.0),
+            ("hd_ambient", 0.1),
+        ] {
+            assert_eq!(row(key).stored(Value::Float(usual)), None, "{key}");
+        }
+        assert_eq!(row("hd_ambient_color").rgb(&Map::new()), Some([255; 3]));
+    }
+
     #[test]
     fn clouds_have_a_section_of_their_own_under_any_sky() {
         let clouds = |props: &str, image: &str| -> Vec<&'static str> {
             let keys = shown(props, image);
-            let of = |k: &&'static str| ROWS.iter().any(|r| r.key == *k && r.section() == 1);
+            let of = |k: &&'static str| ROWS.iter().any(|r| r.key == *k && r.section() == 2);
             keys.into_iter().filter(of).collect()
         };
         for image in ["", "assets/x.webp"] {

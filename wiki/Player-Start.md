@@ -22,6 +22,7 @@ A **Player Start** (`type: "playerstart"`) is where the player spawns when Play 
 | `friendly_fire` | bool | `false` | *New in 4.0.* On the primary start only: **Players hurt each other**, whether one player's shots and explosions hurt the other in split screen. Off, they do no harm. It can be changed while playing: `set Start friendly_fire true`. |
 | `character`, `character_2` | string | absent | *New in 4.0.* On the primary start only: **Player 1 is** and **Player 2 is**, who the players are in this map (see [below](#characters)). Empty: as chosen in Settings. |
 | `random_seed` | string | absent | *New in 4.0.* On the primary start only: **Random seed**, what this world's [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) rolls come from, so that every Play rolls the same. Empty: each Play is different. |
+| `hd_brightness`, `hd_exposure`, `hd_contrast`, `hd_ambient_color`, `hd_ambient` | | absent | On the primary start only: the world's **Picture** (see [below](#picture)). |
 | `hd_*` | | absent | On the primary start only: the world's **HD Sky** settings (see below). |
 
 ## Which start is used
@@ -36,11 +37,41 @@ The rules are the same in the editor and in Play:
 
 *New in 4.0.* In a game with two sides, such as Team Deathmatch or Capture the Flag in Multiplayer, **Team** says who begins here: **Orange**, **Avocado** or anybody. Its stand in the editor has an orange, an avocado or a black figure on it, so you see at a glance which is whose. Example: in a map for Capture the Flag, give the four starts round the orange flag to Orange and those round the avocado one to Avocado. A side without a start of its own uses those that are anybody's, and in a match without sides everybody uses them all.
 
+## Picture
+
+*New in 4.0.* How light or dark this world looks, with any sky or none. The rows are always there on the primary start, and the 3D view shows each change at once.
+
+| Row | Key | Range | As every map starts | What it does | Works with |
+| --- | --- | --- | --- | --- | --- |
+| **Brightness** | `hd_brightness` | 0 to 3 | 1 | The whole picture, lighter or darker. Example: 1.3 for a map that is too dark on most screens | simple and full lighting |
+| **Exposure** | `hd_exposure` | -4 to 4 | 0 | How much light the camera takes in: 1 is twice as much, -1 half as much. Lamps glow more as it goes up. Example: 0.5 for a cellar with few lamps | full lighting |
+| **Contrast** | `hd_contrast` | 0.5 to 2 | 1.05 | How far light and dark are apart. Example: 1.25 for black shadows and bright lamps | full lighting |
+| **Ambient light** | `hd_ambient_color` | a colour | white | The colour of the light that is everywhere. Example: pale blue for a moonlit yard | simple and full lighting |
+| **Ambient strength** | `hd_ambient` | 0 to 1 | 0.1 | How much light there is where no lamp reaches. 0: none, so what no lamp reaches is black. Example: 0.3 to see into every corner | simple and full lighting |
+
+- Simple lighting is what Quality **Low** has ([Renderer](https://github.com/ViciousSquid/Fio/wiki/Renderer)). Use **Brightness** for it instead of **Exposure**.
+- In simple lighting a **Brightness** above 1 makes the map's lights, fog and ambient light brighter. The sky image, and the sunlight of terrain with **Own sunlight**, stay as they are. Below 1 everything gets darker.
+- Under a sky, full lighting works out its exposure from all the light there is, the ambient light included. So much ambient light softens the shadows more than it brightens the picture.
+- The keys can be in a sky cycle's keyframes too, so a night can have an ambient light of its own.
+- The console has `r_brightness`, `r_exposure`, `r_contrast` and `ambient` ([Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands)). They go before the map's own values and are never written into the map.
+- The command `ambient 0.2` is the same as an **Ambient strength** of 0.3: the command does not count the 0.1 that is always there.
+
+### Let players choose, and remember it
+
+A [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) can run those commands, and a [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) with **Persistent** ticked can keep the line that was chosen. Example, with a LogicState `Settings` that holds `r_brightness 1.3` under the key `picture`, and a LogicCommand `Run`:
+
+```text
+Start.OnPlayerSpawn    → Settings.GetValue   (parameter: picture)
+Settings.OnValueRead   → Run.RunCommand      (parameter left empty)
+```
+
+What a map's command sets ends when its Play stops.
+
 ## Sky and HD Sky
 
 The primary start holds the world's sky. Making another start primary moves the sky with it. Its Property editor shows the sky image row and a collapsible **HD Sky** section; other starts show neither. A map whose sky image was stored on a non-primary start (an older map) still uses it until it is edited.
 
-**HD Sky** is drawn with full lighting ([Renderer](https://github.com/ViciousSquid/Fio/wiki/Renderer)), with procedural clouds that drift and throw their shadow on the ground; simple lighting, which Quality **Low** has, draws the **Sky image** only, unless **Sun in simple lighting** is set (below). The keys cover the sky (`hd_sky`: Panorama when the map has a sky image, otherwise None), the sun (`hd_sun`, `hd_sun_azimuth` 135, `hd_sun_elevation` 42, `hd_sun_color`, `hd_sun_intensity` 3.4, `hd_shadow_strength` 1.0), the procedural atmosphere and clouds (`hd_turbidity`, `hd_rayleigh`, `hd_mie`, `hd_mie_g`, `hd_cloud_cover`, `hd_cloud_softness`, `hd_wind_x`, `hd_wind_z`, `hd_cloud_shadows`, `hd_ground_color`), haze (`hd_haze`, `hd_haze_falloff`) and the look (`hd_exposure`, `hd_bloom`, `hd_ao`, `hd_tint`, `hd_saturation`, `hd_contrast`, `hd_vignette`, `hd_grain`). See [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight).
+**HD Sky** is drawn with full lighting ([Renderer](https://github.com/ViciousSquid/Fio/wiki/Renderer)), with procedural clouds that drift and throw their shadow on the ground; simple lighting, which Quality **Low** has, draws the **Sky image** only, unless **Sun in simple lighting** is set (below). The keys cover the sky (`hd_sky`: Panorama when the map has a sky image, otherwise None), the sun (`hd_sun`, `hd_sun_azimuth` 135, `hd_sun_elevation` 42, `hd_sun_color`, `hd_sun_intensity` 3.4, `hd_shadow_strength` 1.0), the procedural atmosphere and clouds (`hd_turbidity`, `hd_rayleigh`, `hd_mie`, `hd_mie_g`, `hd_cloud_cover`, `hd_cloud_softness`, `hd_wind_x`, `hd_wind_z`, `hd_cloud_shadows`, `hd_ground_color`), haze (`hd_haze`, `hd_haze_falloff`) and the look (`hd_bloom`, `hd_ao`, `hd_tint`, `hd_saturation`, `hd_vignette`, `hd_grain`). Exposure and contrast are under [Picture](#picture). See [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight).
 
 ### Sun in simple lighting
 

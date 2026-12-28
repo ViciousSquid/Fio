@@ -361,6 +361,8 @@ pub fn classic_sun(sun: &Sun, strength: f64) -> [f32; 3] {
 /// frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
+    /// The finished picture times this, in display units (`hd_brightness`).
+    pub brightness: f64,
     pub exposure_ev: f64,
     /// Linear light (`settings["tint"]`).
     pub tint: [f32; 3],
@@ -368,6 +370,8 @@ pub struct Look {
     pub contrast: f32,
     pub vignette: f32,
     pub grain: f32,
+    /// The map's ambient light, as the console's `ambient` gives one.
+    pub ambient: [f64; 3],
     /// `hd_bloom`, `hd_ao`: the bloom's and the ambient occlusion's
     /// strength before the preset's (`Effects`).
     pub bloom: f64,
@@ -391,6 +395,27 @@ pub struct Look {
     pub atmosphere: Option<crate::atmosphere::Atmosphere>,
     /// The cloud layer, over any sky.
     pub clouds: Option<crate::clouds::Clouds>,
+}
+
+/// What the console asks of the picture in place of the map's own
+/// (`r_brightness`, `r_contrast`, `r_exposure`), for this run of Fio.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Asked {
+    pub brightness: Option<f64>,
+    pub contrast: Option<f64>,
+    pub exposure: Option<f64>,
+}
+
+impl Asked {
+    /// `look` with what was asked for.
+    pub fn of(&self, look: Look) -> Look {
+        Look {
+            brightness: self.brightness.unwrap_or(look.brightness),
+            contrast: self.contrast.map_or(look.contrast, |v| v as f32),
+            exposure_ev: self.exposure.unwrap_or(look.exposure_ev),
+            ..look
+        }
+    }
 }
 
 /// `hd_graphics.SKY_MODES`.
@@ -433,12 +458,14 @@ impl Default for Look {
     /// The look's defaults (`hd_graphics.FIELDS`), no Classic tint.
     fn default() -> Look {
         Look {
+            brightness: 1.0,
             exposure_ev: EXPOSURE_EV,
             tint: [1.0; 3],
             saturation: SATURATION,
             contrast: CONTRAST,
             vignette: VIGNETTE,
             grain: GRAIN,
+            ambient: [0.0; 3],
             bloom: BLOOM,
             ao: AO,
             sun: None,
@@ -463,12 +490,14 @@ impl Look {
             rgb: sun_radiance(hd),
         };
         Look {
+            brightness: hd.brightness,
             exposure_ev: hd.exposure,
             tint: hd.tint.unwrap_or([1.0; 3]).map(|c| c as f32),
             saturation: hd.saturation as f32,
             contrast: hd.contrast as f32,
             vignette: hd.vignette as f32,
             grain: hd.grain as f32,
+            ambient: hd.ambient_light(),
             bloom: hd.bloom,
             ao: hd.ao,
             sun: (hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE).then_some(sun),
@@ -490,6 +519,36 @@ impl Look {
             atmosphere: crate::atmosphere::Atmosphere::of(hd, sun.dir, sun.rgb),
             clouds: crate::clouds::Clouds::of(hd, sun.dir),
         }
+    }
+}
+
+impl Look {
+    /// The tint Advanced's compose pass takes: the brightness is in it, as
+    /// linear light.
+    pub fn compose_tint(&self) -> [f32; 3] {
+        let k = self.brightness.powf(2.2) as f32;
+        self.tint.map(|c| c * k)
+    }
+
+    /// What Classic's finished frame is multiplied by, if by anything: the
+    /// sky cycle's tint, and in a player's own view (`own`: a portal's is
+    /// seen in one) a brightness below 1.
+    pub fn classic_frame(&self, own: bool) -> Option<[f32; 3]> {
+        let k = if own {
+            self.brightness.min(1.0) as f32
+        } else {
+            1.0
+        };
+        if k == 1.0 {
+            return self.classic_tint;
+        }
+        Some(self.classic_tint.unwrap_or([1.0; 3]).map(|c| c * k))
+    }
+
+    /// What Classic's lamps, sun, ambient light and fog are multiplied by: a
+    /// brightness above 1 (a finished frame can only be made darker).
+    pub fn classic_gain(&self) -> f32 {
+        self.brightness.max(1.0) as f32
     }
 }
 
@@ -668,6 +727,29 @@ mod tests {
     fn a_map_without_hd_values_has_the_default_look() {
         let hd = fio_sim::hd_sky::sky_settings(&fio_json::Map::new(), "");
         assert_eq!(Look::new(&hd, None), Look::default());
+    }
+
+    /// Every picture is as it was at a brightness of 1; below it Classic's
+    /// frame is darkened, above it its lights are brighter, never both.
+    #[test]
+    fn brightness_is_the_finished_pictures() {
+        let look = Look::default();
+        assert_eq!(look.compose_tint(), [1.0; 3]);
+        assert_eq!((look.classic_frame(true), look.classic_gain()), (None, 1.0));
+        let of = |brightness| Look {
+            brightness,
+            classic_tint: Some([1.0, 0.5, 0.5]),
+            ..Look::default()
+        };
+        let dark = of(0.5);
+        assert_eq!(dark.classic_frame(true), Some([0.5, 0.25, 0.25]));
+        assert_eq!(dark.classic_frame(false), Some([1.0, 0.5, 0.5]));
+        assert_eq!(dark.classic_gain(), 1.0);
+        // (0.5 to the power of 2.2.)
+        assert!((dark.compose_tint()[0] - 0.217_637_64).abs() < 1e-6);
+        let bright = of(1.5);
+        assert_eq!(bright.classic_frame(true), bright.classic_tint);
+        assert_eq!(bright.classic_gain(), 1.5);
     }
 
     /// Values printed by Python's `Environment` after `hd_graphics.apply`.

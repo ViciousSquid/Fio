@@ -8,6 +8,7 @@
 use crate::App;
 use fio_app::brush_shapes::Display;
 use fio_app::collision::VisMode;
+use fio_app::hd::Asked;
 use fio_sim::play_camera::CameraMode;
 
 macro_rules! view {
@@ -42,7 +43,10 @@ view! {
     fog_end: Option<f64>,
     fog_density: f64,
     fog_color: [f64; 3],
-    ambient: [f64; 3],
+    ambient: Option<[f64; 3]>,
+    brightness: Option<f64>,
+    contrast: Option<f64>,
+    exposure: Option<f64>,
     // Where the renderer is only asked by the command itself.
     shadows: Option<bool>,
     display: Display,
@@ -84,7 +88,10 @@ impl App {
             fog_end: v.fog_end(),
             fog_density: v.fog_density(),
             fog_color: v.fog_color(),
-            ambient: v.ambient(),
+            ambient: v.asked_ambient(),
+            brightness: self.scene.picture.brightness,
+            contrast: self.scene.picture.contrast,
+            exposure: self.scene.picture.exposure,
             shadows,
             display: self.ui.display,
             display_before: self.ui.display_before,
@@ -144,6 +151,11 @@ impl App {
         v.set_fog_density(was.fog_density);
         v.set_fog_color(was.fog_color);
         v.set_ambient(was.ambient);
+        self.scene.picture = Asked {
+            brightness: was.brightness,
+            contrast: was.contrast,
+            exposure: was.exposure,
+        };
         (self.ui.display, self.ui.display_before, self.ui.camera_mode) =
             (was.display, was.display_before, was.camera);
         self.scene.water_cheap = was.water_cheap;
