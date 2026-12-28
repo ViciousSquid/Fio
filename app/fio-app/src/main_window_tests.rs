@@ -490,3 +490,29 @@ fn a_camera_is_seen_through_for_five_seconds_or_until_escape() {
     w.frame(vec![]);
     assert_eq!((view(&w), w.app.seen_through()), (own, None));
 }
+
+/// The start's page has the Picture rows open, each once, on a map without
+/// any sky.
+#[test]
+fn the_player_starts_page_has_its_picture() {
+    let mut w = Window::new("picture");
+    w.app.edit(Command::Select(vec![ObjectRef::Thing(w.app.ed.world.things.handle(0))]));
+    w.app.ui.console_tab = false;
+    w.frame(vec![]);
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 4000.0));
+    let mut said = Vec::new();
+    for i in 0..3 {
+        w.app.sync_scene();
+        let app = &mut w.app;
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(1.0 + f64::from(i)), ..Default::default() };
+        let mut out = w.ctx.run_ui(input, |ui| app.draw_ui(ui));
+        out.textures_delta.clear();
+        said = out.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+            _ => None,
+        }).collect();
+    }
+    for label in ["Brightness:", "Exposure:", "Contrast:", "Ambient light:", "Ambient strength:"] {
+        assert_eq!(said.iter().filter(|t| *t == label).count(), 1, "{label} {said:?}");
+    }
+}
