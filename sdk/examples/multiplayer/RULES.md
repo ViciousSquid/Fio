@@ -88,7 +88,7 @@ Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from sh
 
 ## Rage
 
-A red power-up that shines red. DM Fan has two of them, DM Retro and Fortress one each. Its place counts down from 90.
+A red power-up that shines red. DM Fan has two of them, DM Retro and CTF Fortress one each. Its place counts down from 90.
 
 - **It lasts 8 seconds**, and ends when you die. You can have it together with Haste.
 - **Three times the damage** to others, with every weapon and the bite. Your own rockets hurt you as much as ever.

@@ -12856,7 +12856,7 @@
     "name": "Match",
     "id": "a1ce4d9e-6544-5464-8850-e1f3822a738f",
     "io_enabled": true,
-    "arena": "fortress",
+    "arena": "CTF_Fortress",
     "store_name": "match",
     "initial_data": {
      "clock": "0:00",

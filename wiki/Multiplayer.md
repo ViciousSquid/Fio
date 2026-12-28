@@ -16,9 +16,9 @@ Fio's first official extension: five kinds of match on six arenas, or on maps of
 | **DM Fan** | Deathmatch | 7 | A building site over a bottomless pit, before a giant fan |
 | **CTF Tunnel** | Capture the Flag | 7 | A boring machine broke into a cave |
 | **Crossfire** | Capture the Flag | 5 | Small, a flag at each end |
-| **Fortress** | Capture the Flag | 7 | Two keeps, a flag in each |
+| **CTF Fortress** | Flying Capture the Flag | 7 | Two fortresses, a flag in each |
 
-Every mode can be played in every arena. The number is how many bots suit it.
+CTF Fortress is for Flying CTF alone: it is in the list when that is the **MODE**. Every other arena can be played in every mode. The number is how many bots suit it.
 
 ## Keys
 
@@ -129,7 +129,7 @@ Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from sh
 
 ## Rage
 
-A red power-up that shines red. DM Fan has two of them, DM Retro and Fortress one each. Its place counts down from 90.
+A red power-up that shines red. DM Fan has two of them, DM Retro and CTF Fortress one each. Its place counts down from 90.
 
 - **It lasts 8 seconds**, and ends when you die. You can have it together with Haste.
 - **Three times the damage** to others, with every weapon and the bite. Your own rockets hurt you as much as ever.

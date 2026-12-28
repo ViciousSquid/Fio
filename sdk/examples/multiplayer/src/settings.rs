@@ -136,10 +136,19 @@ pub struct Arena {
     /// A few words on it, for the menu; there may be none.
     pub about: String,
     pub mode: Mode,
+    /// It is for that mode and no other.
+    pub only: bool,
     pub bots: usize,
     /// One of the player's own maps, which has nothing of ours: it is played
     /// with `maps/kit.json`.
     pub own: bool,
+}
+
+impl Arena {
+    /// `mode` can be played here.
+    pub fn takes(&self, mode: Mode) -> bool {
+        !self.only || self.mode == mode
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -221,7 +230,12 @@ pub fn arenas(text: &str) -> (Vec<Arena>, Vec<String>) {
         let read = (|| {
             let file = words.next()?.into();
             let mode = Mode::of(words.next()?)?;
-            let bots = words.next()?.parse().ok().filter(|n| *n <= MOST_BOTS)?;
+            let mut next = words.next()?;
+            let only = next == "only";
+            if only {
+                next = words.next()?;
+            }
+            let bots = next.parse().ok().filter(|n| *n <= MOST_BOTS)?;
             let title = words.collect::<Vec<_>>().join(" ");
             let (title, about) = title.split_once(':').unwrap_or((&title, ""));
             Some(Arena {
@@ -229,6 +243,7 @@ pub fn arenas(text: &str) -> (Vec<Arena>, Vec<String>) {
                 title: title.trim().into(),
                 about: about.trim().into(),
                 mode,
+                only,
                 bots,
                 own: false,
             })
@@ -253,6 +268,7 @@ pub fn own_maps(text: &str) -> impl Iterator<Item = Arena> + '_ {
         title: title(file),
         about: "From your maps folder".into(),
         mode: Mode::Free,
+        only: false,
         bots: 4,
         own: true,
     })
@@ -394,8 +410,23 @@ impl Settings {
         }
         match row {
             "Game" => self.game = of(With::ALL, at),
-            "Mode" => self.mode = of(Mode::ALL, at),
-            "Arena" => self.choose(at, arenas),
+            "Mode" => {
+                self.mode = of(Mode::ALL, at);
+                // Away from an arena that is not for it: to one made for it.
+                if arenas.get(self.arena).is_some_and(|a| !a.takes(self.mode)) {
+                    let best = |a: &Arena| a.mode.on_foot() == self.mode.on_foot();
+                    let open = self.open(arenas);
+                    let made = open.iter().find(|&&i| best(&arenas[i])).or(open.first());
+                    if let Some(&to) = made {
+                        self.choose(to, arenas);
+                    }
+                }
+            }
+            "Arena" => {
+                if let Some(&to) = self.open(arenas).get(at) {
+                    self.choose(to, arenas);
+                }
+            }
             "Bots" => self.bots = at.min(MOST_BOTS),
             "Kinds" => self.mixed = at > 0,
             "Skill" => self.skill = of(&SKILLS, at),
@@ -410,13 +441,19 @@ impl Settings {
         true
     }
 
+    /// The arenas that the mode can be played in, by their places in the list.
+    pub fn open(&self, arenas: &[Arena]) -> Vec<usize> {
+        let all = arenas.iter().enumerate();
+        all.filter(|(_, a)| a.takes(self.mode)).map(|(i, _)| i).collect()
+    }
+
     fn choose(&mut self, arena: usize, arenas: &[Arena]) {
         let Some(to) = arenas.get(arena).filter(|_| arena != self.arena) else {
             return;
         };
         self.arena = arena;
-        // As many bots as it is best with. The mode stays: every arena can be
-        // played in each. (Nobody has said how many are best in a map of the
+        // As many bots as it is best with. The mode stays: every arena in the
+        // menu can be played in it. (Nobody has said how many are best in a map of the
         // player's own.)
         if !to.own {
             self.bots = to.bots;
@@ -455,11 +492,14 @@ impl Settings {
             let humans = loud(["1", "2, split screen"].into_iter());
             rows.push(pick("Humans", "PLAYERS HERE", humans, self.humans - 1));
         }
-        let titles = (0..arenas.len().max(self.arena + 1)).map(|i| {
-            let title = arenas.get(i).map_or("This map", |a| &a.title);
-            title.to_uppercase()
-        });
-        rows.push(pick("Arena", "ARENA", titles.collect(), self.arena));
+        let open = self.open(arenas);
+        let mut titles: Vec<_> = open.iter().map(|&i| arenas[i].title.to_uppercase()).collect();
+        let at = open.iter().position(|&i| i == self.arena);
+        if at.is_none() {
+            titles.push("THIS MAP".into());
+        }
+        let at = at.unwrap_or(open.len());
+        rows.push(pick("Arena", "ARENA", titles, at));
         let modes = loud(Mode::ALL.iter().map(|m| m.title()));
         rows.push(pick("Mode", "MODE", modes, place(Mode::ALL, self.mode)));
         if self.teams() {
@@ -560,7 +600,7 @@ mod tests {
         );
         assert_eq!(s.time_limit, 15 * 60);
         assert_eq!(arenas("a free 2 A b\nc free\nd what 1 D\n").1.len(), 2);
-        assert_eq!(shipped().len(), 6);
+        assert_eq!(shipped().len(), 5);
     }
 
     #[test]
@@ -644,6 +684,7 @@ mod tests {
     #[test]
     fn own_maps_go_on_where_the_arenas_end() {
         let mut arenas = shipped();
+        arenas.retain(|a| !a.only);
         let first = arenas.len();
         arenas.extend(own_maps("My hall\n_SHOWCASE\nold/key__test\n"));
         let titles: Vec<_> = arenas[first..].iter().map(|a| &a.title[..]).collect();
@@ -659,6 +700,29 @@ mod tests {
         assert_eq!((s.arena, s.mode, s.bots), (first + 1, Mode::Teams, 7));
         s.set_row("Arena", 99, &arenas);
         assert_eq!(s.arena, first + 1);
+    }
+
+    /// CTF Fortress is for flyers with flags: in the other modes it is not in
+    /// the list, and who goes on to one of them goes on to another arena.
+    #[test]
+    fn an_arena_for_one_mode_is_in_the_list_in_that_mode_only() {
+        let arenas = shipped();
+        let titles = |s: &Settings| match s.rows(&arenas).remove(1).shown {
+            Shown::Pick { options, chosen } => (options.clone(), options[chosen].clone()),
+            other => panic!("{other:?}"),
+        };
+        let fortress = "CTF FORTRESS".to_string();
+        let mut s = Settings::default();
+        for (at, mode) in Mode::ALL.iter().enumerate() {
+            s.set_row("Mode", at, &arenas);
+            let there = titles(&s).0.contains(&fortress);
+            assert_eq!(there, *mode == Mode::FlyingFlags, "{mode:?}");
+        }
+        let last = titles(&s).0.iter().position(|t| *t == fortress).unwrap();
+        s.set_row("Arena", last, &arenas);
+        assert_eq!((titles(&s).1, s.bots), (fortress, 7));
+        s.set_row("Mode", 2, &arenas);
+        assert_eq!((titles(&s).1, s.mode), ("CTF TUNNEL".into(), Mode::Flags));
     }
 
     /// The list has them all; a map that is none of them stands at the end.

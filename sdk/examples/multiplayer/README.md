@@ -6,12 +6,12 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | | |
 |---|---|
 | `maps/crossfire.json` | Small, with a flag at each end |
-| `maps/fortress.json` | Two keeps with an upper floor, a flag in each |
+| `maps/CTF_Fortress.json` | Two fortresses, a flag in each, for flyers |
 | `maps/kit.json` | What the game needs in a map of the player's own: the screens, the LogicStates and eight bots. No rooms |
 | `maps/*.jpg` | Their pictures, for the menu: a picture beside the map, by its name |
 | `navigation/*.json` | The ways round them (**Tools > Navigation**) |
 | `game/data/match.txt` | What a match is like until the menu says otherwise |
-| `game/data/arenas.txt` | The arenas of the menu, with what each is made for |
+| `game/data/arenas.txt` | The arenas of the menu, with what each is made for; `only` after the mode keeps an arena to that mode, as CTF Fortress to `flying_flags` |
 | `game/data/maps.txt` | Empty: Fio puts the names of the player's own maps in it |
 | `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
 | `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
@@ -65,7 +65,7 @@ All of them, with the numbers, are in [RULES.md](RULES.md).
 * **Haste** (a Prop called `Haste`, *Collect as* **Event only**): twice as fast on foot, in the air and with a weapon, for 10 seconds. It
   is back after its **Respawn time**, 60 seconds here, and its place counts them.
 * **Rage** (a Prop called `Rage`, *Collect as* **Event only**, picture `assets/sprites/multiplayer/rage.webp`): three times the damage for 8
-  seconds, with a scream. The game makes it shine red. DM Fan has two, DM Retro and Fortress one each.
+  seconds, with a scream. The game makes it shine red. DM Fan has two, DM Retro and CTF Fortress one each.
 * `skill` is `easy`, `normal` or `hard`, `mixed` says whether half of the bots fly in the modes on foot.
 * The bots know the weapons: the pistol never runs out, the shotgun is for close by, rockets are for far away. They fetch
   a weapon they lack, health when hurt, and shells or rockets when those run low and they have the weapon for them.
@@ -149,7 +149,7 @@ FIO_TRAIN=train FIO_TRAIN_OUT=/tmp/brain.txt cargo test --release -p fio-app --b
 | `FIO_TRAIN_ROUNDS` | How often each arena is played (1). For `compare`, 12 or more |
 | `FIO_TRAIN_SEED` | Other luck. Compare with a seed that was not trained with |
 | `FIO_TRAIN_FLYING` | Set to anything: the flying modes instead of those on foot |
-| `FIO_TRAIN_WHERE` | Other places to play in, a map and a mode each: `DM_Retro free, fortress flags` |
+| `FIO_TRAIN_WHERE` | Other places to play in, a map and a mode each: `DM_Retro free, CTF_Fortress flying_flags` |
 | `FIO_TRAIN_ARENAS` | A folder with `maps` and `navigation` (and `assets`) of arenas that are not in the package |
 | `FIO_TRAIN_MORE` | Set to anything: `practice` goes on from what they know already, not from nothing |
 | `FIO_TRAIN_PLAYERS` | Matches at once (4) |

@@ -5946,10 +5946,10 @@
    ],
    "properties": {
     "type": "logic_command",
-    "name": "To Fortress",
+    "name": "To CTF Fortress",
     "id": "5bf9cc02-3689-5472-a8f6-f0c2f664ed7e",
     "io_enabled": true,
-    "command": "map fortress"
+    "command": "map CTF_Fortress"
    },
    "io_connections": []
   },

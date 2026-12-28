@@ -318,9 +318,9 @@ fn go(a: &mut App, who: &str, [x, y, z]: [f64; 3]) {
 fn the_package_has_every_arena_and_what_it_needs() {
     let _one = one_package();
     let dir = folder("multiplayer-whole");
-    for map in ["DM_Retro", "fortress"] {
+    for map in ["DM_Retro", "CTF_Fortress"] {
         let names = PackageSession::open(&whole(&dir, map, &[])).unwrap().names;
-        for arena in ["DM_Retro", "crossfire", "fortress"] {
+        for arena in ["DM_Retro", "crossfire", "CTF_Fortress"] {
             assert!(names.contains(&*format!("maps/{arena}.json")), "{names:?}");
             assert!(
                 names.contains(&*format!("navigation/{arena}.json")),
@@ -356,7 +356,7 @@ fn the_package_has_every_arena_and_what_it_needs() {
 #[test]
 fn bots_can_get_everywhere_in_every_arena() {
     use fio_nav::distance;
-    for map in ["courtyard", "crossfire", "fortress"] {
+    for map in ["courtyard", "crossfire", "CTF_Fortress"] {
         let file = example("multiplayer").join(format!("maps/{map}.json"));
         let doc = fio_json::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
         let w = fio_world::World::from_level(&doc).unwrap();
@@ -976,26 +976,26 @@ fn another_arena_goes_on_with_what_was_chosen() {
     // An arena made for flags is as good for a deathmatch: the mode stays.
     choose_arena(&mut a, "CTF TUNNEL");
     assert_eq!(set_to(&mut a, "MODE").as_deref(), Some("DEATHMATCH"));
-    choose_arena(&mut a, "FORTRESS");
+    choose_arena(&mut a, "CROSSFIRE");
     turn(&mut a, "MODE", "More");
     turn(&mut a, "MODE", "More");
     let shown: Vec<_> = ["ARENA", "MODE", "BOTS"]
         .map(|r| set_to(&mut a, r).unwrap())
         .into();
-    assert_eq!(shown, ["FORTRESS", "CAPTURE THE FLAG", "7"]);
+    assert_eq!(shown, ["CROSSFIRE", "CAPTURE THE FLAG", "5"]);
     turn(&mut a, "BOTS", "Less");
     press(&mut a, "Next");
     press(&mut a, "Play");
     a.poll_saves(true);
     run(&mut a, 30);
     assert!(a.playing(), "{}", a.ui.status);
-    assert_eq!(arena(&a), "fortress");
+    assert_eq!(arena(&a), "crossfire");
     assert_eq!(set_to(&mut a, "MODE"), None);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
         Some("Orange 0 : 0 Avocado, of 10")
     );
-    assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 6);
+    assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 4);
     assert!(
         state(&mut a).contains("now\tskill hard"),
         "{}",
@@ -1003,7 +1003,7 @@ fn another_arena_goes_on_with_what_was_chosen() {
     );
     // R stays there, and the way back is as good.
     tap(&mut a, KeyCode::KeyR);
-    assert_eq!(arena(&a), "fortress");
+    assert_eq!(arena(&a), "crossfire");
     tap(&mut a, KeyCode::KeyM);
     choose_arena(&mut a, "COURTYARD");
     press(&mut a, "Next");
@@ -1097,9 +1097,13 @@ fn bots_play_every_arena_as_it_is_meant() {
     for (map, bots, frags, captures) in [
         ("courtyard", "4", 10, 0),
         ("crossfire", "6", 10, 1),
-        ("fortress", "8", 8, 1),
+        ("CTF_Fortress", "8", 8, 1),
     ] {
-        let mode = if captures > 0 { "flags" } else { "free" };
+        let mode = match map {
+            "crossfire" => "flags",
+            "CTF_Fortress" => "flying_flags",
+            _ => "free",
+        };
         let mut a = package(
             &dir,
             map,
@@ -1147,7 +1151,7 @@ fn everybody_flies_in_the_flying_modes() {
     for (map, mode, seconds, ceiling) in [
         ("courtyard", "flying", 60, 384.0),
         ("crossfire", "flying_flags", 90, 384.0),
-        ("fortress", "flying_flags", 90, 512.0),
+        ("CTF_Fortress", "flying_flags", 90, 512.0),
     ] {
         let rules = [
             ("menu", "no"),
@@ -1301,7 +1305,7 @@ fn a_fence_stands_only_while_there_are_flags() {
         let text =
             std::fs::read_to_string(&rules).unwrap() + &format!("menu no\nmode {mode}\nbots 0\n");
         std::fs::write(rules, text).unwrap();
-        let file = project.join("maps/fortress.json");
+        let file = project.join("maps/crossfire.json");
         let mut map = fio_json::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
         let add = |map: &mut Value, list: &str, what: &str| {
             let list = map.as_object_mut().unwrap().get_mut(list).unwrap();
@@ -1309,7 +1313,7 @@ fn a_fence_stands_only_while_there_are_flags() {
             list.push(fio_json::parse(what).unwrap());
         };
         let nav: Value = fio_json::parse(
-            &std::fs::read_to_string(project.join("navigation/fortress.json")).unwrap(),
+            &std::fs::read_to_string(project.join("navigation/crossfire.json")).unwrap(),
         )
         .unwrap();
         let first = |key: &str| {
@@ -1915,7 +1919,7 @@ fn a_match_of_bots_is_spectated_from_the_menu() {
 fn a_match_that_is_over_is_seen_from_the_arenas_camera() {
     let _one = one_package();
     let dir = folder("multiplayer-end");
-    for arena in ["courtyard", "crossfire", "fortress"] {
+    for arena in ["courtyard", "crossfire", "CTF_Fortress"] {
         let rules = [("menu", "no"), ("bots", "2"), ("time_limit", "3")];
         let mut a = package(&dir, arena, &rules);
         run(&mut a, SECOND);

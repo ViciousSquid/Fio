@@ -224,7 +224,7 @@
       "Shotgun North": 21
      }
     },
-    "fortress": {
+    "CTF_Fortress": {
      "knowledge": 45,
      "visited": 9,
      "knows": {
@@ -474,7 +474,7 @@
       "Shotgun North": 23
      }
     },
-    "fortress": {
+    "CTF_Fortress": {
      "knowledge": 45,
      "visited": 9,
      "knows": {
@@ -729,7 +729,7 @@
       "Shotgun North": 34
      }
     },
-    "fortress": {
+    "CTF_Fortress": {
      "knowledge": 45,
      "visited": 9,
      "knows": {
@@ -979,7 +979,7 @@
       "Shotgun North": 18
      }
     },
-    "fortress": {
+    "CTF_Fortress": {
      "knowledge": 45,
      "visited": 9,
      "knows": {
@@ -1219,7 +1219,7 @@
       "Shotgun North": 9
      }
     },
-    "fortress": {
+    "CTF_Fortress": {
      "knowledge": 45,
      "visited": 9,
      "knows": {
@@ -1458,7 +1458,7 @@
       "Shotgun North": 17
      }
     },
-    "fortress": {
+    "CTF_Fortress": {
      "knowledge": 45,
      "visited": 9,
      "knows": {
@@ -1695,7 +1695,7 @@
       "Shotgun North": 24
      }
     },
-    "fortress": {
+    "CTF_Fortress": {
      "knowledge": 45,
      "visited": 9,
      "knows": {
@@ -1947,7 +1947,7 @@
       "Shotgun North": 19
      }
     },
-    "fortress": {
+    "CTF_Fortress": {
      "knowledge": 45,
      "visited": 9,
      "knows": {

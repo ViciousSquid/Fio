@@ -646,6 +646,9 @@ impl Multiplayer {
         }
         self.told = TEAMS.map(|team| of_team(fio, "logic_state", &team, "knows"));
         self.settings.arena = place.unwrap_or(self.arenas.len());
+        if let Some(only) = place.map(|i| &self.arenas[i]).filter(|a| a.only) {
+            self.settings.mode = only.mode;
+        }
         self.chosen = self.settings.clone();
         // (One that plays a cutscene or follows a path is no such view.)
         let says = |c: Object, key: &str| fio.property(c, key).unwrap_or_default();
@@ -1633,7 +1636,8 @@ impl Multiplayer {
         line("ArenaPick", "ArenaPicture", self.chosen.arena, [x, y, w, h]);
         put("ArenaArrow", [x + w - 46, y + h / 2 - 11, 26, 22]);
         let Some(from) = self.listed else { return };
-        let all = self.arenas.len();
+        let open = self.chosen.open(&self.arenas);
+        let all = open.len();
         let (top, seen) = (y + h + 6, all.min(ARENAS_SHOWN));
         let high = ((TOP + ROOM - top) / seen.max(1)).min(ARENA);
         // (Room for the two buttons, when there are more.)
@@ -1641,14 +1645,15 @@ impl Multiplayer {
         for n in 0..seen {
             let button = format!("Arena{}", n + 1);
             let at = [x, top + n * high, w, high - 4];
-            line(&button, &format!("{button}Picture"), from + n, at);
+            line(&button, &format!("{button}Picture"), open[from + n], at);
         }
         if all > seen {
             let half = seen * high / 2;
             put("ArenaUp", [x + w + 6, top, 54, half - 4]);
             put("ArenaDown", [x + w + 6, top + half, 54, half - 4]);
         }
-        if let Some(n) = self.chosen.arena.checked_sub(from).filter(|n| *n < seen) {
+        let chosen = open.iter().position(|&i| i == self.chosen.arena);
+        if let Some(n) = chosen.and_then(|n| n.checked_sub(from)).filter(|n| *n < seen) {
             fio.input(menu, "ChooseCharacter", &format!("Arena{}", n + 1));
         }
     }
@@ -1823,10 +1828,12 @@ impl Multiplayer {
     fn pressed(&mut self, fio: &Fio, button: &str) {
         // The list of arenas: it closes on whatever else is pressed.
         let open = self.listed.take();
-        let last = self.arenas.len().saturating_sub(ARENAS_SHOWN);
+        let all = self.chosen.open(&self.arenas);
+        let last = all.len().saturating_sub(ARENAS_SHOWN);
         match (button, open) {
             ("ArenaPick", None) => {
-                self.listed = Some(self.chosen.arena.saturating_sub(2).min(last));
+                let at = all.iter().position(|&i| i == self.chosen.arena).unwrap_or(all.len());
+                self.listed = Some(at.saturating_sub(2).min(last));
                 return self.show_menu(fio);
             }
             ("ArenaPick", _) => return self.show_menu(fio),

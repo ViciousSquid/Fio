@@ -252288,10 +252288,10 @@
    ],
    "properties": {
     "type": "logic_command",
-    "name": "To Fortress",
+    "name": "To CTF Fortress",
     "id": "f95d8512-1c12-5821-99aa-59754a66f107",
     "io_enabled": true,
-    "command": "map fortress"
+    "command": "map CTF_Fortress"
    },
    "io_connections": []
   },

@@ -252,7 +252,7 @@ fn all(players: &mut [Player], matches: &[Match]) -> Vec<f64> {
 const WHERE: [(&str, &str); 5] = [
     ("DM_Retro", "free"),
     ("crossfire", "flags"),
-    ("fortress", "flags"),
+    ("CTF_Fortress", "flags"),
     ("DM_Retro", "teams"),
     ("crossfire", "free"),
 ];
@@ -261,13 +261,13 @@ const WHERE: [(&str, &str); 5] = [
 const WHERE_FLYING: [(&str, &str); 5] = [
     ("DM_Retro", "flying"),
     ("crossfire", "flying_flags"),
-    ("fortress", "flying_flags"),
-    ("fortress", "flying"),
+    ("CTF_Fortress", "flying_flags"),
+    ("CTF_Fortress", "flying"),
     ("crossfire", "flying"),
 ];
 
 /// Where they play instead, if `FIO_TRAIN_WHERE` says: `DM_Retro free,
-/// fortress flags`.
+/// CTF_Fortress flying_flags`.
 fn elsewhere() -> Option<Vec<(&'static str, &'static str)>> {
     let said: &'static str = std::env::var("FIO_TRAIN_WHERE").ok()?.leak();
     let one = |w: &'static str| w.trim().split_once(' ').expect("a map and a mode");
@@ -287,11 +287,11 @@ fn places() -> Vec<(&'static str, &'static str)> {
 /// Each arena as long as the next, in the mode it is best with and another.
 const PRACTICE: [(&str, &str); 11] = [
     ("crossfire", "flags"),
-    ("fortress", "flags"),
+    ("CTF_Fortress", "flags"),
     ("crossfire", "teams"),
-    ("fortress", "teams"),
+    ("CTF_Fortress", "teams"),
     ("crossfire", "flying_flags"),
-    ("fortress", "flying_flags"),
+    ("CTF_Fortress", "flying_flags"),
     ("CTF_Tunnel", "flags"),
     ("CTF_Tunnel", "flying_flags"),
     ("DM_Retro", "free"),
