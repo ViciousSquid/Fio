@@ -12,6 +12,7 @@ use crate::turn::{self, Foot, Pull, Turned, UPS};
 use crate::{mix, Node, P3};
 use fio_math::DVec3;
 use fio_geometry::kinds::{self, PASS_MONSTERS};
+use fio_geometry::patch;
 use fio_json::{Map, Value};
 use fio_physics::classify;
 use fio_physics::gravity_volumes::{volume_bounds, Volume, AFFECTS_MONSTERS};
@@ -405,6 +406,9 @@ impl Scene {
         let mut services = None;
         for r in 0..b.len() {
             let rec = &b.records[r];
+            if patch::is_curve(rec) && patch::collides(rec) && !on(rec, "hidden") && !on(rec, "disabled") {
+                scene.add_curve(b.ids[r].to_string(), text(rec, "name").to_string(), rec);
+            }
             if on(rec, "is_gravity_volume") && !on(rec, "disabled") {
                 let v = Volume::new(b.handle(r), rec, volume_bounds(rec, &solver));
                 if v.affects & AFFECTS_MONSTERS != 0 && v.size.is_finite() {
@@ -457,6 +461,40 @@ impl Scene {
             });
         }
         scene
+    }
+
+    /// A solid curve: the triangles a player meets of it, each a thin slab
+    /// behind its face.
+    fn add_curve(&mut self, id: String, name: String, rec: &Map) {
+        const THICK: f64 = 6.0;
+        for (v, n) in patch::collision_triangles(rec) {
+            let mid = (v[0] + v[1] + v[2]) / 3.0;
+            let mut planes = vec![[n.x, n.y, n.z, n.dot(v[0])], [-n.x, -n.y, -n.z, THICK - n.dot(v[0])]];
+            for k in 0..3 {
+                let side = (v[(k + 1) % 3] - v[k]).cross(n);
+                let long = side.length();
+                if long < 1e-6 {
+                    continue;
+                }
+                let out = side / long * if side.dot(v[k] - mid) < 0.0 { -1.0 } else { 1.0 };
+                planes.push([out.x, out.y, out.z, out.dot(v[k])]);
+            }
+            let all = v.iter().flat_map(|p| [*p, *p - n * THICK]);
+            let (lo, hi) = all.fold((DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)), |(l, h), p| (l.min(p), h.max(p)));
+            self.add(Solid {
+                id: id.clone(),
+                name: name.clone(),
+                lo: lo.to_array(),
+                hi: hi.to_array(),
+                planes,
+                is_door: false,
+                is_mover: false,
+                key: String::new(),
+                locked: false,
+                line: Line::default(),
+                service: None,
+            });
+        }
     }
 
     /// Go round these, too.

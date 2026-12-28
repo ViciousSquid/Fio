@@ -5,6 +5,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **CTF_Tunnel's north cave is new.** A low rock vault with a narrow hole full of blinding light, a shaft of sun and hanging green. The crane and its tower are gone, and stones from the floor and the roof stand where the fence was: see and shoot between them, but not walk through. The boring machine is closed in by rock, every pickup has a lamp on the wall pointing at it, and one health and one ammo pickup float high up for flyers
+- Scouts go round solid curved surfaces, as players do. Before, a flying scout went straight through a curved ceiling
 - CTF_Tunnel: the invisible "Clip roof" brushes that hung far below the ceilings are gone, so flyers can use the whole height
 - **Bodies, shots and signs are drawn in the right order.** What is nearer covers what is behind it, however many bodies lie about. Example: a body at the far end of a corridor no longer shows in front of the bot before you.
 - **The level generator makes multiplayer arenas.** **Tools > Procedural Map Generator** has a **Multiplayer** tab: roll arenas with several floors for Free for All or Capture the Flag, see a picture of each, and accept the one you like. Then drag its sections, which snap together where their openings match, or add prefabs. Example: a small Capture the Flag arena with two floors. [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)

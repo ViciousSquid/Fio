@@ -216,6 +216,26 @@ fn round_the_furniture() {
     assert_eq!(scene.way(&nav.meshes[0], [0.0, 0.0, -300.0], [0.0, 0.0, 300.0]).stopped_by, "m");
 }
 
+/// A solid curve across the room's middle but for a gap at one end is in a
+/// scout's way as a wall is; one that is not solid is not.
+#[test]
+fn round_a_solid_curve() {
+    let wall = |solid: bool| {
+        // a low vault from x -800 to 600, 80 wide and 200 high
+        let row = |z: f64, y: f64| format!("[-700.0,{y:?},{z:?}],[0.0,{y:?},{z:?}],[700.0,{y:?},{z:?}]");
+        let points = [row(40.0, -10.0), row(0.0, 400.0), row(-40.0, -10.0)].join(",");
+        let patch = format!(r#","patch":{{"width":3,"height":3,"points":[{points}],"subdivisions":4,"solid":{solid}}}"#);
+        yard(START, &[brush("curve", [-800.0, -10.0, -40.0], [600.0, 200.0, 40.0], &patch).replace(r#""pos":[-100.0,95.0,0.0]"#, r#""pos":[-100.0,0.0,0.0]"#)], &[])
+    };
+    let past = |solid| {
+        let (nav, scene, _) = people(&wall(solid));
+        sound(&nav, "Walkers", &scene, &[START_FEET.into(), [-500.0, 0.0, 500.0].into()]);
+        route(&nav, &nav.meshes[0].id, START_FEET, [-500.0, 0.0, 500.0], &scene).unwrap().length
+    };
+    assert!(past(true) > 2_000.0, "{}", past(true));
+    assert!(past(false) < 1_300.0, "{}", past(false));
+}
+
 /// What a scout of that mesh did not get to, and what is told of it.
 fn not_reached(w: &World, mesh: &str) -> (Navigation, Vec<Missed>, Vec<Suggestion>) {
     let (scene, mut nav) = (Scene::of(w, None), Navigation::default());
