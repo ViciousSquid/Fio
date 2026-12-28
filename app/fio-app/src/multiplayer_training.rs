@@ -279,10 +279,9 @@ fn elsewhere() -> Option<Vec<(&'static str, &'static str)>> {
 fn places() -> Vec<(&'static str, &'static str)> {
     elsewhere().unwrap_or_else(|| {
         match std::env::var("FIO_TRAIN_FLYING") {
-            Ok(_) => WHERE_FLYING,
-            Err(_) => WHERE,
+            Ok(_) => WHERE_FLYING.to_vec(),
+            Err(_) => WHERE.to_vec(),
         }
-        .to_vec()
     })
 }
 

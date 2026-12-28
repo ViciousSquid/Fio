@@ -92,6 +92,8 @@ const EASE_OUT: f64 = 6.0;
 const HIDE_NEAR: f64 = 56.0;
 /// The marine's height, in hulls (its pictures are two wide to three high).
 const MARINE_TALL: f64 = 1.1;
+/// How high and wide a player who is a flyer is: as the flying monsters are.
+pub const FLYER: f64 = 160.0;
 /// How far the aim is followed for the crosshair.
 const AIM_REACH: f64 = 8192.0;
 
@@ -167,6 +169,7 @@ fn marine_of(
     camera: &Eye,
     firing: bool,
     dead: bool,
+    flyer: bool,
 ) -> Option<Body> {
     let near = norm(add(camera.pos, scale(eye.pos, -1.0)));
     if near <= HIDE_NEAR {
@@ -177,11 +180,14 @@ fn marine_of(
     let up = player.view_up.unwrap_or([0.0, 1.0, 0.0]);
     let middle = add(eye.pos, scale(up, -player.view_height()));
     let hull = f64::from(player.half.y) * 2.0;
-    let height = hull * MARINE_TALL;
+    let (wide, height) = match flyer {
+        true => (FLYER, FLYER),
+        false => (player.stand_height * MARINE_TALL * (2.0 / 3.0), hull * MARINE_TALL),
+    };
     Some(Body {
         pos: add(middle, scale(up, (height - hull) * 0.5)),
         angle: eye.angle,
-        size: [player.stand_height * MARINE_TALL * (2.0 / 3.0), height],
+        size: [wide, height],
         up,
         alpha: ((near - HIDE_NEAR) / HIDE_NEAR).min(1.0),
         pose: Pose::Marine {
@@ -514,7 +520,7 @@ impl PlaySession {
     }
 
     fn marine(&self, p: &PlayerSlot, eye: &Eye, camera: &Eye) -> Option<Body> {
-        marine_of(&p.body, eye, camera, self.firing(p), p.vitals.dead)
+        marine_of(&p.body, eye, camera, self.firing(p), p.vitals.dead, p.arms.is_mouth())
     }
 
     /// `_draw_overhead_sprite`: a square on the ground under the player.

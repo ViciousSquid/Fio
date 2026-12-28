@@ -32,6 +32,12 @@ impl Sphere {
         }
     }
 
+    /// A flying monster's of the size a player who is a flyer has.
+    pub const FLYER: Sphere = Sphere {
+        sprite_height: crate::play_camera::FLYER,
+        radius: crate::play_camera::FLYER * 0.75,
+    };
+
     /// Centre and radius for a monster at `pos`.
     pub fn at(&self, pos: [f64; 3]) -> ([f64; 3], f64) {
         let feet_y = pos[1] - self.sprite_height * 0.5;

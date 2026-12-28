@@ -672,10 +672,7 @@ impl PlaySession {
             if p.vitals.dead || Some(p.id) == ignored {
                 continue;
             }
-            let (at, half) = (p.pos(), crate::portals::Portals::player_half(&p.body));
-            let lo = std::array::from_fn(|k| at[k] - half[k]);
-            let hi = std::array::from_fn(|k| at[k] + half[k]);
-            if let Some(at) = crate::combat::ray_box(o, d, lo, hi).filter(|at| *at < far) {
+            if let Some(at) = crate::combat::ray_player(o, d, p).filter(|at| *at < far) {
                 (far, met) = (at, Some(word_at(self, place)));
             }
         }

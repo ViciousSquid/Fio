@@ -856,6 +856,13 @@ pub struct Sprites {
     /// (`PlaySession::pits`).
     pub pits: Vec<fio_sim::swallow::Pit>,
     imploding: Vec<Imploding>,
+    /// Everybody in Play as last drawn alive, by row as `winged`: who is
+    /// blown to pieces swells up from there.
+    stood: std::collections::BTreeMap<u32, SpriteInstance>,
+    /// Those who burst, and since when.
+    bursting: Vec<(SpriteInstance, f64)>,
+    /// The time of the last of `Explosions::gibs` that was looked at.
+    burst_at: f64,
     beat: u64,
     pictures_version: u64,
     /// Seen from straight above (Overhead): the monsters lie flat, in their
@@ -1076,6 +1083,11 @@ impl Sprites {
             };
             if look.beats() {
                 self.winged.insert(PLAYER_SLOT - f.player, sprite);
+            }
+            if lies {
+                self.stood.remove(&row);
+            } else if !dead && !ground {
+                self.stood.insert(row, sprite);
             }
             if lies {
                 if self.in_a_pit(&sprite) {
@@ -1318,6 +1330,7 @@ impl Sprites {
                 .collect();
         }
         anew(&mut self.winged, now);
+        anew(&mut self.stood, now);
         anew(&mut self.living, now);
         anew(&mut self.sinking, now);
         anew(&mut self.lying, now);
@@ -1708,6 +1721,7 @@ impl Sprites {
         let who = kind.filter(|_| play && !above);
         let who = who.and_then(|k| self.monster_by_recipe.get(k)?.clone());
         let mut lies = false;
+        let alive = matches!(who, Some((_, false)));
         if let Some((path, dead)) = who {
             match (dead, tex) {
                 (true, _) => match self.sinks(row, &path, size) {
@@ -1797,6 +1811,11 @@ impl Sprites {
         };
         if winged {
             self.winged.insert(row, sprite);
+        }
+        if lies {
+            self.stood.remove(&row);
+        } else if alive {
+            self.stood.insert(row, sprite);
         }
         if lies {
             if self.in_a_pit(&sprite) {
@@ -2140,6 +2159,9 @@ impl Sprites {
         let Some(s) = session else {
             self.winged.clear();
             self.imploding.clear();
+            self.stood.clear();
+            self.bursting.clear();
+            self.burst_at = 0.0;
             self.living.clear();
             self.sinking.clear();
             self.forget_bodies();
@@ -2441,6 +2463,26 @@ impl Sprites {
             }
             (0.0..1.0).contains(&gone)
         });
+        // Whoever is blown to pieces swells up and bursts.
+        let gibs = &s.explosions.gibs;
+        for (at, when) in gibs.iter().filter(|g| g.1 > self.burst_at) {
+            let far = |of: &SpriteInstance| {
+                (0..3).map(|k| (at[k] - f64::from(of.pos[k])).powi(2)).sum::<f64>()
+            };
+            let who = self.stood.iter().map(|(row, of)| (far(of), *row));
+            let who = who.min_by(|a, b| a.0.total_cmp(&b.0));
+            let who = who.filter(|w| w.0 < BURST_NEAR * BURST_NEAR);
+            let of = who.and_then(|w| self.stood.remove(&w.1));
+            self.bursting.extend(of.map(|of| (of, *when)));
+        }
+        self.burst_at = gibs.iter().map(|g| g.1).fold(self.burst_at.min(now), f64::max);
+        self.bursting.retain(|(of, born)| {
+            let on = (now - born) / BURSTS;
+            if (0.0..1.0).contains(&on) {
+                play.push(swollen(*of, on as f32));
+            }
+            on < 1.0
+        });
         for taken in &s.pickups.taken_in {
             let Some(row) = table.row(taken.coin) else {
                 continue;
@@ -2666,6 +2708,24 @@ pub fn alert_icon_pos(pos: [f64; 3], tall: f64, row: usize, clock: f64) -> [f32;
 
 /// How long an Angel takes to go in on itself when it dies, in seconds.
 const IMPLODES: f64 = 0.6;
+
+/// How long somebody who is blown to pieces swells up, in seconds.
+const BURSTS: f64 = 0.18;
+/// How far from where they were last drawn that may be.
+const BURST_NEAR: f64 = 72.0;
+
+/// `of` on its way (0 to 1) to bursting: ever faster it gets bigger, wider
+/// than high, and red; at the very end it is gone.
+fn swollen(of: SpriteInstance, on: f32) -> SpriteInstance {
+    let more = on * on;
+    let mut is = of;
+    is.size = [of.size[0] * (1.0 + 1.1 * more), of.size[1] * (1.0 + 0.6 * more)];
+    // (It stays on its feet for most of it.)
+    is.pos[1] += of.size[1] * 0.2 * more;
+    is.pick = [0.62, 0.02, 0.01, 0.75 * more];
+    is.alpha = of.alpha * (1.0 - ((on - 0.75) / 0.25).max(0.0));
+    is
+}
 
 /// An Angel that has died: how it was last drawn, and since when (`None`:
 /// not drawn yet).

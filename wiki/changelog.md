@@ -5,7 +5,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
-- **A new sound when somebody is blown to pieces**
+- **Whoever is blown to pieces swells up and bursts**, with a new sound. Everybody else who dies sinks down into a body, as before
+- **Flyers played by people are as big as the flying bots** in Multiplayer: 160 by 160, and as easy to hit. They were 110
 - **An alarm sounds when a flag is taken from its own place** in Multiplayer. Picking up a dropped flag makes no sound
 - **A captured flag is announced** in Multiplayer: everybody hears it, and reads for example "Orange team captured the flag!"
 - **Human bots are as big as human players** in Multiplayer: 110 tall. They were 192, and easier to hit

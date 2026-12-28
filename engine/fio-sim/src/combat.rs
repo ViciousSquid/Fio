@@ -640,6 +640,11 @@ impl Arms {
     }
 
     /// Whether slot 1 is the player's own mouth: while it is a flyer.
+    /// Whoever has it is a flyer, alive or not.
+    pub(crate) fn is_mouth(&self) -> bool {
+        self.mouth
+    }
+
     pub(crate) fn set_mouth(&mut self, on: bool) {
         if std::mem::replace(&mut self.mouth, on) && !on && !self.has(0) && self.active == Some(0) {
             // (What was in its slot goes with it.)
@@ -954,12 +959,9 @@ impl Gunfire {
         let me = cx.parts.players.id;
         let other = self.friendly_fire
             && cx.parts.players.iter().any(|p| {
-                let (at, half) = (p.pos(), crate::portals::Portals::player_half(&p.body));
-                let lo = std::array::from_fn(|k| at[k] - half[k]);
-                let hi = std::array::from_fn(|k| at[k] + half[k]);
                 p.id != me
                     && !p.vitals.dead
-                    && ray_box(origin, d, lo, hi).is_some_and(|t| t < reach)
+                    && ray_player(origin, d, p).is_some_and(|t| t < reach)
             });
         self.targets.refresh(cx.parts.world);
         let mut foes = self.targets.living(cx.parts.world).filter(|t| t.hostile);
@@ -1094,10 +1096,7 @@ impl Gunfire {
                     if p.id == shooter || p.vitals.dead {
                         continue;
                     }
-                    let (at, half) = (p.pos(), crate::portals::Portals::player_half(&p.body));
-                    let lo = std::array::from_fn(|k| at[k] - half[k]);
-                    let hi = std::array::from_fn(|k| at[k] + half[k]);
-                    let hit = ray_box(o, d, lo, hi).filter(|t| *t < ray.1.min(reach));
+                    let hit = ray_player(o, d, p).filter(|t| *t < ray.1.min(reach));
                     if let Some(t) = hit {
                         (ray.1, ray.2) = (t, None);
                         struck[k] = Some(p.id);
@@ -1574,16 +1573,19 @@ impl Gunfire {
             self.blasts.push(Some(armed));
         }
         // The players as they stand now: where each is, and who it is.
-        let mut targets = [([0.0; 3], 0u32); crate::players::MAX_PLAYERS];
+        // (A flyer is as easy to hit as a flying monster.)
+        let mut targets = [([0.0; 3], 0u32, 0.0); crate::players::MAX_PLAYERS];
         let mut n_targets = 0;
         for p in cx.parts.players.iter() {
             if !p.vitals.god_mode && !p.vitals.dead {
-                targets[n_targets] = (p.pos(), p.id);
+                targets[n_targets] = match p.arms.is_mouth() {
+                    true => (flyer_middle(p), p.id, PROJECTILE_MONSTER_RADIUS),
+                    false => (p.pos(), p.id, PROJECTILE_PLAYER_RADIUS),
+                };
                 n_targets += 1;
             }
         }
         let targets = &targets[..n_targets];
-        let player_radius_sq = PROJECTILE_PLAYER_RADIUS * PROJECTILE_PLAYER_RADIUS;
         let radius_sq = PROJECTILE_MONSTER_RADIUS * PROJECTILE_MONSTER_RADIUS;
         let sweep_sq = if delta > 0.0 {
             (PROJECTILE_SWEEP_STEP / delta) * (PROJECTILE_SWEEP_STEP / delta)
@@ -1651,12 +1653,12 @@ impl Gunfire {
                 .with(weapon)
                 .from(at);
             let own = side_of(&cx.monsters.ai, cx.parts.world, owner_id);
-            let struck = targets.iter().find(|(p, id)| {
+            let struck = targets.iter().find(|(p, id, radius)| {
                 let d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]];
-                d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq
+                d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < radius * radius
                     && hits_player(own, owner_id, *id, friendly)
             });
-            if let Some(place) = struck.and_then(|&(_, id)| cx.parts.players.place(id)) {
+            if let Some(place) = struck.and_then(|&(_, id, _)| cx.parts.players.place(id)) {
                 // `damage_source = at`: the side the hit came from.
                 crate::hits::hurt_player(
                     cx.parts.world,
@@ -1833,7 +1835,7 @@ impl Gunfire {
         i: usize,
         prev: [f64; 3],
         delta: f64,
-        targets: &[([f64; 3], u32)],
+        targets: &[([f64; 3], u32, f64)],
     ) -> bool {
         let store = &cx.monsters.combat.projectiles;
         let pos = store.pos[i];
@@ -1862,11 +1864,11 @@ impl Gunfire {
         let store = &cx.monsters.combat.projectiles;
         let owner_id = store.owner_id[i];
         let own = side_of(&cx.monsters.ai, cx.parts.world, owner_id);
-        for &(at, id) in targets {
+        for &(at, id, radius) in targets {
             if !hits_player(own, owner_id, id, self.friendly_fire) {
                 continue;
             }
-            if let Some(t) = ray_sphere(prev, u, at, PROJECTILE_PLAYER_RADIUS) {
+            if let Some(t) = ray_sphere(prev, u, at, radius) {
                 if t < best {
                     best = t;
                 }
@@ -2614,6 +2616,28 @@ impl Walls<'_> {
             None => (f64::INFINITY, None),
         }
     }
+}
+
+/// How far along a ray a player is hit: their hull, or for a flyer the same
+/// sphere as a flying monster of that size has.
+pub(crate) fn ray_player(o: [f64; 3], d: [f64; 3], p: &crate::players::PlayerSlot) -> Option<f64> {
+    let half = crate::portals::Portals::player_half(&p.body);
+    if p.arms.is_mouth() {
+        let (centre, radius) = crate::targets::Sphere::FLYER.at(flyer_middle(p));
+        return ray_sphere(o, d, centre, radius);
+    }
+    let at = p.pos();
+    let lo = std::array::from_fn(|k| at[k] - half[k]);
+    let hi = std::array::from_fn(|k| at[k] + half[k]);
+    ray_box(o, d, lo, hi)
+}
+
+/// The middle of a player who is a flyer, as it is seen: it is higher than
+/// its hull, and both have their feet in one place.
+fn flyer_middle(p: &crate::players::PlayerSlot) -> [f64; 3] {
+    let more = (crate::play_camera::FLYER * 0.5 - f64::from(p.body.half.y)).max(0.0);
+    let (at, up) = (p.pos(), p.body.view_up.unwrap_or([0.0, 1.0, 0.0]));
+    std::array::from_fn(|k| at[k] + up[k] * more)
 }
 
 /// `hit_sphere(pos, props)`: the sphere player shots and melee test for a
