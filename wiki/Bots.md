@@ -137,8 +137,8 @@ It is kept as **items in the bot's inventory**. So your wires can use it as they
 | Item | How many | What it changes |
 | :--- | :--- | :--- |
 | `experience` | Minutes played, in any arena | It aims better and reacts faster |
-| `visited courtyard` | Matches begun in that arena | It knows its way: a little faster, less lost |
-| `knowledge courtyard` | Minutes played there | The same |
+| `visited DM_Retro` | Matches begun in that arena | It knows its way: a little faster, less lost |
+| `knowledge DM_Retro` | Minutes played there | The same |
 | `knows Health West` | How often it came across that pickup | It can go and fetch it. From 3 on it knows when it will be back |
 | `won near ...`, `lost near ...` | How its fights went at that place | It goes more to places where it wins |
 | `hit from ...`, `missed from ...` | What came of a flyer's spit. Example: `hit from far` | How good it thinks its chances in a fight are |
@@ -222,7 +222,7 @@ It shows any game whose memory has this form:
       "experience": 42,
       "aggro": { "Viper": 3 },
       "maps": {
-        "courtyard": {
+        "DM_Retro": {
           "visited": 4,
           "knowledge": 38,
           "knows": { "Rocket Launcher": 12 },

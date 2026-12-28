@@ -191,43 +191,6 @@
       "Start 8": 3
      }
     },
-    "courtyard": {
-     "knowledge": 45,
-     "visited": 9,
-     "knows": {
-      "Ammo South": 36,
-      "Health East": 32,
-      "Health West": 39,
-      "Rocket Launcher": 40,
-      "Shotgun North": 40
-     },
-     "lost near": {
-      "Ammo South": 11,
-      "Health East": 19,
-      "Health West": 18,
-      "Rocket Launcher": 17,
-      "Shotgun North": 22,
-      "Start 1": 11,
-      "Start 2": 5,
-      "Start 3": 3,
-      "Start 4": 6,
-      "Start 5": 8,
-      "Start 6": 9
-     },
-     "won near": {
-      "Ammo South": 15,
-      "Health East": 24,
-      "Health West": 15,
-      "Rocket Launcher": 15,
-      "Shotgun North": 27,
-      "Start 1": 11,
-      "Start 2": 6,
-      "Start 3": 5,
-      "Start 4": 10,
-      "Start 5": 23,
-      "Start 6": 10
-     }
-    },
     "crossfire": {
      "knowledge": 45,
      "visited": 9,
@@ -476,43 +439,6 @@
       "Start 6": 6,
       "Start 7": 14,
       "Start 8": 3
-     }
-    },
-    "courtyard": {
-     "knowledge": 45,
-     "visited": 9,
-     "knows": {
-      "Ammo South": 38,
-      "Health East": 37,
-      "Health West": 43,
-      "Rocket Launcher": 42,
-      "Shotgun North": 45
-     },
-     "lost near": {
-      "Ammo South": 20,
-      "Health East": 24,
-      "Health West": 26,
-      "Rocket Launcher": 15,
-      "Shotgun North": 24,
-      "Start 1": 8,
-      "Start 2": 3,
-      "Start 3": 5,
-      "Start 4": 7,
-      "Start 5": 5,
-      "Start 6": 5
-     },
-     "won near": {
-      "Ammo South": 12,
-      "Health East": 20,
-      "Health West": 26,
-      "Rocket Launcher": 21,
-      "Shotgun North": 29,
-      "Start 1": 8,
-      "Start 2": 5,
-      "Start 3": 2,
-      "Start 4": 7,
-      "Start 5": 7,
-      "Start 6": 6
      }
     },
     "crossfire": {
@@ -769,43 +695,6 @@
       "Start 8": 3
      }
     },
-    "courtyard": {
-     "knowledge": 45,
-     "visited": 9,
-     "knows": {
-      "Ammo South": 41,
-      "Health East": 33,
-      "Health West": 36,
-      "Rocket Launcher": 40,
-      "Shotgun North": 41
-     },
-     "lost near": {
-      "Ammo South": 14,
-      "Health East": 8,
-      "Health West": 22,
-      "Rocket Launcher": 14,
-      "Shotgun North": 17,
-      "Start 1": 10,
-      "Start 2": 3,
-      "Start 3": 5,
-      "Start 4": 7,
-      "Start 5": 6,
-      "Start 6": 5
-     },
-     "won near": {
-      "Ammo South": 31,
-      "Health East": 24,
-      "Health West": 34,
-      "Rocket Launcher": 28,
-      "Shotgun North": 21,
-      "Start 1": 25,
-      "Start 2": 3,
-      "Start 3": 7,
-      "Start 4": 15,
-      "Start 5": 16,
-      "Start 6": 19
-     }
-    },
     "crossfire": {
      "knowledge": 45,
      "visited": 9,
@@ -1056,43 +945,6 @@
       "Start 8": 4
      }
     },
-    "courtyard": {
-     "knowledge": 45,
-     "visited": 9,
-     "knows": {
-      "Ammo South": 34,
-      "Health East": 31,
-      "Health West": 40,
-      "Rocket Launcher": 41,
-      "Shotgun North": 45
-     },
-     "lost near": {
-      "Ammo South": 15,
-      "Health East": 18,
-      "Health West": 26,
-      "Rocket Launcher": 16,
-      "Shotgun North": 24,
-      "Start 1": 13,
-      "Start 2": 4,
-      "Start 3": 2,
-      "Start 4": 13,
-      "Start 5": 10,
-      "Start 6": 8
-     },
-     "won near": {
-      "Ammo South": 7,
-      "Health East": 22,
-      "Health West": 26,
-      "Rocket Launcher": 15,
-      "Shotgun North": 19,
-      "Start 1": 10,
-      "Start 2": 2,
-      "Start 3": 5,
-      "Start 4": 5,
-      "Start 5": 8,
-      "Start 6": 5
-     }
-    },
     "crossfire": {
      "knowledge": 45,
      "visited": 9,
@@ -1334,42 +1186,6 @@
       "Start 8": 3
      }
     },
-    "courtyard": {
-     "knowledge": 45,
-     "visited": 9,
-     "knows": {
-      "Ammo South": 45,
-      "Health East": 31,
-      "Health West": 38,
-      "Rocket Launcher": 35,
-      "Shotgun North": 39
-     },
-     "lost near": {
-      "Ammo South": 12,
-      "Health East": 18,
-      "Health West": 28,
-      "Rocket Launcher": 23,
-      "Shotgun North": 22,
-      "Start 1": 10,
-      "Start 2": 4,
-      "Start 3": 5,
-      "Start 4": 13,
-      "Start 5": 7,
-      "Start 6": 11
-     },
-     "won near": {
-      "Ammo South": 6,
-      "Health East": 5,
-      "Health West": 12,
-      "Rocket Launcher": 6,
-      "Shotgun North": 8,
-      "Start 1": 1,
-      "Start 3": 2,
-      "Start 4": 5,
-      "Start 5": 2,
-      "Start 6": 4
-     }
-    },
     "crossfire": {
      "knowledge": 45,
      "visited": 9,
@@ -1609,43 +1425,6 @@
       "Start 8": 1
      }
     },
-    "courtyard": {
-     "knowledge": 45,
-     "visited": 9,
-     "knows": {
-      "Ammo South": 41,
-      "Health East": 35,
-      "Health West": 37,
-      "Rocket Launcher": 38,
-      "Shotgun North": 36
-     },
-     "lost near": {
-      "Ammo South": 13,
-      "Health East": 36,
-      "Health West": 15,
-      "Rocket Launcher": 16,
-      "Shotgun North": 17,
-      "Start 1": 13,
-      "Start 2": 4,
-      "Start 3": 4,
-      "Start 4": 13,
-      "Start 5": 8,
-      "Start 6": 8
-     },
-     "won near": {
-      "Ammo South": 4,
-      "Health East": 14,
-      "Health West": 6,
-      "Rocket Launcher": 3,
-      "Shotgun North": 11,
-      "Start 1": 4,
-      "Start 2": 4,
-      "Start 3": 1,
-      "Start 4": 4,
-      "Start 5": 6,
-      "Start 6": 3
-     }
-    },
     "crossfire": {
      "knowledge": 45,
      "visited": 9,
@@ -1882,43 +1661,6 @@
       "Start 6": 4,
       "Start 7": 14,
       "Start 8": 1
-     }
-    },
-    "courtyard": {
-     "knowledge": 45,
-     "visited": 9,
-     "knows": {
-      "Ammo South": 39,
-      "Health East": 35,
-      "Health West": 37,
-      "Rocket Launcher": 39,
-      "Shotgun North": 50
-     },
-     "lost near": {
-      "Ammo South": 20,
-      "Health East": 22,
-      "Health West": 21,
-      "Rocket Launcher": 14,
-      "Shotgun North": 24,
-      "Start 1": 10,
-      "Start 2": 4,
-      "Start 3": 4,
-      "Start 4": 9,
-      "Start 5": 10,
-      "Start 6": 7
-     },
-     "won near": {
-      "Ammo South": 12,
-      "Health East": 25,
-      "Health West": 21,
-      "Rocket Launcher": 12,
-      "Shotgun North": 10,
-      "Start 1": 5,
-      "Start 2": 7,
-      "Start 3": 3,
-      "Start 4": 6,
-      "Start 5": 9,
-      "Start 6": 9
      }
     },
     "crossfire": {
@@ -2169,43 +1911,6 @@
       "Start 4": 18,
       "Start 5": 4,
       "Start 7": 16
-     }
-    },
-    "courtyard": {
-     "knowledge": 45,
-     "visited": 9,
-     "knows": {
-      "Ammo South": 37,
-      "Health East": 34,
-      "Health West": 35,
-      "Rocket Launcher": 39,
-      "Shotgun North": 34
-     },
-     "lost near": {
-      "Ammo South": 14,
-      "Health East": 28,
-      "Health West": 19,
-      "Rocket Launcher": 11,
-      "Shotgun North": 19,
-      "Start 1": 4,
-      "Start 2": 2,
-      "Start 3": 4,
-      "Start 4": 4,
-      "Start 5": 8,
-      "Start 6": 6
-     },
-     "won near": {
-      "Ammo South": 19,
-      "Health East": 38,
-      "Health West": 35,
-      "Rocket Launcher": 28,
-      "Shotgun North": 40,
-      "Start 1": 14,
-      "Start 2": 8,
-      "Start 3": 9,
-      "Start 4": 12,
-      "Start 5": 13,
-      "Start 6": 14
      }
     },
     "crossfire": {

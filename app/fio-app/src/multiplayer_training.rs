@@ -250,23 +250,23 @@ fn all(players: &mut [Player], matches: &[Match]) -> Vec<f64> {
 
 /// What they train in: every mode, in the arenas made for it.
 const WHERE: [(&str, &str); 5] = [
-    ("courtyard", "free"),
+    ("DM_Retro", "free"),
     ("crossfire", "flags"),
     ("fortress", "flags"),
-    ("courtyard", "teams"),
+    ("DM_Retro", "teams"),
     ("crossfire", "free"),
 ];
 
 /// The same with `FIO_TRAIN_FLYING`.
 const WHERE_FLYING: [(&str, &str); 5] = [
-    ("courtyard", "flying"),
+    ("DM_Retro", "flying"),
     ("crossfire", "flying_flags"),
     ("fortress", "flying_flags"),
     ("fortress", "flying"),
     ("crossfire", "flying"),
 ];
 
-/// Where they play instead, if `FIO_TRAIN_WHERE` says: `courtyard free,
+/// Where they play instead, if `FIO_TRAIN_WHERE` says: `DM_Retro free,
 /// fortress flags`.
 fn elsewhere() -> Option<Vec<(&'static str, &'static str)>> {
     let said: &'static str = std::env::var("FIO_TRAIN_WHERE").ok()?.leak();
@@ -285,14 +285,11 @@ fn places() -> Vec<(&'static str, &'static str)> {
 }
 
 /// Each arena as long as the next, in the mode it is best with and another.
-const PRACTICE: [(&str, &str); 14] = [
-    ("courtyard", "free"),
+const PRACTICE: [(&str, &str); 11] = [
     ("crossfire", "flags"),
     ("fortress", "flags"),
-    ("courtyard", "teams"),
     ("crossfire", "teams"),
     ("fortress", "teams"),
-    ("courtyard", "flying"),
     ("crossfire", "flying_flags"),
     ("fortress", "flying_flags"),
     ("CTF_Tunnel", "flags"),

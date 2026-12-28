@@ -215970,12 +215970,15 @@
    ],
    "properties": {
     "type": "prop_physics",
-    "name": "Shotgun 4",
+    "name": "Rage",
     "id": "aa36bc81-0fb0-545f-ba08-552669585867",
     "io_enabled": true,
     "collect_enabled": true,
+    "collect_type": "event",
     "collect_activation": "walk_over",
     "collect_respawns": true,
+    "collect_respawn_time": 90,
+    "sprite_path": "assets/sprites/multiplayer/rage.webp",
     "model_path": "",
     "render_mode": "billboard",
     "sprite_size": [
@@ -215986,11 +215989,11 @@
     "no_collision": true,
     "gravity": false,
     "carry_enabled": false,
-    "collect_type": "item",
-    "collect_item": "gun2",
-    "collect_value": 25,
-    "collect_respawn_time": 8,
-    "sprite_path": "assets/sprites/gun2.png",
+    "coin": [
+     196,
+     24,
+     20
+    ],
     "collision_shape": "simple",
     "collision_size": [
      0.0,
@@ -216028,15 +216031,18 @@
      0.0,
      0.0
     ],
+    "collect_value": 25,
     "collect_collected": false,
     "collect_key_name": "blue_key",
+    "collect_item": "gun1",
     "collect_custom_sprite": "",
-    "collect_lit": true,
+    "collect_lit": false,
     "mass": 20.0,
     "friction": 0.55,
     "linear_damping": 0.08,
     "angular_damping": 0.12,
-    "topples": false
+    "topples": false,
+    "glow": "255 31 26"
    },
    "io_connections": []
   },
@@ -252266,10 +252272,74 @@
    ],
    "properties": {
     "type": "logic_command",
-    "name": "To Courtyard",
-    "id": "5fbe3378-bb03-5a16-9d6c-ac9ca00c42ff",
+    "name": "To Crossfire",
+    "id": "b970be76-bb3b-5c3f-b4c0-68d9d62c035b",
     "io_enabled": true,
-    "command": "map courtyard"
+    "command": "map crossfire"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    64.0,
+    -160.0,
+    0.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To Fortress",
+    "id": "f95d8512-1c12-5821-99aa-59754a66f107",
+    "io_enabled": true,
+    "command": "map fortress"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    128.0,
+    -160.0,
+    0.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To CTF Tunnel",
+    "id": "c880c835-1614-54e8-a975-94b9cb7c79a4",
+    "io_enabled": true,
+    "command": "map CTF_Tunnel"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    192.0,
+    -160.0,
+    0.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To DM Fan",
+    "id": "80281222-0907-506d-b191-0f002f6fb49c",
+    "io_enabled": true,
+    "command": "map DM_Fan"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    256.0,
+    -160.0,
+    0.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "Kit",
+    "id": "906ea963-5ce5-535a-a39d-e100c9eb7173",
+    "io_enabled": true,
+    "command": "map DM_Retro with kit"
    },
    "io_connections": []
   },
@@ -258251,6 +258321,36 @@
     "opacity": 1.0,
     "name": "Sprayed X Haste",
     "id": "00e4c140-7f39-5211-a54e-5e83a58fe4f0",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    -780.0,
+    320.0,
+    -840.0
+   ],
+   "properties": {
+    "texture": "decals/spray_x.webp",
+    "width": 118.0,
+    "height": 118.0,
+    "depth": 30.0,
+    "yaw": 0.0,
+    "pitch": -90.0,
+    "roll": -17.0,
+    "opacity": 1.0,
+    "name": "Sprayed X Rage",
+    "id": "27db7528-a549-56a1-bf8c-79664108aa12",
     "type": "decal",
     "io_enabled": true,
     "mirrored": false,

@@ -60,7 +60,7 @@ fn row(a: &mut App, name: &str) -> Row {
 fn package(dir: &Path, map: &str, rules: &[(&str, &str)]) -> App {
     // As it is, it is the one Fio ships that is played.
     let file = match (map, rules) {
-        ("courtyard", []) => shipped(),
+        ("DM_Retro", []) => shipped(),
         _ => whole(dir, map, rules),
     };
     play(dir, &file)
@@ -75,12 +75,33 @@ pub(crate) fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
     whole_with(dir, map, rules, |_| {})
 }
 
+/// A small arena of the tests' own, called courtyard: open and flat, where
+/// everything is near. It was the game's first, and is not in it any more.
+fn courtyard(project: &Path) {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/multiplayer");
+    for (file, to) in [
+        ("courtyard.json", "maps/courtyard.json"),
+        ("courtyard_navigation.json", "navigation/courtyard.json"),
+    ] {
+        std::fs::copy(from.join(file), project.join(to)).unwrap();
+    }
+    let arenas = project.join("game/data/arenas.txt");
+    let known = std::fs::read_to_string(&arenas).unwrap() + "courtyard free 4 Courtyard: Open\n";
+    std::fs::write(arenas, known).unwrap();
+}
+
 fn whole_with(
     dir: &Path,
     map: &str,
     rules: &[(&str, &str)],
     change: impl FnOnce(&Path),
 ) -> PathBuf {
+    let changed = |project: &Path| {
+        if map == "courtyard" {
+            courtyard(project);
+        }
+        change(project);
+    };
     for from in [
         "assets/sprites/multiplayer",
         "assets/sprites/multiplayer/count",
@@ -95,7 +116,7 @@ fn whole_with(
             std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
         }
     }
-    crate::example_game_tests::package_with(dir, "multiplayer", map, rules, change)
+    crate::example_game_tests::package_with(dir, "multiplayer", map, rules, changed)
 }
 
 /// The match straight away, with nobody else in it and no end to it.
@@ -291,15 +312,15 @@ fn go(a: &mut App, who: &str, [x, y, z]: [f64; 3]) {
     run(a, 3);
 }
 
-/// A package has all three arenas, whichever it is made from, and what they
+/// A package has every arena, whichever it is made from, and what they
 /// need that not every Fio has.
 #[test]
 fn the_package_has_every_arena_and_what_it_needs() {
     let _one = one_package();
     let dir = folder("multiplayer-whole");
-    for map in ["courtyard", "fortress"] {
+    for map in ["DM_Retro", "fortress"] {
         let names = PackageSession::open(&whole(&dir, map, &[])).unwrap().names;
-        for arena in ["courtyard", "crossfire", "fortress"] {
+        for arena in ["DM_Retro", "crossfire", "fortress"] {
             assert!(names.contains(&*format!("maps/{arena}.json")), "{names:?}");
             assert!(
                 names.contains(&*format!("navigation/{arena}.json")),
@@ -424,7 +445,7 @@ fn the_package_in_packages_is_up_to_date() {
         dir.join("Fio").join(theme),
     )
     .unwrap();
-    let new = PackageSession::open(&whole(&dir, "courtyard", &[])).unwrap();
+    let new = PackageSession::open(&whole(&dir, "DM_Retro", &[])).unwrap();
     let shipped = PackageSession::open(&shipped()).unwrap();
     assert_eq!(shipped.names, new.names);
     for name in new.names.iter().filter(|n| *n != "metadata.json") {

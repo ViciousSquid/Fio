@@ -15,7 +15,6 @@ Fio's first official extension: five kinds of match on six arenas, or on maps of
 | **DM Retro** | Deathmatch | 7 | An office tower of 1976, two floors |
 | **DM Fan** | Deathmatch | 7 | A building site over a bottomless pit, before a giant fan |
 | **CTF Tunnel** | Capture the Flag | 7 | A boring machine broke into a cave |
-| **Courtyard** | Deathmatch | 4 | Open, everyone against everyone |
 | **Crossfire** | Capture the Flag | 5 | Small, a flag at each end |
 | **Fortress** | Capture the Flag | 7 | Two keeps, a flag in each |
 
@@ -116,12 +115,13 @@ You are a flyer when you choose a flying character, or play one of the two flyin
 | **Shotgun** | The shotgun and 8 shells | 8 seconds |
 | **Rocket launcher** | The launcher and 10 rockets | 8 seconds |
 | **Haste** | See below | 60 seconds |
+| **Rage** | See below | 90 seconds |
 
 There is a number over the place of whatever was taken: the seconds until it is back.
 
 ## Haste
 
-- **One in every arena.** It lasts **10 seconds**, and ends when you die.
+- **In most arenas there is one.** It lasts **10 seconds**, and ends when you die.
 - **Twice as fast:** running, flying and every attack, the bite too.
 - **Everybody can see it:** a trail behind you and the seconds left above your head. Its icon is on your HUD.
 
@@ -129,7 +129,7 @@ Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from sh
 
 ## Rage
 
-A red power-up that shines red. An arena can have one; the arenas that come with Multiplayer do not have it yet.
+A red power-up that shines red. DM Fan has two of them, DM Retro and Fortress one each. Its place counts down from 90.
 
 - **It lasts 8 seconds**, and ends when you die. You can have it together with Haste.
 - **Three times the damage** to others, with every weapon and the bite. Your own rockets hurt you as much as ever.

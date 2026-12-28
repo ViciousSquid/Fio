@@ -5930,10 +5930,10 @@
    ],
    "properties": {
     "type": "logic_command",
-    "name": "To Courtyard",
+    "name": "To DM Retro",
     "id": "d8c159c7-d848-57ff-9f68-5218395843fc",
     "io_enabled": true,
-    "command": "map courtyard"
+    "command": "map DM_Retro"
    },
    "io_connections": []
   },
