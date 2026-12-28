@@ -702,6 +702,24 @@ mod tests {
         assert_eq!(s.arena, first + 1);
     }
 
+    /// Where everybody flies nobody can be somebody on foot, whatever they
+    /// were before or a file says.
+    #[test]
+    fn only_flyers_are_to_be_chosen_in_the_flying_modes() {
+        for mode in [Mode::Flying, Mode::FlyingFlags] {
+            let mut s = Settings { mode, mixed: true, ..Settings::default() };
+            let all = crate::CASTS[s.cast()];
+            assert_eq!(all.len(), 2, "{all:?}");
+            assert!(all.iter().all(|c| c.1.starts_with("Flyer") || c.1.starts_with("Angel")));
+            for place in 0..PLAYERS {
+                for look in [0, 1, 5, usize::MAX] {
+                    s.choose_look(place, look);
+                    assert!(s.look(place) < all.len());
+                }
+            }
+        }
+    }
+
     /// CTF Fortress is for flyers with flags: in the other modes it is not in
     /// the list, and who goes on to one of them goes on to another arena.
     #[test]

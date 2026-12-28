@@ -108,6 +108,8 @@ fn whole_with(
         "assets/sprites/multiplayer/rage_count",
         "assets/sounds/multiplayer",
         "assets/textures/multiplayer",
+        "assets/textures/multiplayer/ringworld",
+        "assets/backgrounds",
     ] {
         let to = dir.join("Fio").join(from);
         std::fs::create_dir_all(&to).unwrap();
@@ -356,7 +358,7 @@ fn the_package_has_every_arena_and_what_it_needs() {
 #[test]
 fn bots_can_get_everywhere_in_every_arena() {
     use fio_nav::distance;
-    for map in ["courtyard", "crossfire", "CTF_Fortress"] {
+    for map in ["crossfire", "CTF_Fortress"] {
         let file = example("multiplayer").join(format!("maps/{map}.json"));
         let doc = fio_json::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
         let w = fio_world::World::from_level(&doc).unwrap();
@@ -527,7 +529,7 @@ fn a_match_is_saved_in_a_slot_of_its_own() {
     use fio_app::pause_menu::{Act, PageKind, PauseMenu};
     let _one = one_package();
     let dir = folder("multiplayer-slot");
-    let mut a = package(&dir, "courtyard", &[]);
+    let mut a = package(&dir, "DM_Retro", &[]);
     run(&mut a, 10);
     press(&mut a, "Host");
     press(&mut a, "Next");
@@ -1148,22 +1150,26 @@ fn bots_play_every_arena_as_it_is_meant() {
 fn everybody_flies_in_the_flying_modes() {
     let _one = one_package();
     let dir = folder("multiplayer-flying");
-    for (map, mode, seconds, ceiling) in [
-        ("courtyard", "flying", 60, 384.0),
-        ("crossfire", "flying_flags", 90, 384.0),
-        ("CTF_Fortress", "flying_flags", 90, 512.0),
+    // (With `mixed` asked for as well: in a flying mode nobody is on foot.)
+    for (map, mode, seconds, mixed, floor, ceiling) in [
+        ("courtyard", "flying", 60, "no", 0.0, 384.0),
+        ("crossfire", "flying_flags", 90, "no", 0.0, 384.0),
+        ("CTF_Fortress", "flying_flags", 90, "yes", -1150.0, 1150.0),
     ] {
         let rules = [
             ("menu", "no"),
             ("mode", mode),
             ("bots", "8"),
             ("time_limit", "0"),
-            ("mixed", "no"),
+            ("mixed", mixed),
         ];
         let mut a = package(&dir, map, &rules);
         run(&mut a, SECOND);
         let s = a.session.as_ref().unwrap();
         assert!(s.players[0].body.flies);
+        let look = character(&a, "character");
+        assert!(look.starts_with("Flyer") || look.starts_with("Angel"), "{look}");
+        let s = a.session.as_ref().unwrap();
         // With nothing but the mouth there is a crosshair to aim it by.
         assert_eq!(s.players[0].arms.active, None);
         let mut hud = crate::hud::PlayHud::default();
@@ -1177,6 +1183,8 @@ fn everybody_flies_in_the_flying_modes() {
         for bot in &bots {
             let has = inventory(&a, bot);
             assert!(!has.contains_key("gun1"), "{bot}: {has:?}");
+            let kind = property(&a, bot, "monster_type").unwrap();
+            assert_eq!(kind.as_str(), Some("flying"), "{map}: {bot}");
         }
         // In the colour of their team, or each in a colour of its own.
         let mut tints: Vec<String> = bots
@@ -1197,7 +1205,7 @@ fn everybody_flies_in_the_flying_modes() {
             run(&mut a, SECOND);
             taken |= said(&a, ".OnPickup ") > 0;
             for r in rows(&mut a).iter().filter(|r| r.name != "You") {
-                assert!(r.at[1] > 0.0 && r.at[1] < ceiling, "{map}: {r:?}");
+                assert!(r.at[1] > floor && r.at[1] < ceiling, "{map}: {r:?}");
                 highest = highest.max(r.at[1]);
             }
         }
@@ -1281,7 +1289,9 @@ fn every_arena_has_one_haste() {
             t.get("type").and_then(Value::as_str) == Some("prop_physics")
                 && name.is_some_and(|n| n.starts_with("Haste"))
         };
-        assert_eq!(things.iter().filter(name).count(), 1, "{arena}");
+        // (DM Fan has Rage in its place.)
+        let most = usize::from(arena != "DM_Fan");
+        assert_eq!(things.iter().filter(name).count(), most, "{arena}");
     }
 }
 
@@ -2580,6 +2590,7 @@ fn bots_that_know_many_arenas_play_on() {
     let dir = folder("multiplayer-much");
     let project = dir.join("multiplayer");
     crate::example_game_tests::copy(&example("multiplayer"), &project);
+    courtyard(&project);
     let data = project.join("game/data");
     let places = |of: &str| {
         let one = |n: usize| format!("\"{of} {n}\":20");

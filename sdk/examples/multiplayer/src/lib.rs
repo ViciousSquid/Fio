@@ -26,6 +26,7 @@ mod mind;
 mod rules;
 mod settings;
 mod spots;
+mod storms;
 
 use brain::{Bot, Busy, Case, Kind, Supply, Task, Want};
 use fio_game_sdk::{game, Fio, Game, Hit, HitKind, Near, Object};
@@ -454,6 +455,8 @@ struct Multiplayer {
     ends: Vec<Object>,
     /// The map's triggers that delete what falls in.
     pits: Vec<flags::Pit>,
+    /// Over the sea of a map that has them.
+    storms: storms::Storms,
     flag_props: [Object; 2],
     state: Object,
     /// The primary Player Start: it says who the players are.
@@ -691,6 +694,7 @@ impl Multiplayer {
         // (One that plays a cutscene or follows a path is no such view.)
         let says = |c: Object, key: &str| fio.property(c, key).unwrap_or_default();
         self.pits = pits(fio);
+        self.storms = storms::Storms::new(fio);
         self.ends = fio.find("logic_camera");
         self.ends.retain(|&c| {
             says(c, "view_at_end").eq_ignore_ascii_case("true")
@@ -2960,6 +2964,7 @@ impl Game for Multiplayer {
 
     fn tick(&mut self, fio: &Fio, _dt: f64) {
         self.ticks += 1;
+        self.storms.tick(fio, self.ticks);
         if let Some(left) = &mut self.going {
             *left -= 1;
             if *left == 0 {
