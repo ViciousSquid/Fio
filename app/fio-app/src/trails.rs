@@ -26,7 +26,7 @@ type V3 = [f64; 3];
 const EASE: f64 = 0.16;
 /// A flyer slower than the first has none (units a second), one faster than
 /// the second all of it.
-const SPEEDS: (f64, f64) = (20.0, 110.0);
+const SPEEDS: (f64, f64) = (10.0, 70.0);
 /// Faster than anybody flies: one that far on was put there.
 const FASTEST: f64 = 3000.0;
 /// Seconds after which one that has not moved is no longer looked at. (A
@@ -39,7 +39,10 @@ const SEEN: f64 = 16.0;
 /// How often its corners are rounded.
 const SMOOTH: usize = 8;
 /// How straight it is, end to end, when none and when all of it shows.
-const FOLDED: (f64, f64) = (0.3, 0.8);
+const FOLDED: (f64, f64) = (0.1, 0.55);
+/// How much of the haze what drives a flyer makes; a trail that was given
+/// (Haste's) has all of it.
+pub const DRIVE: f64 = 0.5;
 /// How much of its colour is in the haze. (Before a plain wall bending alone
 /// shows nothing.)
 const TINT: f32 = 0.34;
@@ -61,6 +64,8 @@ pub struct Flyer {
     /// Which way it looks across the ground, as the picture of it goes.
     pub faces: [f64; 2],
     pub colour: [f32; 3],
+    /// How much of the haze they make, 1 all of it.
+    pub much: f64,
 }
 
 /// One who has moved lately.
@@ -243,7 +248,7 @@ impl Trail {
             b,
             TINT,
             f.size as f32,
-            strong as f32,
+            (strong * f.much) as f32,
             long as f32,
             0.0,
         ]);
@@ -293,6 +298,7 @@ mod tests {
                 size: 100.0,
                 faces: [0.0, 1.0],
                 colour: RED,
+                much: 1.0,
             };
             let now = t.clock + dt;
             t.sync([WHO].into_iter(), |_| Some(flyer), now, &EYE);
@@ -320,7 +326,7 @@ mod tests {
         assert!(fly(&mut t, &mut at, [0.0; 3], 0.05, (0.01, 1)).is_some());
         assert!(fly(&mut t, &mut at, [0.0; 3], 1.0, (0.01, 1)).is_none());
         // One that only drifts has none.
-        assert!(fly(&mut t, &mut at, [15.0, 0.0, 0.0], 1.0, (0.01, 1)).is_none());
+        assert!(fly(&mut t, &mut at, [8.0, 0.0, 0.0], 1.0, (0.01, 1)).is_none());
         // Who has not moved for a while is not kept.
         for _ in 0..50 {
             let f = Flyer {
@@ -328,6 +334,7 @@ mod tests {
                 size: 100.0,
                 faces: [0.0, 1.0],
                 colour: RED,
+                much: 1.0,
             };
             let now = t.clock + 0.01;
             t.sync([].into_iter(), |_| Some(f), now, &EYE);
@@ -368,6 +375,7 @@ mod tests {
                     size: 100.0,
                     faces: [0.0, 1.0],
                     colour,
+                    much: 1.0,
                 };
                 let now = 0.02 * f64::from(n);
                 t.sync([WHO].into_iter(), |_| Some(f), now, &EYE);

@@ -843,11 +843,10 @@ impl Multiplayer {
     /// Fighter `i` has taken Haste.
     fn hasten(&mut self, fio: &Fio, i: usize) {
         self.fighters[i].haste = HASTE * TICKS as u32;
-        let (id, bot) = (&self.fighters[i].id, self.fighters[i].bot);
+        let id = &self.fighters[i].id;
         fio.command(&format!("trail {id} on"));
-        if !bot {
-            fio.command(&format!("give {id} key {HASTE_ICON}"));
-        }
+        // (A bot too: for who sees through its eyes.)
+        fio.command(&format!("give {id} key {HASTE_ICON}"));
         self.wear(fio, i);
         self.pace(fio, i);
         self.show_status(fio);
@@ -873,12 +872,10 @@ impl Multiplayer {
         if std::mem::take(&mut self.fighters[i].haste) == 0 {
             return;
         }
-        let (id, bot) = (&self.fighters[i].id, self.fighters[i].bot);
+        let id = &self.fighters[i].id;
         fio.command(&format!("trail {id} off"));
         self.wear(fio, i);
-        if !bot {
-            fio.command(&format!("take {id} key {HASTE_ICON}"));
-        }
+        fio.command(&format!("take {id} key {HASTE_ICON}"));
         self.pace(fio, i);
     }
 

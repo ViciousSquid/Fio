@@ -854,6 +854,20 @@ impl PlayHud {
         }
     }
 
+    /// The lines beside the health: the shots for what is ready to shoot and
+    /// the armour. (A flyer's mouth is a weapon as any that is never used up,
+    /// whoever plays the flyer or watches it.)
+    pub(crate) fn counts(&self) -> Vec<String> {
+        let own = self.mouth.then_some((true, 0));
+        let held = self.item(self.state.active).and_then(|i| i.weapon);
+        stat_lines(
+            self.look.style,
+            own.or(held),
+            self.state.ammo,
+            self.state.armor,
+        )
+    }
+
     /// Whether there is anything to aim with.
     pub(crate) fn aims(&self) -> bool {
         self.mouth || self.state.active.is_some()
@@ -919,7 +933,8 @@ impl PlayHud {
         (s.health, s.armor, s.ammo) = (has.health, 0.0, has.ammo);
         (s.active, s.shown, s.offset) = (has.slot, has.slot, 0.0);
         (s.dead, s.death) = (false, None);
-        s.keys.clear();
+        s.keys = has.keys;
+        s.keys.sort();
         (self.no_hands, self.mouth) = (has.flies, has.flies);
     }
 
@@ -1304,12 +1319,7 @@ impl PlayHud {
                 ORANGE,
             );
         }
-        let lines = stat_lines(
-            style,
-            held.as_ref().and_then(|i| i.weapon),
-            self.state.ammo,
-            self.state.armor,
-        );
+        let lines = self.counts();
         if !lines.is_empty() {
             let gap = if style == 3 {
                 2.0 * hud_text::advance(&painter, health_font, " ")

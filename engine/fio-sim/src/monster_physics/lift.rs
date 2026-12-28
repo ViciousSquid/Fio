@@ -125,7 +125,8 @@ impl Lifts {
         physics.soma.solid_rows(&mut rows);
         for row in rows {
             let c = physics.soma.row_centre(row);
-            let near = (c[0] - p[0]).hypot(c[2] - p[2]) < SEES && (c[1] - p[1]).abs() < 120.0;
+            let near = fio_math::det::hypot(c[0] - p[0], c[2] - p[2]) < SEES
+                && (c[1] - p[1]).abs() < 120.0;
             if near && !light(cx, physics, row) && cx.grid.has_line_of_sight(v(p), v(c), true) {
                 let (lo, hi) = physics.soma.row_box(row);
                 ai.bumps_into(cx.world, monster, physics.entity(row), lo, hi);
@@ -234,7 +235,7 @@ impl Lifts {
         }
         let (was, p) = (physics.soma.row_centre(row), cx.world.things.pos[at]);
         let (x, z) = (was[0] - p.x, was[2] - p.z);
-        let far = x.hypot(z).max(1e-6);
+        let far = fio_math::det::hypot(x, z).max(1e-6);
         ai.forget_block(monster, body);
         ai.lifting.insert(monster);
         self.all.push(Lift {
@@ -291,7 +292,7 @@ fn over(
 fn whither(ai: &MonsterAi, cx: &Cx<'_>, l: &Lift, from: [f64; 3]) -> [f64; 2] {
     if let Some(foe) = ai.foe_in_sight(cx, l.monster, AT_MOST) {
         let (x, z) = (foe[0] - from[0], foe[2] - from[2]);
-        let far = x.hypot(z);
+        let far = fio_math::det::hypot(x, z);
         if far > 1.0 {
             return [x / far, z / far];
         }

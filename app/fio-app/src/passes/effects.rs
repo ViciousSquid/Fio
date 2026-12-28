@@ -1299,6 +1299,7 @@ fn trail_uv(p: vec3<f32>) -> vec2<f32> {
         p2.yzw, p3.xyz, vec3<f32>(p3.w, p4.xy), vec3<f32>(0.0));
     p[8] = 2.0 * p[7] - p[6];
     let to_eye = normalize(u.cam.xyz - at.xyz);
+    // The way it goes.
     let away = normalize(at.xyz - p[3]);
     var o: TrailO;
     // How much it is seen from the side.
@@ -1346,7 +1347,7 @@ fn trail_uv(p: vec3<f32>) -> vec2<f32> {
         o.at = a;
         to = trail_uv(at.xyz) - trail_uv(wp);
         // (None of one that comes: its tail is hidden behind it.)
-        o.strength = (1.0 - beside) * smoothstep(0.3, 0.8, dot(away, to_eye)) * near * how.y;
+        o.strength = (1.0 - beside) * smoothstep(0.3, 0.8, -dot(away, to_eye)) * near * how.y;
         o.spot = 1.0;
     }
     // In front of its own picture.
@@ -1387,7 +1388,10 @@ fn trail(i: TrailO, hd: bool) -> vec4<f32> {
     if (hd) { c = scene_to_display(c); }
     c = mix(c, i.colour.rgb, clamp(i.colour.a * glow, 0.0, 1.0));
     if (hd) { c = display_to_scene(c); }
-    return vec4<f32>(c, 1.0);
+    // Only where it bends or colours anything: all are drawn from one copy of
+    // the picture, and one that lies over another's must not undo it.
+    let bends = smoothstep(0.0, 2.0, length(by * fx.b.zw));
+    return vec4<f32>(c, max(bends, smoothstep(0.0, 0.02, i.colour.a * glow)));
 }
 @fragment fn trail_fs(i: TrailO) -> @location(0) vec4<f32> { return trail(i, false); }
 @fragment fn trail_fs_hd(i: TrailO) -> @location(0) vec4<f32> { return trail(i, true); }

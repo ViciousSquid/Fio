@@ -1067,6 +1067,7 @@ fn flyer(
                 size: if turns { 0.5 * (wide + high) } else { high },
                 faces: ahead(turns, entities.monster_angle(row).to_radians()),
                 colour: sprites.tint_of(key).unwrap_or([1.0; 3]),
+                much: if given { 1.0 } else { crate::trails::DRIVE },
             })
         }
         Who::Player(place) => {
@@ -1080,6 +1081,7 @@ fn flyer(
                 size: f.body.size[1],
                 faces: ahead(f.look.beats(), f.body.angle),
                 colour: f.look.colour().unwrap_or([1.0; 3]),
+                much: if f.trail { 1.0 } else { crate::trails::DRIVE },
             })
         }
     }

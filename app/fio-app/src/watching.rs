@@ -25,13 +25,15 @@ const GOES: f64 = 1.0;
 const JUMP: f64 = 200.0;
 
 /// What the HUD shows of the one watched.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Has {
     pub(crate) health: f64,
     pub(crate) ammo: i64,
     /// The slot of the weapon in its hand; a flyer has none.
     pub(crate) slot: Option<usize>,
     pub(crate) flies: bool,
+    /// The keys it has, and the pictures shown as such (Haste's).
+    pub(crate) keys: Vec<String>,
 }
 
 /// What the mouse and the keys ask for.
@@ -319,6 +321,12 @@ fn props(world: &World, h: Handle) -> Option<&fio_json::Map> {
     world.things.row(h).map(|r| &world.things.props[r])
 }
 
+/// Whether what a monster carries as `name` is among a player's keys.
+fn is_key(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.contains("key") || name.ends_with(".png") || name.ends_with(".webp")
+}
+
 /// What monster `h` has, as a player's HUD says it.
 fn what_it_has(s: &fio_sim::session::PlaySession, world: &World, h: Handle) -> Option<Has> {
     use fio_sim::items::ITEM_IDS;
@@ -352,6 +360,7 @@ fn what_it_has(s: &fio_sim::session::PlaySession, world: &World, h: Handle) -> O
         .max(0),
         slot,
         flies,
+        keys: carried.names().filter(|n| is_key(n)).map(String::from).collect(),
     })
 }
 
@@ -513,7 +522,7 @@ impl App {
 
     pub(crate) fn watched_has(&self) -> Option<Has> {
         let w = &self.watching;
-        w.at.filter(|_| !w.dying()).and(w.has)
+        w.at.filter(|_| !w.dying()).and(w.has.clone())
     }
 }
 

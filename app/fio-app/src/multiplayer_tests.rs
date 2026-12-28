@@ -1131,7 +1131,7 @@ fn everybody_flies_in_the_flying_modes() {
         assert_eq!(s.players[0].arms.active, None);
         let mut hud = crate::hud::PlayHud::default();
         hud.read(&a.ed.world, s);
-        assert!(hud.aims());
+        assert!(hud.aims() && hud.counts() == ["\u{221e}"]);
         let bots: Vec<String> = rows(&mut a)
             .iter()
             .map(|r| r.name.clone())
@@ -1614,6 +1614,9 @@ fn a_bot_has_haste_as_a_player_has() {
     let (mut a, name) = one_bot(&dir);
     let has = |a: &App| {
         let of = |key: &str| property(a, &name, key);
+        let bag = of("inventory").map_or(String::new(), |v| format!("{v:?}"));
+        let icon = bag.contains("multiplayer/haste.png");
+        assert_eq!(icon, of("trail").is_some_and(|v| v.as_bool() == Some(true)), "{bag}");
         let n = |key: &str| of(key).and_then(|v| v.as_f64()).unwrap_or(1.0);
         let trail = of("trail").is_some_and(|v| v.as_bool() == Some(true));
         let above = of("above").and_then(|v| v.as_str().map(String::from));
@@ -2887,5 +2890,33 @@ fn who_is_followed_is_seen_from_every_side() {
         assert!(far < 400.0, "it is the camera's place: {far}");
     }
     assert_eq!(sides.len(), 8, "{sides:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Through a flyer's eyes the HUD is the one who plays a flyer has: health,
+/// shots, something to aim with, and the icon of Haste while it lasts.
+#[test]
+fn a_flyer_that_is_watched_has_a_players_hud() {
+    let _one = one_package();
+    let dir = folder("multiplayer-flyer-hud");
+    let rules = [("menu", "no"), ("mode", "flying"), ("bots", "1"), ("time_limit", "0")];
+    let mut a = package(&dir, "courtyard", &rules);
+    frames(&mut a, SECOND);
+    let mut own = crate::hud::PlayHud::default();
+    own.read(&a.ed.world, a.session.as_ref().unwrap());
+    let bot = rows(&mut a).into_iter().find(|r| r.bot).unwrap().name;
+    tap(&mut a, KeyCode::KeyV);
+    frames(&mut a, 5);
+    a.shot = true;
+    frames(&mut a, 2);
+    assert!(a.watching.at().is_some());
+    let hud = &a.play_hud;
+    assert!(hud.aims() && hud.state.health > 0.0);
+    assert_eq!(hud.counts(), own.counts());
+    assert!(!hud.counts().is_empty() && hud.state.keys.is_empty());
+    let icon = "assets/sprites/multiplayer/haste.png";
+    command(&mut a, &format!("give {bot} key {icon}"));
+    frames(&mut a, 5);
+    assert_eq!(a.play_hud.state.keys, [icon]);
     std::fs::remove_dir_all(dir).unwrap();
 }

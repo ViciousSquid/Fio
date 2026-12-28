@@ -124,6 +124,10 @@ impl Carried<'_> {
         let held = self.held.iter().find(|h| h.0 == name);
         held.map_or(0, |h| h.1)
     }
+    /// The names of what there is some of.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.held.iter().filter(|h| h.1 > 0).map(|h| &*h.0)
+    }
 }
 
 /// What a monster has and takes, as its record was last read.
