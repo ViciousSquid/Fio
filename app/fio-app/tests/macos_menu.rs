@@ -8,7 +8,7 @@ fn main() {}
 fn main() {
     use fio_app::native_menu::{chosen, install, sync, AppTags, Node};
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu};
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem};
     use objc2_foundation::{NSPoint, NSString};
     use std::{cell::Cell, rc::Rc};
 
@@ -63,6 +63,16 @@ fn main() {
     assert!(undo.isEnabled() && more.itemAtIndex(0).unwrap().state() == 0);
     sync(vec![edit(false, true), vec![item("Keys...", "", true, None, 4)]]);
     assert!(!undo.isEnabled() && more.itemAtIndex(0).unwrap().state() == 1);
+    // The system may put lines of its own at the top (into View: Show Tab
+    // Bar, Show All Tabs): Fio's keep their own names and ticks.
+    menu(1).insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 0);
+    let theirs = NSMenuItem::new(mtm);
+    theirs.setTitle(&NSString::from_str("Show Tab Bar"));
+    menu(1).insertItem_atIndex(&theirs, 0);
+    sync(vec![edit(true, false), vec![item("Keys...", "", true, None, 4)]]);
+    let now: Vec<String> = (0..menu(1).numberOfItems()).map(|i| menu(1).itemAtIndex(i).unwrap().title().to_string()).collect();
+    assert_eq!((now[0].as_str(), now[2].as_str(), now[3].as_str(), now[5].as_str()), ("Show Tab Bar", "Undo", "Hide", "More"));
+    assert!(undo.isEnabled() && more.itemAtIndex(0).unwrap().state() == 0);
     // Lines that change are laid out again.
     sync(vec![vec![item("Redo", "", true, None, 5)], Vec::new()]);
     assert_eq!((menu(1).numberOfItems(), menu(3).numberOfItems()), (1, 0));

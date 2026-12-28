@@ -1329,6 +1329,10 @@ follows its entity by UUID through Stop.
 * **Rust only** (owner): `leads` (0 to 100 %, default 0: as Python): a flying
   monster aims its ball at where its target will be, by the speed it has seen
   (`aims_ahead`). Test: `a_flyer_that_aims_ahead_hits_who_runs`.
+* **Rust only** (owner): spit that hits a wall leaves a splat (`Gunfire::splat`),
+  drawn by the blood decals' pass with a surface of its own (`spit_slime`); 10 s,
+  then 3 s in which it eats itself away; 64 at most, at any gore level. Test:
+  `spit_splats_on_what_it_hits`.
 * **Rust only** (owner): the pistol, and a flyer's mouth where others have a
   pistol, do 17 (`PISTOL_DAMAGE`): six shots for 100 health. Python's does 25.
 * **Rust only** (owner): `shoots_every` on a monster, the seconds from shot to

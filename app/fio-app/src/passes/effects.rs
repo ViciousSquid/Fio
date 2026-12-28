@@ -1748,6 +1748,61 @@ fn blood_film(st: vec2<f32>, layer: i32, m: vec2<f32>, seed: f32, alpha: f32) ->
     let rim = smoothstep(0.35, 0.6, alpha) * (1.0 - smoothstep(0.75, 1.0, alpha));
     return vec2<f32>(cover, thick + 0.5 * rim);
 }
+// Spit is drawn as blood is, but green, and it eats itself away: what is
+// left of it here (x), and the bright edge that eats (y), as `y` of its
+// parameters goes from 1 to 0.
+fn is_spit(i: DecO) -> bool { return i.params.w > 3.5; }
+fn spit_left(m: vec2<f32>, seed: f32, left: f32) -> vec2<f32> {
+    if (left >= 1.0) { return vec2<f32>(1.0, 0.0); }
+    let k = clamp((0.7 * blood_noise(m * 0.045 + seed) + 0.3 * blood_noise(m * 0.15 + seed * 2.0) - 0.15) / 0.7, 0.0, 1.0);
+    let edge = (1.0 - left) * 1.1 - 0.04;
+    let off = (k - edge - 0.03) / 0.04;
+    return vec2<f32>(smoothstep(edge - 0.03, edge + 0.03, k), exp(-off * off) * min(left * 6.0, 1.0));
+}
+// Bubbles in spit, one at most in each cell of `size` units: how dark its rim
+// is (x), how bright the light in it (y), and which way its skin slopes (zw).
+// `px`: how many units a pixel is; what is smaller than that is not drawn.
+fn spit_bubbles(m: vec2<f32>, seed: f32, size: f32, px: f32) -> vec4<f32> {
+    let there = 1.0 - smoothstep(0.08, 0.25, px / size);
+    if (there <= 0.0) { return vec4<f32>(0.0); }
+    let p = m / size + seed * 1.7;
+    let cell = floor(p);
+    let a = blood_hash(cell + 3.1);
+    let b = blood_hash(cell + 17.7);
+    let c = blood_hash(cell + 41.3);
+    if (c > 0.62) { return vec4<f32>(0.0); }
+    let r = 0.12 + 0.36 * b * b;
+    let d = (fract(p) - (r + (1.0 - 2.0 * r) * vec2<f32>(a, fract(b * 7.7)))) / r;
+    let far = length(d);
+    if (far >= 1.0) { return vec4<f32>(0.0); }
+    let rim = smoothstep(0.35, 0.92, far) * (1.0 - smoothstep(0.94, 1.0, far));
+    let light = 1.0 - smoothstep(0.05, 0.5, length(d - vec2<f32>(0.28, 0.3)));
+    let dot = 1.0 - smoothstep(0.06, 0.2, length(d + vec2<f32>(0.35, 0.4)));
+    return vec4<f32>(rim, 0.55 * light + dot, d * far) * there;
+}
+// The slime of it: its colour, and which way its bumpy skin slopes. (As
+// bright as it is by itself: it glows a little, so it is as green in the dark.)
+struct Slime { colour: vec3<f32>, slope: vec2<f32> };
+fn spit_slime(m: vec2<f32>, seed: f32, thick: f32, px: f32) -> Slime {
+    var s: Slime;
+    // Lumps, large and small.
+    let w = 1.6;
+    let at = m * 0.055 + seed;
+    let by = m * 0.17 + seed * 2.0;
+    let h = blood_noise(at) * 2.2 + blood_noise(by) * 0.8;
+    s.slope = vec2<f32>(blood_noise(at + vec2<f32>(w * 0.055, 0.0)) * 2.2 + blood_noise(by + vec2<f32>(w * 0.17, 0.0)) * 0.8 - h,
+                        blood_noise(at + vec2<f32>(0.0, w * 0.055)) * 2.2 + blood_noise(by + vec2<f32>(0.0, w * 0.17)) * 0.8 - h) * 2.2;
+    let bubbles = spit_bubbles(m, seed, 26.0, px) + spit_bubbles(m, seed + 5.0, 13.0, px) + spit_bubbles(m, seed + 9.0, 6.0, px);
+    s.slope += bubbles.zw * 1.1;
+    // Yellow where light comes through it, deep green where it does not.
+    let clear = smoothstep(0.35, 0.8, 0.65 * blood_noise(m * 0.028 + seed * 1.3) + 0.35 * blood_noise(m * 0.11 + seed));
+    var c = mix(vec3<f32>(0.02, 0.62, 0.02), vec3<f32>(0.46, 1.0, 0.02), clear);
+    c = mix(vec3<f32>(0.30, 0.95, 0.05), c, smoothstep(0.35, 0.9, thick));
+    c *= clamp(1.0 + dot(s.slope, vec2<f32>(0.45, 0.65)), 0.45, 1.45);
+    c *= 1.0 - 0.78 * min(bubbles.x, 1.0);
+    s.colour = c + vec3<f32>(0.55, 0.95, 0.15) * min(bubbles.y, 1.2) * 0.7;
+    return s;
+}
 // What the decal multiplies the surface by (`dst * (rgb + 1 - a)`).
 fn decal_colour(i: DecO) -> vec4<f32> {
     let to_box = mat4x4<f32>(i.i0, i.i1, i.i2, i.i3);
@@ -1784,6 +1839,14 @@ fn decal_colour(i: DecO) -> vec4<f32> {
         texel = textureSampleGrad(blood_albedo, fxsamp, on, layer, st_x, st_y);
         if (texel.a <= 0.1) { discard; }
         let film = blood_film(on, layer, m, seed, texel.a);
+        if (is_spit(i)) {
+            let whole = film.x * place.z;
+            let here = whole * spit_left(m, seed, i.params.y).x;
+            let green = min(spit_slime(m, seed, film.y, length(st_x / per)).colour, vec3<f32>(1.0));
+            // Where it was the surface stays dark, and that goes last.
+            let stain = (whole - here) * 0.2 * smoothstep(0.0, 0.3, i.params.y);
+            return vec4<f32>(green * here, here + stain);
+        }
         let amount = film.x * i.params.y * place.z;
         // What light is left after a way through so much of it: a thin film
         // is a clear red, where it is deep next to nothing comes back, and
@@ -1801,9 +1864,15 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     return vec4<f32>(texel.rgb * (amount * 2.0), amount);
 }
 fn decal_under(p: vec4<f32>) -> vec3<f32> { return textureLoad(frame_colour, vec2<i32>(p.xy), 0).rgb; }
+// Spit hides more of what colour it lies on than blood does.
+fn decal_beneath(i: DecO) -> vec3<f32> {
+    let c = decal_under(i.pos);
+    if (!is_spit(i)) { return c; }
+    return mix(c, vec3<f32>(dot(c, vec3<f32>(0.3, 0.55, 0.15))), 0.7) * 1.7;
+}
 @fragment fn decal_fs(i: DecO) -> @location(0) vec4<f32> {
     let c = decal_colour(i);
-    return vec4<f32>(c.rgb * decal_under(i.pos), c.a);
+    return vec4<f32>(c.rgb * decal_beneath(i) * select(1.0, 1.35, is_spit(i)), c.a);
 }
 // Advanced: Python converts the output to a gamma-encoded scene value and
 // multiplies its gamma-encoded frame; the HDR target here is linear, so
@@ -1812,7 +1881,7 @@ fn decal_under(p: vec4<f32>) -> vec3<f32> { return textureLoad(frame_colour, vec
     let c = decal_colour(i);
     let g = pow(display_to_scene(c.rgb), vec3<f32>(1.0 / 2.2));
     let m = pow(max(g + vec3<f32>(1.0 - c.a), vec3<f32>(0.0)), vec3<f32>(2.2));
-    return vec4<f32>((m - vec3<f32>(1.0 - c.a)) * decal_under(i.pos), c.a);
+    return vec4<f32>((m - vec3<f32>(1.0 - c.a)) * decal_beneath(i), c.a);
 }
 
 // How far the point `p` is behind what the frame shows there (y), and
@@ -1868,8 +1937,18 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     let film = blood_film(on, layer, m, seed, albedo.a);
     let normal_tex = textureSampleGrad(blood_normal, fxsamp, st, layer, dx_uv, dy_uv);
     let material = textureSampleGrad(blood_material, fxsamp, st, layer, dx_uv, dy_uv);
-    let coverage = film.x * i.params.y * ends;
-    if (coverage <= 0.008) { return vec3<f32>(0.0); }
+    var coverage = film.x * i.params.y * ends;
+    var fizz = vec3<f32>(0.0);
+    var skin = vec2<f32>(0.0);
+    if (is_spit(i)) {
+        let spit = spit_left(m, seed, i.params.y);
+        coverage = film.x * ends * spit.x;
+        fizz = vec3<f32>(0.45, 0.80, 0.10) * (film.x * ends * spit.y);
+        let slime = spit_slime(m, seed, film.y, length(dx_uv / per));
+        fizz += slime.colour * (coverage * 0.6);
+        skin = slime.slope;
+    }
+    if (coverage <= 0.008) { return fizz; }
 
     // Screen-space derivatives provide a tangent frame for the decal normal.
     let dx_world = dpdx(world);
@@ -1897,7 +1976,7 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     let slow = vec2<f32>(blood_noise(m * 0.16 + seed + vec2<f32>(w, 0.0)) - s0,
                          blood_noise(m * 0.16 + seed + vec2<f32>(0.0, w)) - s0);
     let thin = 1.0 - smoothstep(0.5, 1.2, film.y);
-    let slope = -bulge * 0.9 - grainy * (0.35 + 0.9 * thin) * near - slow * 0.45;
+    let slope = -bulge * 0.9 - grainy * (0.35 + 0.9 * thin) * near - slow * 0.45 + skin;
     let mapped = normalize(
         tangent * ((normal_tex.r * 2.0 - 1.0) * 0.52 + slope.x) +
         bitangent * ((normal_tex.g * 2.0 - 1.0) * 0.52 + slope.y) +
@@ -1969,7 +2048,7 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     let reflection_term = select(vec3<f32>(0.0), reflected_colour * fresnel * 0.7, found);
     // Only as bright as the light that falls here: no shine in the dark.
     let lit = clamp(dot(decal_under(i.pos), vec3<f32>(0.3, 0.55, 0.15)) * 1.7, 0.0, 1.0);
-    return (reflection_term + vec3<f32>(1.0, 0.93, 0.88) * (key * lit)) * coverage * 0.85;
+    return fizz + (reflection_term + vec3<f32>(1.0, 0.93, 0.88) * (key * lit)) * coverage * 0.85;
 }
 @fragment fn blood_spec_fs(i: DecO) -> @location(0) vec4<f32> {
     return vec4<f32>(blood_specular(i), 0.0);

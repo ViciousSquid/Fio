@@ -727,6 +727,7 @@ impl Effects {
         let scorches = session.map_or(&[][..], |s| &s.explosions.scorches[..]);
         let blood = session.map_or(&[][..], |s| &s.gunfire.blood[..]);
         let blood_version = session.map_or(0, |s| s.gunfire.blood_version);
+        let spit = session.map_or(&[][..], |s| &s.gunfire.spit[..]);
         let vivid = session.is_some_and(|s| s.gunfire.gore_level >= fio_sim::combat::VERHOEVEN);
         let key = (scorches.len(), blood_version, vivid);
         if self.scorch_seen == Some(key) && self.scorch_stands.contains(&now) {
@@ -741,11 +742,17 @@ impl Effects {
             .iter()
             .filter(|s| now - s.born < DECAL_LIFETIME)
             .collect();
+        use fio_sim::combat::{SPIT_DISSOLVES, SPIT_LIFETIME};
+        let live_spit: Vec<_> = spit
+            .iter()
+            .filter(|s| now - s.born < SPIT_LIFETIME + SPIT_DISSOLVES)
+            .collect();
         // Until the first begins to fade.
         let born = live_scorches.iter().map(|s| s.born);
         let born = born.chain(live_blood.iter().map(|s| s.born));
         let first = born.fold(f64::INFINITY, f64::min);
-        self.scorch_stands = now..first + DECAL_LIFETIME - DECAL_FADE;
+        let goes = live_spit.iter().map(|s| s.born + SPIT_LIFETIME);
+        self.scorch_stands = now..goes.fold(first + DECAL_LIFETIME - DECAL_FADE, f64::min);
 
         if !live_scorches.is_empty() && !self.scorch_tried {
             self.scorch_tried = true;
@@ -754,7 +761,7 @@ impl Effects {
                 .and_then(|t| t.asset_bytes(SCORCH_PATH))
                 .and_then(|b| decode_image(&b));
         }
-        if !live_blood.is_empty() && !self.blood_tried {
+        if !(live_blood.is_empty() && live_spit.is_empty()) && !self.blood_tried {
             if let Some(t) = textures.as_mut() {
                 self.blood_images = decode_blood_images(&mut **t);
                 self.blood_tried = true;
@@ -762,7 +769,7 @@ impl Effects {
         }
 
         let mut rows: Vec<(f64, DecalInstance)> =
-            Vec::with_capacity(live_scorches.len() + live_blood.len());
+            Vec::with_capacity(live_scorches.len() + live_blood.len() + live_spit.len());
         for scorch in live_scorches {
             let model = box_matrix(
                 scorch.centre,
@@ -783,7 +790,10 @@ impl Effects {
                 },
             ));
         }
-        for mark in live_blood {
+        // (Of blood's pictures the fullest splash, each a little otherwise.)
+        const SPLASH: u32 = 4;
+        let spit = live_spit.into_iter().map(|m| (m, true));
+        for (mark, spit) in live_blood.into_iter().map(|m| (m, false)).chain(spit) {
             let deep = |depth: f64| {
                 box_matrix(
                     mark.centre,
@@ -797,7 +807,12 @@ impl Effects {
             // Drawn deep enough for all of the picture to go round a corner.
             let model = deep(mark.depth.max(mark.width.hypot(mark.height)));
             let age = now - mark.born;
-            let opacity = ((DECAL_LIFETIME - age) / DECAL_FADE.max(1e-6)).clamp(0.0, 1.0) as f32;
+            let left = if spit {
+                (SPIT_LIFETIME + SPIT_DISSOLVES - age) / SPIT_DISSOLVES
+            } else {
+                (DECAL_LIFETIME - age) / DECAL_FADE.max(1e-6)
+            };
+            let opacity = left.clamp(0.0, 1.0) as f32;
             let kind = match mark.kind {
                 fio_sim::combat::BloodKind::Wall => 0.0,
                 fio_sim::combat::BloodKind::Floor => 1.0,
@@ -808,11 +823,17 @@ impl Effects {
                     model,
                     inverse: box_inverse(&deep(mark.depth)),
                     params: [
-                        mark.variant as f32,
+                        if spit {
+                            (mark.variant * 8 + SPLASH) as f32
+                        } else {
+                            mark.variant as f32
+                        },
                         opacity,
                         kind,
-                        // (Bit 1: brighter, as on that screen.)
-                        f32::from(mark.mirrored) + if vivid { 2.0 } else { 0.0 },
+                        // (Bit 1: brighter, as on that screen. Bit 2: spit.)
+                        f32::from(mark.mirrored)
+                            + if vivid { 2.0 } else { 0.0 }
+                            + if spit { 4.0 } else { 0.0 },
                     ],
                 },
             ));

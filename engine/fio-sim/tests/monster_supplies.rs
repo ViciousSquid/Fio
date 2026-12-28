@@ -277,6 +277,33 @@ fn a_flyer_that_aims_ahead_hits_who_runs() {
     assert!(plain <= 1 && ahead >= 6, "{plain} {ahead}");
 }
 
+/// Spit that hits a wall leaves a large splat flat on it, whatever the gore
+/// level, and they are gone after their time (owner).
+#[test]
+fn spit_splats_on_what_it_hits() {
+    let a = r#","id":"A","name":"A","team":"red","monster_type":"flying","damage":10,"speed_scale":0.0,"shoots_every":0.3"#;
+    let b = r#","id":"B","name":"B","team":"blue","health":9000,"speed_scale":0.0,"non_hostile":true"#;
+    let wall = r#",{"pos":[2200,500,0],"size":[64,1000,8000],"id":"wall"}"#;
+    let who = [monster([1500, 0], a), monster([1900, -900], b)];
+    let (mut w, mut s) = play_with(&who, wall);
+    s.gunfire.set_gore_level(0);
+    s.fire_input(&mut w, "A", "Aggro", "B");
+    for _ in 0..360 {
+        let b = at(&w, "B");
+        let mut to = w.things.pos[w.things.row(b).unwrap()];
+        to.z += 5.0;
+        w.set_thing_pos(b, to);
+        run(&mut s, &mut w, fio_sim::session::TICK_DT);
+    }
+    let on_wall = |m: &&fio_sim::combat::BloodDecal| {
+        m.forward == [1.0, 0.0, 0.0] && (m.centre[0] - 2168.0).abs() < 0.5 && m.width >= 100.0
+    };
+    let spit = &s.gunfire.spit;
+    assert!(spit.iter().filter(on_wall).count() >= 3, "{spit:?}");
+    assert!(spit.len() <= fio_sim::combat::MAX_SPIT_DECALS);
+    assert!(s.gunfire.blood.is_empty());
+}
+
 /// Every flying monster bites as a player who flies, whatever its Damage: 15,
 /// one a second.
 #[test]

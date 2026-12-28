@@ -91,7 +91,7 @@ mod mac {
     use objc2::rc::Retained;
     use objc2::runtime::{NSObject, NSObjectProtocol, Sel};
     use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
-    use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem};
+    use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem, NSWindow};
     use objc2_foundation::NSString;
     use std::cell::RefCell;
 
@@ -158,7 +158,15 @@ mod mac {
 
     struct Bar {
         target: Retained<Target>,
-        menus: Vec<(String, Vec<Node>, Retained<NSMenu>)>,
+        menus: Vec<(Vec<Node>, Vec<Held>, Retained<NSMenu>)>,
+    }
+
+    /// A line of a menu that is Fio's own, by itself and not by its place: the
+    /// system puts lines of its own into a menu (into View: Show Tab Bar,
+    /// Enter Full Screen).
+    struct Held {
+        item: Retained<NSMenuItem>,
+        within: Vec<Held>,
     }
 
     thread_local! {
@@ -190,11 +198,12 @@ mod mac {
         it
     }
 
-    fn hang(menu: &NSMenu, sub: &NSMenu) {
+    fn hang(menu: &NSMenu, sub: &NSMenu) -> Retained<NSMenuItem> {
         let mtm = MainThreadMarker::from(menu);
         let it = new_item(mtm, &sub.title().to_string(), None, "");
         it.setSubmenu(Some(sub));
         menu.addItem(&it);
+        it
     }
 
     /// An item of the app's own: `tag` comes back by [`chosen`].
@@ -206,16 +215,22 @@ mod mac {
         it
     }
 
-    fn fill(menu: &NSMenu, target: &Target, items: &[Node]) {
+    fn fill(menu: &NSMenu, target: &Target, items: &[Node]) -> Vec<Held> {
         menu.removeAllItems();
         let mtm = MainThreadMarker::from(menu);
+        let mut held = Vec::with_capacity(items.len());
         for n in items {
-            match n {
-                Node::Sep => menu.addItem(&NSMenuItem::separatorItem(mtm)),
+            let mut within = Vec::new();
+            let item = match n {
+                Node::Sep => {
+                    let it = NSMenuItem::separatorItem(mtm);
+                    menu.addItem(&it);
+                    it
+                }
                 Node::Sub(title, items) => {
                     let sub = new_menu(mtm, title);
-                    fill(&sub, target, items);
-                    hang(menu, &sub);
+                    within = fill(&sub, target, items);
+                    hang(menu, &sub)
                 }
                 Node::Item { label, key, tip, tag, .. } => {
                     let it = ours(target, label, key, *tag);
@@ -223,23 +238,21 @@ mod mac {
                         it.setToolTip(Some(&text(tip)));
                     }
                     menu.addItem(&it);
+                    it
                 }
-            }
+            };
+            held.push(Held { item, within });
         }
-        retick(menu, items);
+        retick(&held, items);
+        held
     }
 
     /// Names, ticks and shades, in place.
-    fn retick(menu: &NSMenu, items: &[Node]) {
-        for (i, n) in items.iter().enumerate() {
-            let Some(it) = menu.itemAtIndex(i as isize) else { return };
+    fn retick(held: &[Held], items: &[Node]) {
+        for (Held { item: it, within }, n) in held.iter().zip(items) {
             match n {
                 Node::Sep => {}
-                Node::Sub(_, items) => {
-                    if let Some(sub) = it.submenu() {
-                        retick(&sub, items);
-                    }
-                }
+                Node::Sub(_, items) => retick(within, items),
                 Node::Item { label, enabled, check, .. } => {
                     if it.title().to_string() != *label {
                         it.setTitle(&text(label));
@@ -257,6 +270,8 @@ mod mac {
     pub fn install(titles: &[&str], app_tags: AppTags, wake: Box<dyn Fn()>) -> bool {
         let Some(mtm) = MainThreadMarker::new() else { return false };
         let app = NSApplication::sharedApplication(mtm);
+        // Fio's windows are no tabs of one: View has no Show Tab Bar.
+        NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
         let target = Target::new(mtm, wake);
         let main = MenuBar::new(mtm);
 
@@ -292,7 +307,7 @@ mod mac {
                 app.setHelpMenu(Some(&m));
             }
             hang(&main, &m);
-            menus.push((title.to_string(), Vec::new(), m));
+            menus.push((Vec::new(), Vec::new(), m));
         }
         app.setMainMenu(Some(&main));
         BAR.set(Some(Bar { target, menus }));
@@ -303,14 +318,14 @@ mod mac {
     pub fn sync(now: Vec<Vec<Node>>) {
         BAR.with_borrow_mut(|bar| {
             let Some(Bar { target, menus }) = bar else { return };
-            for ((_, was, menu), now) in menus.iter_mut().zip(now) {
+            for ((was, held, menu), now) in menus.iter_mut().zip(now) {
                 if *was == now {
                     continue;
                 }
                 if same_lines(was, &now) {
-                    retick(menu, &now);
+                    retick(held, &now);
                 } else {
-                    fill(menu, target, &now);
+                    *held = fill(menu, target, &now);
                 }
                 *was = now;
             }

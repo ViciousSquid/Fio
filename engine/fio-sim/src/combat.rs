@@ -115,6 +115,14 @@ const HEAVY_ARM: &str = "gun2";
 /// How far before the middle of whom it bites a flyer's teeth are.
 const BITE_DEPTH: f64 = 24.0;
 pub const BLOOD_WALL_VARIANTS: usize = 8;
+/// A flyer's spit on what it hit (Rust-only): how long it stays, how long it
+/// then takes to eat itself away, how many there are, and how wide.
+pub const SPIT_LIFETIME: f64 = 10.0;
+pub const SPIT_DISSOLVES: f64 = 3.0;
+pub const MAX_SPIT_DECALS: usize = 64;
+const SPIT_WIDTH: (f64, f64) = (260.0, 340.0);
+/// How far round what it hit its picture is laid.
+const SPIT_DEPTH: f64 = 40.0;
 pub const BLOOD_FLOOR_VARIANTS: usize = 6;
 /// `PROJECTILE_MONSTER_RADIUS`, `PROJECTILE_PLAYER_RADIUS`,
 /// `PROJECTILE_SWEEP_STEP`, `PROJECTILE_SWEEP_BITE`.
@@ -357,6 +365,9 @@ pub struct Gunfire {
     pub blood: Vec<BloodDecal>,
     pub blood_version: u64,
     blood_serial: u64,
+    /// Splats of spit, oldest first ([`Self::blood_version`] is theirs too).
+    pub spit: Vec<BloodDecal>,
+    spit_serial: u64,
     /// Blood in the air (gore level [`VERHOEVEN`]), oldest first.
     pub spurts: Vec<BloodSpurt>,
     /// `gore_level`.
@@ -395,6 +406,8 @@ impl Default for Gunfire {
             blood: Vec::new(),
             blood_version: 0,
             blood_serial: 0,
+            spit: Vec::new(),
+            spit_serial: 0,
             spurts: Vec::new(),
             gore_level: 1,
             projectile_sweeps: 0,
@@ -1459,6 +1472,47 @@ impl Gunfire {
         }
     }
 
+    /// Spit that flew from `prev` to `at`, which is in a wall: it lies on the
+    /// face it hit as blood does, but large, and at any gore level.
+    fn splat(&mut self, walls: &Walls<'_>, prev: [f64; 3], at: [f64; 3], now: f64) {
+        let v = |p: [f64; 3]| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+        let (from, flew) = (v(prev), v(at) - v(prev));
+        let step = glm_length(flew);
+        if step < 1e-3 {
+            return;
+        }
+        let way = glm_normalize(flew);
+        // (A little farther back: the last step may have begun in the wall.)
+        let from = from - way * 8.0;
+        let (_, Some(point), face) = walls.trace_faces(from, way, f64::from(step) + 16.0) else {
+            return;
+        };
+        let forward = face.map_or(way, |n| -n);
+        self.spit_serial = self.spit_serial.wrapping_add(1);
+        let n = self.spit_serial as f64;
+        let [a, b, c] =
+            [0.618_033_988_75, 0.754_877_666_25, 0.569_840_290_99].map(|s| (n * s).fract());
+        let width = SPIT_WIDTH.0 + (SPIT_WIDTH.1 - SPIT_WIDTH.0) * b;
+        self.spit
+            .retain(|s| now - s.born < SPIT_LIFETIME + SPIT_DISSOLVES);
+        if self.spit.len() >= MAX_SPIT_DECALS {
+            self.spit.remove(0);
+        }
+        self.spit.push(BloodDecal {
+            centre: [point.x, point.y, point.z].map(f64::from),
+            forward: [forward.x, forward.y, forward.z].map(f64::from),
+            width,
+            depth: SPIT_DEPTH,
+            height: width * (0.85 + 0.3 * c),
+            roll: a * std::f64::consts::TAU,
+            variant: (self.spit_serial % 500) as u32,
+            kind: BloodKind::Wall,
+            mirrored: c > 0.5,
+            born: now,
+        });
+        self.blood_version = self.blood_version.wrapping_add(1);
+    }
+
     /// The armed rows of the projectile store, by row: shorter than the
     /// store where the last rows are plain (`projectiles.armed`).
     pub fn armed(&self) -> &[Option<Armed>] {
@@ -1638,9 +1692,15 @@ impl Gunfire {
                 }
             }
             let past = cx.explosions.explosives(cx.parts.world);
-            let hit_wall =
-                walls!(cx).hold(at) || cx.physics.stops_shot_at(cx.parts.world, at, past);
-            if hit_wall {
+            if walls!(cx).hold(at) {
+                // (A rocket is armed, and a gun's shot has its name.)
+                let armed = matches!(self.blasts.get(i), Some(Some(_)));
+                if weapon.is_empty() && !armed {
+                    self.splat(&walls!(cx), prev, at, cx.now);
+                }
+                continue;
+            }
+            if cx.physics.stops_shot_at(cx.parts.world, at, past) {
                 continue;
             }
             if through {
