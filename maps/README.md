@@ -41,6 +41,18 @@ Stand in the blue area to spawn an enemy  - _demonstrates the **Spawner** entity
 
 Example game: Top down shooter
 
+### `Office_1970s_unfinished.json`
+
+The 1970s office with all its floors, not finished yet. It is a large map (28,900 brushes) and takes a while to load
+
+### `Atrium.json`
+
+The office's atrium alone: the ground floor, the galleries, the four lifts, and the lifts and stairs up to floor 2
+
+### `library.json`
+
+The office's round library as a map of its own
+
 ### `Receptacle_Test.json`
 
 Books lie on the floor of a room, with a shelf on its wall. Pick one up (right mouse button), look at the shelf and put it away; all of them there is an achievement - _demonstrates a **Goal** that counts what is put away, a **Receptacle** and a Prop's **Category**_
