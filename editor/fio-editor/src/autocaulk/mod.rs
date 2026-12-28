@@ -375,6 +375,7 @@ impl Wired {
                 }
             }
         }
+        w.swapped(ed);
         // A visgroup or a brush group that is wired is its members.
         if let Some(Value::Array(groups)) = ed.world.level_value("visgroups") {
             for g in groups {
@@ -387,6 +388,18 @@ impl Wired {
             }
         }
         w
+    }
+
+    /// What a LogicSwap can take away, or give a texture with holes in it.
+    fn swapped(&mut self, ed: &Editor) {
+        let things = &ed.world.things;
+        for row in things.of_kind(Kind::LogicSwap) {
+            let swap = fio_logic::swap::Swap::of(&things.props[row]);
+            self.to.extend(swap.groups().into_iter().map(String::from));
+            if swap.files().1.iter().any(|t| ed.see_through_textures.contains(*t)) {
+                self.to.extend(swap.targets.iter().cloned());
+            }
+        }
     }
 
     fn wires(&mut self, io: &[Value]) {

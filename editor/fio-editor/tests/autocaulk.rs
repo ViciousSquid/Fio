@@ -575,6 +575,24 @@ fn what_a_wire_can_hide_hides_nothing() {
 }
 
 #[test]
+fn what_a_logicswap_can_take_away_hides_nothing() {
+    let swap = |rows: &str, target: &str| {
+        format!(
+            ", {{\"type\": \"logic_swap\", \"pos\": [50, 50, 50], \"properties\": {{\"type\": \"logic_swap\", \"id\": \"s\", \
+             \"name\": \"s\", \"targets\": [\"{target}\"], \"looks\": [{{\"name\": \"a\", \"rows\": [{rows}]}}]}}}}], \
+             \"visgroups\": [{{\"id\": \"g\", \"name\": \"Props\", \"ids\": [\"slab\"]}}]"
+        )
+    };
+    let to = |to: &str| format!("{{\"what\": \"texture\", \"from\": \"\", \"to\": \"{to}\"}}");
+    assert!(seen_under("wall.jpg", "", &swap(&to("fence.png"), "slab")).0);
+    assert!(seen_under("wall.jpg", "", &swap(&to("fence.png"), "g")).0);
+    assert!(!seen_under("wall.jpg", "", &swap(&to("other.jpg"), "slab")).0);
+    assert!(!seen_under("wall.jpg", "", &swap(&to("fence.png"), "room")).0);
+    let show = "{\"what\": \"show\", \"from\": \"\", \"to\": \"g\"}";
+    assert!(seen_under("wall.jpg", "", &swap(show, "room")).0);
+}
+
+#[test]
 fn it_works_on_the_selection_alone() {
     let mut ed = sealed().open();
     let h = ed.world.brushes.handle(row(&ed, "room floor"));

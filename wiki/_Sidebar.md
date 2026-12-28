@@ -76,6 +76,7 @@
   - [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState)
   - [LogicTimer](https://github.com/ViciousSquid/Fio/wiki/LogicTimer)
   - [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice)
+  - [LogicSwap](https://github.com/ViciousSquid/Fio/wiki/LogicSwap)
   - [Variations](https://github.com/ViciousSquid/Fio/wiki/Variations)
   - [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand)
 

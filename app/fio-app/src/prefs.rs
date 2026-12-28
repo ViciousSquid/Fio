@@ -152,6 +152,9 @@ pub struct Prefs {
     /// `[Editor] navigation_guide` (Rust only): the Navigation tab opens on
     /// Start here while the map has no links.
     pub navigation_guide: bool,
+    /// `[Editor] swap_guide` (Rust only): the page of a LogicSwap with nothing
+    /// to swap yet has Start here.
+    pub swap_guide: bool,
     /// `[Editor] scout_in_play` (Rust only): a map without navigation is
     /// scouted while it is played (`nav_itself`).
     pub scout_in_play: bool,
@@ -190,6 +193,7 @@ impl Prefs {
             run_game_code: flag(text, "Settings", "run_game_code", true),
             texture_lock: flag(text, "Editor", "texture_lock", true),
             navigation_guide: flag(text, "Editor", "navigation_guide", true),
+            swap_guide: flag(text, "Editor", "swap_guide", true),
             scout_in_play: flag(text, "Editor", "scout_in_play", true),
             editor_tooltips: flag(text, "Editor", "property_editor_tooltips", true),
             toolbar_tooltips: flag(text, "Editor", "toolbar_tooltips", true),

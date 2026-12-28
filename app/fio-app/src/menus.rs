@@ -1258,6 +1258,7 @@ impl App {
             }
             Line::Dock(id) => {
                 let on = self.ui.docks.get(id).is_some_and(|d| d.visible);
+                self.leave_navigation_with(id, !on);
                 self.ui.docks.set_visible(id, !on);
             }
             Line::Nothing => {}

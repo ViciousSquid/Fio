@@ -72,6 +72,7 @@ See [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities).
 | LogicGate | `logic_gate` | AND / OR style gate over named inputs. |
 | [LogicTimer](https://github.com/ViciousSquid/Fio/wiki/LogicTimer) | `logic_timer` | Fires on an interval or once. |
 | [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) | `logic_dice` | *New in 4.0.* Rolls dice and gives random numbers. |
+| [LogicSwap](https://github.com/ViciousSquid/Fio/wiki/LogicSwap) | `logic_swap` | *New in 4.0.* Swaps models, textures, cables and groups for others, as Play starts or at a signal. |
 | [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) | `logic_command` | Runs a console command. |
 | [LogicCamera](https://github.com/ViciousSquid/Fio/wiki/Camera) | `logic_camera` | Cinematic camera; plays [cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes). On the menu as **Nodes → _Camera**. |
 | [LogicSpawner](https://github.com/ViciousSquid/Fio/wiki/Spawner) | `logic_spawner` | Creates entities on demand. On the menu as **Spawner**. |

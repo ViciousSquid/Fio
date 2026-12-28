@@ -952,7 +952,7 @@ ed7571ef assets/sprites/light.png
 a5b84a11 assets/sprites/logic_and.png
 58236575 assets/sprites/logic_camera.png
 e7a5dc24 assets/sprites/logic_command.png
-8ae4f9ab assets/sprites/logic_dice.png
+49e1bd89 assets/sprites/logic_dice.png
 b9fb8c1a assets/sprites/logic_nand.png
 ac58c0bc assets/sprites/logic_nor.png
 e2e0375e assets/sprites/logic_not.png

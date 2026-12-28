@@ -86,6 +86,7 @@ pub mod sounds;
 pub mod splitflap;
 pub mod swaps;
 pub mod texture_light;
+mod unseen;
 pub mod variations;
 pub mod views;
 pub mod watch;

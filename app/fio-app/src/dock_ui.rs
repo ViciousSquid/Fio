@@ -262,6 +262,23 @@ impl App {
         }
     }
 
+    /// The X of a panel. While it is Navigation, that closes Navigation, as
+    /// the X of its bar does, and the panel is Properties again.
+    pub(crate) fn close_dock(&mut self, id: DockId) {
+        let front = self.ui.nav.tab && !self.playing();
+        self.leave_navigation_with(id, false);
+        if id != DockId::Properties || !front {
+            self.ui.docks.close(id);
+        }
+    }
+
+    /// The panel that Navigation is in goes (`on`: comes): it is left.
+    pub(crate) fn leave_navigation_with(&mut self, id: DockId, on: bool) {
+        if id == DockId::Properties && !on && self.ui.nav.open {
+            self.open_navigation(false);
+        }
+    }
+
     /// Carry out a title bar's request; `float_at` is where a docked dock
     /// floats to.
     fn apply_title(&mut self, act: TitleAct, float_at: Rect, ctx: &egui::Context) {
@@ -269,7 +286,7 @@ impl App {
         match act {
             TitleAct::None => {}
             TitleAct::Select(id) => docks.select(id),
-            TitleAct::Close(id) => docks.close(id),
+            TitleAct::Close(id) => self.close_dock(id),
             TitleAct::Fold => docks.scene_collapsed = true,
             TitleAct::Expand => self.nav_expand(),
             TitleAct::Guide => self.ui.nav.guide = !self.ui.nav.guide,
@@ -446,6 +463,7 @@ impl App {
             let mut on = self.ui.docks.get(id).is_some_and(|d| d.visible);
             let label = id.menu_name();
             if menu_check(ui, &mut on, label, if id == DockId::Properties { "P" } else { "" }).changed() {
+                self.leave_navigation_with(id, on);
                 self.ui.docks.set_visible(id, on);
             }
         }

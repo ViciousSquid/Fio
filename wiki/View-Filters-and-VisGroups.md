@@ -38,7 +38,7 @@ In menu order:
 | `props` | Props & models | Props and any entity with a model (not the private editor model of e.g. a player start) |
 | `effects` | Effects | Effect entities |
 | `portals` | Portals | `Portal` entities |
-| `logic` | Logic entities | `LogicRelay`, `LogicGate`, `LogicTimer`, `LogicDice`, `LogicCommand`, `LogicCamera`, `LogicSpawner`, `LogicState`, `LevelChanger` |
+| `logic` | Logic entities | `LogicRelay`, `LogicGate`, `LogicTimer`, `LogicDice`, `LogicSwap`, `LogicCommand`, `LogicCamera`, `LogicSpawner`, `LogicState`, `LevelChanger` |
 | `sounds` | Speakers | `Speaker` entities |
 | `player` | Player starts | `PlayerStart` entities |
 | `entities` | Other entities | Every other entity |

@@ -97,6 +97,29 @@ impl Window {
 }
 
 #[test]
+fn either_x_leaves_navigation_at_once() {
+    use fio_app::docks::DockId;
+    let mut w = Window::new("close");
+    let shown = |w: &Window| w.app.ui.docks.get(DockId::Properties).is_some_and(|d| d.visible);
+    // The panel's: it is Properties again, and its X then closes that.
+    w.app.open_navigation(true);
+    w.app.close_dock(DockId::Properties);
+    assert!(!w.app.ui.nav.open && !w.app.ui.nav.tab && shown(&w));
+    w.app.close_dock(DockId::Properties);
+    assert!(!shown(&w));
+    // With another tab in front the panel closes, and Navigation with it.
+    w.app.open_navigation(true);
+    w.app.nav_put_by(true);
+    assert!(w.app.ui.nav.open && shown(&w));
+    w.app.close_dock(DockId::Properties);
+    assert!(!w.app.ui.nav.open && !shown(&w));
+    // Another panel's is its own.
+    w.app.open_navigation(true);
+    w.app.close_dock(DockId::Assets);
+    assert!(w.app.ui.nav.open && w.app.ui.nav.tab);
+}
+
+#[test]
 fn the_guide_is_not_shown_again_once_that_is_ticked() {
     let mut w = Window::new("guide");
     w.app.open_navigation(true);

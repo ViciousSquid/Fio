@@ -266,7 +266,7 @@ impl App {
                 return true;
             }
             WindowEvent::CloseRequested => {
-                self.ui.docks.close(id);
+                self.close_dock(id);
                 self.request_redraw();
                 return true;
             }

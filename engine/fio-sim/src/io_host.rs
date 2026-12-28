@@ -169,6 +169,9 @@ pub struct GameState {
     /// The props a LogicSwap has given another model, and the one each had:
     /// what they collide as follows (`PlaySession::swap_models`).
     pub(crate) swapped: Vec<(Handle, Option<Value>)>,
+    /// The LogicSwaps that wait for nobody to look, each with which of its
+    /// changes was seen last.
+    pub(crate) swaps_waiting: Vec<(Handle, usize)>,
     /// The Lights on their way to another colour, as they are drawn.
     pub colour_fades: crate::colour_fades::ColourFades,
     /// The Rotate animations of the session's model Props

@@ -1388,6 +1388,24 @@ impl App {
                     .map(|n| n.0)
             },
         );
+        let linking = linking
+            || self.swap_pick_over(
+                ui,
+                rect,
+                &resp,
+                |app, o| {
+                    let p = crate::view2d_tools::place(&app.ed.world, o)?;
+                    app.project(rect, p.into())
+                },
+                |app, p| {
+                    app.ed
+                        .nearest_3d(
+                            &crate::view3d_tools::camera(&cam, rect),
+                            [(p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64],
+                        )
+                        .map(|n| n.0)
+                },
+            );
         let space = crate::nav_draw::Space::Deep {
             cam: crate::view3d_tools::camera(&cam, rect),
             rect,
@@ -1736,6 +1754,13 @@ impl App {
                 ui,
                 rect,
                 hovered,
+                |app, o| crate::view2d_tools::place(&app.ed.world, o).map(|p| to_s([p[a1], p[a2]])),
+                |app, p| app.ed.hit_2d(kind, to_w(p), zoom),
+            )
+            || self.swap_pick_over(
+                ui,
+                rect,
+                &resp,
                 |app, o| crate::view2d_tools::place(&app.ed.world, o).map(|p| to_s([p[a1], p[a2]])),
                 |app, p| app.ed.hit_2d(kind, to_w(p), zoom),
             );

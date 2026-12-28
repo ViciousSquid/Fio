@@ -4134,3 +4134,16 @@ old file in the saves is moved the first time the game is played.
 
 Tests: `persistence::tests`, `persistence_tests`, `props_ui::tests::logic_states_of_one_store_are_persistent_together`,
 `game_host_tests::logic_states_of_one_name_stay_in_step`.
+
+## LogicSwap (owner, 2026-12-28)
+
+An entity that swaps things of a map for others: `fio-logic/src/swap.rs` (its list, and how a look is picked), `fio-sim/src/swaps.rs` (what it does to
+the world in Play), `unseen.rs` (whether a player sees a target), `fio-editor/src/swap_edit.rs`, and in the app `swap_ui.rs` (its page and the preview),
+`swap_guide.rs` (Start here and what is most useful next, drawn as Navigation's: `nav_guide::guide_step`) and `swap_pick.rs` (Pick targets).
+
+- Owner: it owns its list, made in the editor; entering Play and any signal set it off; no script, no timers, no place for what it remembers but the save.
+- Several LogicSwaps act in the order of the map. Conditions read LogicStates as Play begins, before any wire.
+- While it waits for nobody to look, all its changed targets are asked every sixth tick, and only then.
+- The looks' files are loaded ahead (`Scene::precache_swaps`), looked for by the scan for missing files and packed; Autocaulk takes what they can uncover.
+
+Tests: `fio-logic` `swap`, `fio-sim` `swaps`, `fio-editor` `swap_edit` and `autocaulk`, `swap_ui::tests`, `swap_guide::tests`.

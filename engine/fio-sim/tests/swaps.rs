@@ -262,7 +262,10 @@ fn a_loaded_game_has_the_looks_it_was_saved_with() {
         assert_eq!(tall, [saved == "Green"; 2], "{saved}");
         run(&mut s, &mut w, 2);
         s.fire_input(&mut w, "Theme", "Next", "");
-        assert_eq!(said(&s, &w), if saved == "Orange" { "Green" } else { "Orange" });
+        assert_eq!(
+            said(&s, &w),
+            if saved == "Orange" { "Green" } else { "Orange" }
+        );
         s.stop(&mut w);
         assert_eq!(w.to_level(), base);
     }
@@ -291,4 +294,101 @@ fn each_its_own_and_dealt_and_two_with_a_target_in_common() {
     s.fire_input(&mut w, "Paint", "Restore", "");
     assert_eq!(both(&w), ["", ""]);
     assert!(green(&w));
+}
+
+/// A closed room (its door to the east is away) with a wall across it, a
+/// drum before the wall and one behind it; the player looks north at it.
+fn room(rest: &str) -> String {
+    let wall = |id: &str, pos: [i32; 3], size: [i32; 3], more: &str| {
+        format!(
+            r#"{{"name":"{id}","id":"{id}","pos":{pos:?},"size":{size:?},"textures":{{"north":"wall.jpg","south":"wall.jpg","east":"wall.jpg","west":"wall.jpg","top":"wall.jpg","down":"wall.jpg"}}{more}}}"#
+        )
+    };
+    let drum = |id: &str, z: i32| {
+        format!(
+            r#"{{"type":"prop","pos":[0,0,{z}],"properties":{{"type":"prop","name":"{id}","id":"{id}","model_path":"{DRUM}"}}}}"#
+        )
+    };
+    format!(
+        r#"{{"version":5,"mass_unit":"kg","brushes":[{},{}],"things":[
+        {{"type":"playerstart","pos":[0,40,-600],"properties":{{"type":"playerstart","name":"start","id":"start","primary":true,"angle":90}}}},
+        {},{},
+        {{"type":"logic_state","pos":[0,0,0],"properties":{{"type":"logic_state","name":"Said","id":"said"}}}},
+        {{"type":"logic_swap","pos":[0,0,0],"properties":{{"type":"logic_swap","name":"Theme","id":"theme","on_play":false,"unseen":true{rest},
+          "looks":[{{"name":"Drum","rows":[]}},{{"name":"Tree","rows":[{{"what":"model","from":"","to":"{TREE}"}}]}}]}},
+          "io_connections":[{{"output":"OnSwapped","target":"Said","input":"SetValue","parameter":"look={{value}}","delay":0.0,"fire_once":false}}]}}]}}"#,
+        wall("floor", [0, -8, 0], [2048, 16, 2048], ""),
+        wall("across", [0, 200, 0], [2048, 400, 16], ""),
+        drum("near", -200),
+        drum("far", 200),
+    )
+}
+
+#[test]
+fn it_waits_until_nobody_looks() {
+    let look = |s: &mut PlaySession, at: f64| s.players.body.angle = at as _;
+    let trees = |w: &World| ["near", "far"].map(|id| is(w, id, "model_path") == TREE);
+    let play_with = |rest: &str| {
+        let mut w = world(&room(rest));
+        let s = play(&mut w);
+        (w, s)
+    };
+    // The game's angle looks along (sin, cos): 0 is to +Z, at the drum.
+    let (to, away) = (0.0, std::f64::consts::PI);
+
+    let (mut w, mut s) = play_with(r#","targets":["near"]"#);
+    look(&mut s, to);
+    s.fire_input(&mut w, "Theme", "SwapTo", "Tree");
+    for _ in 0..60 {
+        look(&mut s, to);
+        run(&mut s, &mut w, 1);
+    }
+    assert_eq!((trees(&w), said(&s, &w)), ([false; 2], "".into()));
+    look(&mut s, away);
+    run(&mut s, &mut w, 12);
+    assert_eq!((trees(&w), said(&s, &w)), ([true, false], "Tree".into()));
+    // What it is told last is what is done; Disable has it forget.
+    look(&mut s, to);
+    run(&mut s, &mut w, 1);
+    s.fire_input(&mut w, "Theme", "SwapTo", "Drum");
+    s.fire_input(&mut w, "Theme", "Disable", "");
+    look(&mut s, away);
+    run(&mut s, &mut w, 12);
+    assert_eq!(trees(&w), [true, false]);
+
+    // Behind a wall it is not seen, though they look that way.
+    let (mut w, mut s) = play_with(r#","targets":["far"]"#);
+    look(&mut s, to);
+    s.fire_input(&mut w, "Theme", "Next", "");
+    s.fire_input(&mut w, "Theme", "SwapTo", "Tree");
+    run(&mut s, &mut w, 12);
+    assert!(trees(&w)[1]);
+    // A wall with holes in it hides nothing.
+    let (mut w, mut s) = play_with(r#","targets":["far"]"#);
+    s.see_through_textures.insert("wall.jpg".into());
+    look(&mut s, to);
+    s.fire_input(&mut w, "Theme", "SwapTo", "Tree");
+    run(&mut s, &mut w, 12);
+    assert_eq!(trees(&w), [false; 2]);
+    // A saved game goes on waiting.
+    let save = s.capture_save(&w, "maps/x.json", "now");
+    s.stop(&mut w);
+    let base = w.to_level();
+    let mut s = play(&mut w);
+    let text = fio_json::dumps_compact(&Value::Object(save));
+    let read = fio_format::savegame::read_text("x.fiosave", &text).unwrap();
+    let plan = fio_format::savegame::plan(read, Some(&base), "maps/x.json", false).unwrap();
+    s.restore_save(&mut w, plan);
+    look(&mut s, away);
+    run(&mut s, &mut w, 12);
+    assert_eq!(trees(&w), [false, true]);
+    // All of them change at once, or none.
+    let (mut w, mut s) = play_with(r#","targets":["near","far"]"#);
+    look(&mut s, to);
+    s.fire_input(&mut w, "Theme", "SwapTo", "Tree");
+    run(&mut s, &mut w, 12);
+    assert_eq!(trees(&w), [false; 2]);
+    let made = world(&room(r#","targets":["near","far"]"#)).to_level();
+    s.stop(&mut w);
+    assert_eq!(w.to_level(), made);
 }

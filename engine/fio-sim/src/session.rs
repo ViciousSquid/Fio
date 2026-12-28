@@ -365,6 +365,9 @@ pub struct PlaySession {
     pub(crate) moving: fio_physics::Moving,
     pub start: Start,
     pub kill_height: f64,
+    /// The textures with holes in them, for who asks what is hidden behind a
+    /// brush (`swaps::ask_sight`): the app sets it, which has read them.
+    pub see_through_textures: std::collections::HashSet<String>,
     /// Session-local entity references, I/O connections and LogicState data.
     pub(crate) index: EntityIndex,
     pub(crate) accumulator: f64,
@@ -786,6 +789,7 @@ impl PlaySession {
             body_colliders: Vec::new(),
             plugin_events: Default::default(),
             soma_events: Vec::new(),
+            see_through_textures: Default::default(),
             body_transits: Vec::new(),
             body_rows: Vec::new(),
             portal_events: Vec::new(),
@@ -2002,6 +2006,7 @@ impl PlaySession {
         // The I/O system's delayed events, the logic timers, light fades.
         tally::rows(self.gameplay.state.gravity.volumes.len());
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
+        self.swap_unseen(world);
         self.run_requests(world, now);
         tally::stage("sky cycle");
         // The time of day: after the light fades, so the lights it drives

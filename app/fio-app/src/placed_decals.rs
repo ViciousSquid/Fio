@@ -625,9 +625,19 @@ impl PlacedDecals {
                 names.push(name);
             }
         }
-        if names.len() < 2 {
-            return;
+        if names.len() >= 2 {
+            self.read(names, textures);
         }
+    }
+
+    /// Decode these images now, for decals that will name them.
+    pub fn precache(&mut self, names: Vec<String>, textures: &mut Textures) {
+        let new = |n: &String| !n.is_empty() && n != ".." && !self.images.contains_key(n);
+        let names: Vec<String> = names.into_iter().filter(new).collect();
+        self.read(names, textures);
+    }
+
+    fn read(&mut self, names: Vec<String>, textures: &mut Textures) {
         let read: Vec<Option<Vec<u8>>> = names
             .iter()
             .map(|n| textures.asset_bytes(&format!("{FOLDER}/{n}")))

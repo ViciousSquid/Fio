@@ -97,7 +97,7 @@ impl App {
         } else if self.seen_through().is_some() {
             self.end_look_through();
             true
-        } else if self.ui.link.take().is_some() || self.drop_terrain_pull() || self.drop_parts() {
+        } else if self.ui.swap.picks.take().is_some() || self.ui.link.take().is_some() || self.drop_terrain_pull() || self.drop_parts() {
             true
         } else if self.ed.held().is_some() {
             self.edit(Command::CancelHeld);
