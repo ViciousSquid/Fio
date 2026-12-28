@@ -43,6 +43,8 @@ pub enum Command {
     /// A loop comes to its end: what its sound has after the part that
     /// repeats is played, then it is over. One without such an end stops.
     Finish { id: VoiceId },
+    /// A voice dies away quickly, over [`FADE`] seconds.
+    Fade { id: VoiceId },
     /// `pygame.mixer.stop()`.
     StopAll,
 }
@@ -58,7 +60,12 @@ struct Voice {
     /// Where the loop was as it came to its end, and how many frames of it
     /// are still to be heard, dying away under the end.
     under: (f64, u32),
+    /// Dying away: how much of it there still is.
+    fade: Option<f32>,
 }
+
+/// How long a voice takes to die away, in seconds.
+const FADE: f32 = 0.3;
 
 /// So many frames a loop dies away under its end.
 const UNDER: u32 = 900;
@@ -83,9 +90,7 @@ impl Voice {
             [from, to] if self.looping && k + 1 >= to as usize => from as usize,
             _ => (k + 1).min(last),
         };
-        let mix = |ear: usize| {
-            src[2 * k + ear] + (src[2 * n + ear] - src[2 * k + ear]) * frac
-        };
+        let mix = |ear: usize| src[2 * k + ear] + (src[2 * n + ear] - src[2 * k + ear]) * frac;
         (mix(0), mix(1))
     }
 }
@@ -115,6 +120,9 @@ pub struct MixerHandle {
     /// Voices that ended (by themselves, stopped or refused) since the
     /// last [`MixerHandle::take_ended`].
     ended: Vec<VoiceId>,
+    /// What had no room in the queue and must not be lost: a voice's end, and
+    /// its last volume.
+    owed: Vec<Command>,
 }
 
 /// A mixer whose output runs at `rate` Hz, and the handle that drives it.
@@ -144,6 +152,7 @@ pub fn mixer(rate: u32) -> (MixerHandle, Mixer) {
             clock,
             next: 1,
             ended: Vec::new(),
+            owed: Vec::new(),
         },
         m,
     )
@@ -195,6 +204,11 @@ impl MixerHandle {
         self.send(Command::Finish { id });
     }
 
+    /// A voice dies away quickly ([`Command::Fade`]).
+    pub fn fade(&mut self, id: VoiceId) {
+        self.send(Command::Fade { id });
+    }
+
     pub fn stop_all(&mut self) {
         self.send(Command::StopAll);
     }
@@ -223,10 +237,39 @@ impl MixerHandle {
 
     fn send(&mut self, c: Command) -> bool {
         self.collect();
-        match self.commands.try_send(c) {
-            Ok(()) => true,
-            Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => false,
+        while !self.owed.is_empty() {
+            match self.commands.try_send(self.owed.remove(0)) {
+                Ok(()) => {}
+                Err(TrySendError::Full(c)) => {
+                    self.owed.insert(0, c);
+                    break;
+                }
+                Err(TrySendError::Disconnected(_)) => self.owed.clear(),
+            }
         }
+        // (In turn: nothing goes before what is owed.)
+        let c = match self.owed.is_empty() {
+            true => match self.commands.try_send(c) {
+                Ok(()) => return true,
+                Err(TrySendError::Disconnected(_)) => return false,
+                Err(TrySendError::Full(c)) => c,
+            },
+            false => c,
+        };
+        match &c {
+            Command::Play { .. } => {}
+            Command::Gains { id, .. } => {
+                let same = |o: &Command| matches!(o, Command::Gains { id: i, .. } if i == id);
+                self.owed.retain(|o| !same(o));
+                self.owed.push(c);
+            }
+            Command::StopAll => {
+                self.owed.clear();
+                self.owed.push(c);
+            }
+            _ => self.owed.push(c),
+        }
+        false
     }
 }
 
@@ -256,6 +299,14 @@ impl Mixer {
                 looping,
                 gains,
             } => {
+                // (A loop is not lost to a fire fight: the first sound that
+                // ends by itself makes room for it.)
+                if looping && self.voices.len() >= MAX_VOICES {
+                    if let Some(i) = self.voices.iter().position(|v| !v.looping) {
+                        let v = self.voices.remove(i);
+                        self.retire(v);
+                    }
+                }
                 if self.voices.len() >= MAX_VOICES || pcm.frames() == 0 {
                     self.refused += 1;
                     let _ = self.retired.try_send((id, pcm));
@@ -278,6 +329,7 @@ impl Mixer {
                     gains,
                     target: gains,
                     under: (0.0, 0),
+                    fade: None,
                 });
             }
             Command::Gains { id, gains } => {
@@ -305,6 +357,11 @@ impl Mixer {
                         let v = self.voices.swap_remove(i);
                         self.retire(v);
                     }
+                }
+            }
+            Command::Fade { id } => {
+                if let Some(v) = self.voices.iter_mut().find(|v| v.id == id) {
+                    v.fade.get_or_insert(1.0);
                 }
             }
             Command::StopAll => {
@@ -337,6 +394,7 @@ impl Mixer {
             let ramp = (g0, g1) != (t0, t1) && frames > 0;
             let inv = if frames > 0 { 1.0 / frames as f32 } else { 0.0 };
             let mut ended = false;
+            let less = 1.0 / (FADE * self.rate as f32);
             for f in 0..frames {
                 let (gl, gr) = if ramp {
                     let a = (f + 1) as f32 * inv;
@@ -345,6 +403,14 @@ impl Mixer {
                     (t0, t1)
                 };
                 let (mut l, mut r) = v.at(v.pos);
+                if let Some(left) = &mut v.fade {
+                    (l, r) = (l * *left, r * *left);
+                    *left -= less;
+                    if *left <= 0.0 {
+                        ended = true;
+                        break;
+                    }
+                }
                 if v.under.1 > 0 {
                     // (The loop's last, which the end comes in over.)
                     let (was, left) = v.under;
@@ -396,6 +462,39 @@ mod tests {
             loops: None,
             samples: vec![value; frames * 2],
         })
+    }
+
+    #[test]
+    fn a_voice_dies_away_and_a_loop_finds_room() {
+        let (mut h, mut m) = mixer(MIX_RATE);
+        let id = h.play(pcm(100, 0.5), true, [1.0; 2]).unwrap();
+        let mut out = vec![0.0; 2 * (MIX_RATE as usize / 10)];
+        h.fade(id);
+        m.render(&mut out);
+        let (first, last) = (out[0], out[out.len() - 1]);
+        assert!(first > 0.49 && (0.3..0.4).contains(&last), "{first} {last}");
+        // Told so again it goes on, not anew.
+        h.fade(id);
+        for _ in 0..3 {
+            m.render(&mut out);
+        }
+        assert_eq!((h.playing(), out[out.len() - 1]), (0, 0.0));
+        // All voices taken by shots: a loop still has one, another shot none.
+        for _ in 0..MAX_VOICES {
+            h.play(pcm(100_000, 0.0), false, [1.0; 2]).unwrap();
+        }
+        let song = h.play(pcm(100, 0.25), true, [1.0; 2]).unwrap();
+        h.play(pcm(100_000, 0.5), false, [1.0; 2]).unwrap();
+        m.render(&mut out);
+        assert_eq!((h.playing(), out[0], m.refused), (MAX_VOICES, 0.25, 1));
+        // Its end is not lost while the queue has no room.
+        while h.play(pcm(1, 0.0), false, [0.0; 2]).is_some() {}
+        h.stop(song);
+        m.render(&mut out);
+        h.collect();
+        h.set_gains(0, [0.0; 2]);
+        m.render(&mut out);
+        assert_eq!(out[0], 0.0);
     }
 
     #[test]

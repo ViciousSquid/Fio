@@ -59,8 +59,9 @@ const MOST_SHOTS: usize = 4096;
 const MAX_SAVED_SPEED: f64 = 1.0e6;
 
 /// `_TRANSIENT_THING_KEYS`: the `_` keys a restore takes off when the
-/// record has none.
-const TRANSIENT: [&str; 3] = ["_aggro_target", "_vel_y", "_kill"];
+/// record has none. (`_wounds`, the blood on somebody, is Rust only: Python
+/// left it on whoever was loaded unhurt.)
+const TRANSIENT: [&str; 4] = ["_aggro_target", "_vel_y", "_kill", "_wounds"];
 
 fn floats(v: impl IntoIterator<Item = f64>) -> Value {
     Value::Array(v.into_iter().map(Value::Float).collect())

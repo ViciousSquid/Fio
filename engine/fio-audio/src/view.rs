@@ -48,6 +48,11 @@ pub enum Request {
     Stop {
         owner: u64,
     },
+    /// The owner's loop, or the end of it that is still heard, dies away
+    /// quickly.
+    Fade {
+        owner: u64,
+    },
     /// The owner's loop is heard from here now (nothing for one not playing).
     Move {
         owner: u64,
@@ -187,6 +192,10 @@ pub struct AudioView {
     /// One-shots (and untracked loops) still playing, for a
     /// [`AudioView::stop_all`] that spares the preview.
     one_shots: Vec<VoiceId>,
+    /// Whose loop is coming to its end, and its voice.
+    endings: Vec<(u64, VoiceId)>,
+    /// How much of an owner's loop comes through ([`AudioView::set_through`]).
+    through: HashMap<u64, f64>,
     preview: Option<(VoiceId, String)>,
     /// Plays skipped because no output is open.
     pub skipped_offline: u64,
@@ -226,6 +235,8 @@ impl AudioView {
             mixed: None,
             looked: 0,
             one_shots: Vec::new(),
+            endings: Vec::new(),
+            through: HashMap::new(),
             preview: None,
             skipped_offline: 0,
         }
@@ -256,8 +267,17 @@ impl AudioView {
         self.tracked.contains_key(&owner)
     }
 
+    /// The owner's loop is this loud now.
+    pub fn set_volume(&mut self, owner: u64, volume: f64) {
+        if let Some(t) = self.tracked.get_mut(&owner) {
+            t.meta.volume = volume;
+            self.mixed = None;
+        }
+    }
+
     /// So much of the owner's loop comes through, 0 to 1 (walls, doors).
     pub fn set_through(&mut self, owner: u64, through: f64) {
+        self.through.insert(owner, through);
         if let Some(t) = self.tracked.get_mut(&owner) {
             if t.meta.through != through {
                 t.meta.through = through;
@@ -291,6 +311,8 @@ impl AudioView {
         self.places = Places::default();
         self.heard.clear();
         self.one_shots.clear();
+        self.endings.clear();
+        self.through.clear();
     }
 
     /// `_process_sound_queue()`, once a render frame, with the listener
@@ -313,7 +335,18 @@ impl AudioView {
                     if let Some(voice) = self.untrack(owner) {
                         self.mixer.finish(voice);
                         self.one_shots.push(voice);
+                        self.endings.retain(|e| e.0 != owner);
+                        self.endings.push((owner, voice));
                     }
+                }
+                Request::Fade { owner } => {
+                    let loops = self.untrack(owner);
+                    self.one_shots.extend(loops);
+                    let ends = self.endings.iter().filter(|e| e.0 == owner).map(|e| e.1);
+                    for voice in loops.into_iter().chain(ends) {
+                        self.mixer.fade(voice);
+                    }
+                    self.endings.retain(|e| e.0 != owner);
                 }
                 Request::Play(p) => self.play(p, listeners),
                 Request::Move { owner, position } => self.shift(owner, position),
@@ -417,7 +450,10 @@ impl AudioView {
             global: p.global,
             volume: p.volume,
             music: is_music(&p.file),
-            through: 1.0,
+            through: p
+                .owner
+                .and_then(|o| self.through.get(&o))
+                .map_or(1.0, |t| *t),
         };
         match p.owner {
             Some(owner) if p.looping => {
@@ -504,6 +540,7 @@ impl AudioView {
                 self.preview = None;
             }
             self.one_shots.retain(|&v| v != id);
+            self.endings.retain(|e| e.1 != id);
             // A loop the mixer had no voice for (pygame: no channel) is
             // not tracked.
             let lost = |o: &&u64| self.tracked.get(*o).is_some_and(|t| t.voice == Some(id));

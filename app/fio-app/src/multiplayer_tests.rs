@@ -814,28 +814,37 @@ fn the_atriums_lifts_take_their_music_along() {
         t.pos[t.row(h).unwrap()]
     };
     // Beside the closed doors nothing of it is heard, and at open ones it is.
+    let tell = |a: &mut App, name: &str, input: &str, with: &str| {
+        let o = named(a, name);
+        let id = a.uuid_of(o);
+        let s = a.session.as_mut().unwrap();
+        s.fire_input_to(&mut a.ed.world, name, &id, input, with);
+    };
     let clear = |a: &App| {
         let v = fio_math::Vec3::from_array;
         let grid = &a.session.as_ref().unwrap().grid;
-        grid.has_line_of_sight(v([-290.0, 100.0, -650.0]), v([-290.0, 100.0, -847.0]), true)
+        let (lobby, lift) = ([-290.0, 100.0, -650.0], [-290.0, 100.0, -847.0]);
+        grid.has_line_of_sight(v(lobby), v(lift), true)
     };
-    println!("doors at first: {}", clear(&a));
+    assert!(!clear(&a), "its doors are closed");
     for door in ["N", "S"] {
-        command(&mut a, &format!("fire \"Lift East door G {door}\" Open"));
+        tell(&mut a, &format!("Lift East door G {door}"), "Open", "");
     }
     run(&mut a, 2 * SECOND);
-    println!("doors open: {}", clear(&a));
+    assert!(clear(&a), "its doors are open");
     for (lift, stop) in [("East", "4"), ("West", "2")] {
         let speaker = format!("Lift {lift} Music");
         let from = at(&a, &speaker);
-        command(&mut a, &format!("fire \"Lift {lift} Car\" SetPathTarget \"Lift {lift} Stop {stop}\""));
-        command(&mut a, &format!("fire \"Lift {lift} Car\" MoveToPathNode"));
+        let car = format!("Lift {lift} Car");
+        tell(&mut a, &car, "SetPathTarget", &format!("Lift {lift} Stop {stop}"));
+        tell(&mut a, &car, "MoveToPathNode", "");
         run(&mut a, 15 * SECOND);
         let gone = at(&a, &speaker) - from;
-        println!("{lift}: {from:?} {gone:?}");
-        assert!(gone.y > 200.0 && gone.x == 0.0 && gone.z == 0.0, "{lift}: {gone:?}");
+        assert!(
+            gone.y > 200.0 && gone.x == 0.0 && gone.z == 0.0,
+            "{lift}: {gone:?}"
+        );
     }
-    println!("lift away: {}", clear(&a));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
