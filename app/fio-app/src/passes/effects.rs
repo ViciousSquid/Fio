@@ -1877,9 +1877,56 @@ fn decal_beneath(i: DecO, own: f32) -> vec3<f32> {
     }
     return vec3<f32>(own + dot(about, vec3<f32>(0.3, 0.55, 0.15)) * 0.2);
 }
+// Thick blood is red by itself, on black brick too: what of the light that
+// falls on it (no lamp's shadow asked for) it gives back.
+fn blood_body(i: DecO, amount: f32, under: vec3<f32>) -> vec3<f32> {
+    if (i.params.z > 1.5 || is_spit(i) || amount < 0.05) { return vec3<f32>(0.0); }
+    let uv = i.pos.xy / fx.b.zw;
+    let d = linear_depth(scene_depth_at(i.pos), uv);
+    let p = u.cam.xyz + d * (cam_forward() + u.right.xyz * ((uv.x * 2.0 - 1.0) / fx.a.y) + u.up.xyz * ((1.0 - uv.y * 2.0) / fx.a.z));
+    var light = 0.1 + u.ambient.g;
+    var cell = cell_bits(p);
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+        var bits = cell[word >> 2u][word & 3u];
+        while (bits != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(bits));
+            bits = bits & (bits - 1u);
+            if (lights.l[6 * k + 3].w > 0.0 || lights.l[6 * k + 2].w < 0.0) { continue; }
+            let to = light_from(k, p);
+            let near = max(1.0 - length(to) / lights.l[6 * k + 1].w, 0.0);
+            light += dot(lights.l[6 * k + 1].rgb, vec3<f32>(0.3, 0.55, 0.15)) * lights.l[6 * k].w * near * near * source_fade(k, to) * 0.6;
+        }
+    }
+    // (No brighter than what is about it says: this asks no shadow.)
+    light = min(light, dot(under, vec3<f32>(0.3, 0.55, 0.15)) * 7.0 + 0.004);
+    return vec3<f32>(0.30, 0.022, 0.018) * min(light, 1.2) * amount;
+}
 @fragment fn decal_fs(i: DecO) -> @location(0) vec4<f32> {
     let c = decal_colour(i);
-    return vec4<f32>(c.rgb * decal_beneath(i, 0.68), c.a);
+    let under = decal_beneath(i, 0.68);
+    return vec4<f32>(c.rgb * under + blood_body(i, c.a, under), c.a);
+}
+fn blood_body_hd(i: DecO, amount: f32, under: vec3<f32>) -> vec3<f32> {
+    if (i.params.z > 1.5 || is_spit(i) || amount < 0.05) { return vec3<f32>(0.0); }
+    let uv = i.pos.xy / fx.b.zw;
+    let d = linear_depth(scene_depth_at(i.pos), uv);
+    let p = u.cam.xyz + d * (cam_forward() + u.right.xyz * ((uv.x * 2.0 - 1.0) / fx.a.y) + u.up.xyz * ((1.0 - uv.y * 2.0) / fx.a.z));
+    var light = to_lin(vec3<f32>(0.1) + u.ambient.xyz).g;
+    var cell = cell_bits(p);
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+        var bits = cell[word >> 2u][word & 3u];
+        while (bits != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(bits));
+            bits = bits & (bits - 1u);
+            if (lights.l[6 * k + 3].w > 0.0 || lights.l[6 * k + 2].w < 0.0) { continue; }
+            let to = light_from(k, p);
+            let near = max(1.0 - length(to) / lights.l[6 * k + 1].w, 0.0);
+            light += dot(lights.l[6 * k + 5].rgb, vec3<f32>(0.3, 0.55, 0.15)) * pow(max(lights.l[6 * k].w * near * near * source_fade(k, to), 0.0), 2.2) * 0.6;
+        }
+    }
+    // (No brighter than what is about it says: this asks no shadow.)
+    light = min(light, dot(under, vec3<f32>(0.3, 0.55, 0.15)) * 7.0 + 0.004);
+    return vec3<f32>(0.115, 0.004, 0.003) * min(light, 1.2) * amount;
 }
 // Advanced: Python converts the output to a gamma-encoded scene value and
 // multiplies its gamma-encoded frame; the HDR target here is linear, so
@@ -1889,7 +1936,7 @@ fn decal_beneath(i: DecO, own: f32) -> vec3<f32> {
     if (is_spit(i)) { return vec4<f32>(display_to_scene(c.rgb) * decal_beneath(i, 0.40), c.a); }
     let g = pow(display_to_scene(c.rgb), vec3<f32>(1.0 / 2.2));
     let m = pow(max(g + vec3<f32>(1.0 - c.a), vec3<f32>(0.0)), vec3<f32>(2.2));
-    return vec4<f32>((m - vec3<f32>(1.0 - c.a)) * decal_under(i.pos), c.a);
+    return vec4<f32>((m - vec3<f32>(1.0 - c.a)) * decal_under(i.pos) + blood_body_hd(i, c.a, decal_under(i.pos)), c.a);
 }
 
 // How far the point `p` is behind what the frame shows there (y), and
