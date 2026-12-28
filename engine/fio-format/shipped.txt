@@ -2820,6 +2820,9 @@ a8b07089 assets/textures/map2/plaster_float.webp
 ef1ea0af assets/textures/map2/steel_avocado.webp
 8cee106a assets/textures/map2/steel_avocado_m.webp
 e06f4411 assets/textures/map2/steel_avocado_n.webp
+196f6455 assets/textures/map2/timber_oak.webp
+7e6bc9a5 assets/textures/map2/timber_slats.webp
+3e248acf assets/textures/map2/timber_slats_n.webp
 6c49e7ce assets/textures/map2/travertine_honed.webp
 0bf27826 assets/textures/map2/travertine_honed_m.webp
 e9d8ab70 assets/textures/map2/travertine_honed_n.webp
@@ -2971,6 +2974,10 @@ a975c9ca assets/textures/undercroft/dn_ladder.mat.json
 9a069b5a assets/textures/undercroft/dn_ladder_n.webp
 a975c9ca assets/textures/undercroft/dn_locker.mat.json
 32447764 assets/textures/undercroft/dn_locker.webp
+a975c9ca assets/textures/undercroft/dn_locker_avocado.mat.json
+e897a03e assets/textures/undercroft/dn_locker_avocado.webp
+c47a76f3 assets/textures/undercroft/dn_locker_avocado_m.webp
+8f36497d assets/textures/undercroft/dn_locker_avocado_n.webp
 c47a76f3 assets/textures/undercroft/dn_locker_m.webp
 8f36497d assets/textures/undercroft/dn_locker_n.webp
 a975c9ca assets/textures/undercroft/dn_rebar.mat.json
