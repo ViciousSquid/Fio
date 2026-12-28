@@ -145,6 +145,10 @@ impl Stock {
     pub fn ammo(&self) -> i64 {
         self.is.ammo
     }
+    /// Seconds from shot to shot at the least.
+    pub fn shoots_every(&self) -> f64 {
+        self.is.shoots_every
+    }
     /// Whether it has only so many shots.
     pub fn limited(&self) -> bool {
         self.is.limited

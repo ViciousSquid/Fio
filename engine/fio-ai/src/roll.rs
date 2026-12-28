@@ -21,7 +21,7 @@ use fio_world::spatial::TIER_DORMANT;
 use fio_world::{Handle, Kind, World};
 
 use crate::ai::{pop_prop, props, set_render_flag, MonsterAi};
-use crate::constants::{eye_rise_share, MONSTER_SIGHT_RANGE};
+use crate::constants::{eye_rise_share, MONSTER_SHOOT_INTERVAL, MONSTER_SIGHT_RANGE};
 use crate::crowd::{Crowd, Here};
 use crate::facing;
 use crate::host::monster_handles;
@@ -114,6 +114,8 @@ pub(crate) struct Fact {
     pub speed: f64,
     /// How much faster than usual it shoots.
     pub fires: f64,
+    /// Seconds from shot to shot at the least, with whatever it shoots.
+    pub shoots_every: f64,
     pub sprite_height: f64,
     pub sprite_width: f64,
     /// As wide as it goes through a portal.
@@ -183,6 +185,7 @@ impl Fact {
             side: NO_SIDE,
             speed: 1.0,
             fires: 1.0,
+            shoots_every: MONSTER_SHOOT_INTERVAL,
             sprite_height: 128.0,
             sprite_width: 64.0,
             wide: 64.0,
@@ -213,6 +216,11 @@ impl Fact {
                 "seeks_pickups" => f.seeks = v.truthy(),
                 "calls_lifts" => f.calls = v.truthy(),
                 "strays" => f.strays = whole(v, 0).clamp(0, 100) as u8,
+                "shoots_every" => {
+                    f.shoots_every = number(v)
+                        .filter(|n| *n > 0.0)
+                        .map_or(MONSTER_SHOOT_INTERVAL, |n| n.max(0.1))
+                }
                 "rocket_jumps" => f.rocket_jumps = whole(v, 0).clamp(0, 100) as u8,
                 "moves_props" => f.moves_props = v.truthy(),
                 "careful_fire" => f.careful = v.truthy(),

@@ -204,11 +204,17 @@ fn a_flyer_bites_whom_it_touches() {
 }
 
 /// One that takes up weapons, as the bots do, bites as a player who flies:
-/// 15, one a second, with a shotgun as well.
+/// 15, one a second, with a shotgun as well, and however fast it shoots.
 #[test]
 fn an_armed_flyer_bites_once_a_second() {
+    for pace in ["", r#","shoots_every":0.35"#, r#","shoots_every":0.35,"fire_scale":2.0"#] {
+        bites_once_a_second(pace);
+    }
+}
+
+fn bites_once_a_second(pace: &str) {
     let more = r#","monster_type":"flying","damage":25,"uses_weapons":true,"inventory_enabled":true,"inventory":{"gun2":1}"#;
-    let (mut w, mut s) = play(&[monster([70, 0], more)]);
+    let (mut w, mut s) = play(&[monster([70, 0], &format!("{more}{pace}"))]);
     let mut hurts = Vec::new();
     let mut health = s.player_health();
     for tick in 0..240 {
@@ -222,6 +228,32 @@ fn an_armed_flyer_bites_once_a_second() {
     assert!(hurts.len() >= 2, "{hurts:?}");
     assert_eq!((hurts[0].1, hurts[1].1), (15.0, 15.0), "{hurts:?}");
     assert!((59..=62).contains(&(hurts[1].0 - hurts[0].0)), "{hurts:?}");
+}
+
+/// With a pace of its own it shoots about as fast as a person clicks: not
+/// like a clock, and never faster than was said. Without, as ever.
+#[test]
+fn it_shoots_at_a_pace_of_its_own() {
+    let shots = |pace: &str| {
+        let more = format!(r#","uses_weapons":true{pace}"#);
+        let (mut w, mut s) = play(&[monster([400, 0], &more)]);
+        let (mut at, mut health) = (Vec::new(), s.player_health());
+        for tick in 0..600 {
+            run(&mut s, &mut w, fio_sim::session::TICK_DT);
+            let now = s.player_health();
+            if now < health {
+                at.push(tick);
+            }
+            health = now;
+        }
+        at.windows(2).map(|w| w[1] - w[0]).collect::<Vec<i32>>()
+    };
+    let own = shots(r#","shoots_every":0.5"#);
+    assert!((12..=19).contains(&own.len()), "{own:?}");
+    assert!(own.iter().all(|gap| (29..=43).contains(gap)), "{own:?}");
+    assert!(own.iter().min() != own.iter().max(), "{own:?}");
+    let usual = shots("");
+    assert!(usual.iter().all(|gap| (89..=93).contains(gap)), "{usual:?}");
 }
 
 /// Who took it is the activator of what the pickup's wires do: the console

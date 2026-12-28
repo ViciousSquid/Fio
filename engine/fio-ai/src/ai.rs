@@ -368,6 +368,17 @@ pub(crate) struct Stepped {
     pub rec: Option<StuckRec>,
 }
 
+/// `seconds` from one shot to the next: whoever shoots faster than monsters
+/// do takes up to a third more each time, as nobody clicks like a clock. The
+/// same in every replay.
+fn uneven(seconds: f64, who: Handle, tick: u64) -> f64 {
+    if seconds >= MONSTER_SHOOT_INTERVAL {
+        return seconds;
+    }
+    let mixed = (tick ^ (u64::from(who.slot) << 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    seconds * (1.0 + (mixed >> 33) as f64 / (1u64 << 31) as f64 / 3.0)
+}
+
 impl MonsterAi {
     pub fn new() -> Self {
         let mut ai = MonsterAi {
@@ -1040,13 +1051,17 @@ impl MonsterAi {
     ///   it does none of that the batch could have it, but it would not fight
     ///   as it does: on its own it goes by who is still alive at its turn,
     ///   where the batch aims for all at once and wastes shots on the dying;
-    /// * it goes by a navigation mesh.
+    /// * it goes by a navigation mesh;
+    /// * it shoots at a pace of its own.
     ///
     /// (And for one step, whoever has just woken or had turned on somebody who
     /// is gone.) It is worked out from the fact of whoever the batch goes over
     /// anyway, so there is no list of them to keep.
     fn is_alone(&mut self, cx: &Cx, h: Handle, f: &Fact) -> bool {
-        !f.regular() || f.is_supplied() || self.nav_has(cx.world, h)
+        !f.regular()
+            || f.is_supplied()
+            || f.shoots_every != MONSTER_SHOOT_INTERVAL
+            || self.nav_has(cx.world, h)
     }
 
     /// Hidden and dead monsters are never mid-shot, nor show an icon.
@@ -2150,7 +2165,7 @@ impl MonsterAi {
                 let st = self.states.get_mut(&thing).expect("state");
                 // (A bite waits for no shot.)
                 if flying && f.armed() && distance_sq <= reach * reach {
-                    st.shoot_timer = st.shoot_timer.min(ARMED_BITE_INTERVAL);
+                    st.shoot_timer = st.shoot_timer.min(ARMED_BITE_INTERVAL * f.fires);
                 }
                 st.shoot_timer -= delta * f.fires;
                 st.shoot_timer
@@ -2163,7 +2178,7 @@ impl MonsterAi {
             if shoot_timer <= 0.0 && armed && clear(cx) {
                 {
                     let st = self.states.get_mut(&thing).expect("state");
-                    st.shoot_timer = MONSTER_SHOOT_INTERVAL;
+                    st.shoot_timer = uneven(f.shoots_every, thing, self.alerts.tick);
                     st.anim_timer = MONSTER_SHOOT_ANIM_TIME;
                 }
                 let (shot_pos, shot_eye, shot_dist_sq) =
@@ -2387,7 +2402,12 @@ impl MonsterAi {
             if stock.in_hand() != w.id {
                 set_render_flag(cx.world, thing, "weapon_in_hand", Value::Str(w.id.into()));
             }
-            self.states.get_mut(&thing).expect("state").shoot_timer = w.interval;
+            self.states.get_mut(&thing).expect("state").shoot_timer =
+                uneven(w.interval, thing, self.alerts.tick);
+        }
+        if bit && f.armed() {
+            // (However fast it shoots: the timer runs as fast as that.)
+            self.states.get_mut(&thing).expect("state").shoot_timer = ARMED_BITE_INTERVAL * f.fires;
         }
         let arm = weapon.as_ref().map_or("", |w| w.id);
         // (A flyer with nothing better in reach uses its mouth.)

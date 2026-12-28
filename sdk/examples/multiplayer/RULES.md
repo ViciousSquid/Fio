@@ -80,10 +80,10 @@ There is a number over the place of whatever was taken: the seconds until it is 
 ## Haste
 
 - **One in every arena.** It lasts **10 seconds**, and ends when you die.
-- **Twice as fast:** running, flying, shooting and biting.
+- **Twice as fast:** running, flying and shooting. A bite stays one a second.
 - **Everybody can see it:** a trail behind you and the seconds left above your head. Its icon is on your HUD.
 
-Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from shot to shot, and a flyer bites twice a second.
+Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from shot to shot.
 
 ## The flags
 
@@ -108,6 +108,7 @@ Bots play by the same rules: the same health, weapons, damage, bite, pickups and
 | Shots that hit, once they have practised | 80 % | 92 % | 100 % |
 | Speed, where yours is 300 | 243 | 306 | 342 |
 | Rocket jumps they take | None | 40 % | 80 % |
+| From one shot to the next | 1.1 to 1.5 seconds | 0.5 to 0.7 seconds | 0.35 to 0.47 seconds |
 
-- **They shoot at most once in 1.5 seconds**, with any weapon. On Easy it is 2.1.
+- **They click as a person does**, with any weapon: never at the same pace twice, and never faster than the weapon goes. So a shotgun or a rocket launcher takes them 0.4 seconds at the least, as it does you.
 - **They are up to 15 % slower** in an arena they do not know yet.

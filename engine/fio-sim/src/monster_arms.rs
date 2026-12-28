@@ -4,7 +4,6 @@
 //! it dies.
 
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
-use fio_ai::constants::MONSTER_SHOOT_INTERVAL;
 use fio_ai::host::{Flight, WeaponShot};
 use fio_ai::props::truthy;
 use fio_ai::supplies::Stock;
@@ -113,7 +112,7 @@ fn shot_of(stock: &Stock, slot: usize, w: &WeaponSpec, distance: f64) -> WeaponS
         id: ITEM_IDS[slot],
         damage: scaled((w.damage * w.pellets.max(1)) as f64 * lands(slot, w, distance)).round()
             as i64,
-        interval: w.cooldown.max(MONSTER_SHOOT_INTERVAL),
+        interval: w.cooldown.max(stock.shoots_every()),
         ammo: w.ammo_per_shot,
         rockets: w.rockets,
         sound: w.sound.clone(),

@@ -90,6 +90,16 @@ impl Skill {
         }
     }
 
+    /// Seconds from shot to shot at the least, as a person clicks: a weapon
+    /// that takes longer is waited for.
+    pub fn shoots_every(self) -> &'static str {
+        match self {
+            Skill::Easy => "0.8",
+            Skill::Hard => "0.35",
+            _ => "0.5",
+        }
+    }
+
     /// The share of its shots that meet once it has played for long.
     pub fn aim(self) -> f32 {
         match self {

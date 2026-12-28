@@ -766,6 +766,7 @@ impl Multiplayer {
             // The better, the more often by a rocket up to a ledge.
             let jumps = f.skill.rocket_jumps();
             fio.set_property(f.who, "rocket_jumps", jumps);
+            fio.set_property(f.who, "shoots_every", f.skill.shoots_every());
             // They use a map's lifts as players do.
             fio.set_property(f.who, "calls_lifts", "true");
             fio.set_property(f.who, "moves_props", "true");
