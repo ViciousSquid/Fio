@@ -382,6 +382,7 @@ pub fn skipped(class: Class, key: &str) -> bool {
             "careful_fire",
             "rocket_jumps",
             "shoots_every",
+            "keeps_off",
             "moves_props",
             "inventory_enabled",
             "inventory",

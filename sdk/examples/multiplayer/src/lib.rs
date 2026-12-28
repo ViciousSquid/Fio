@@ -147,6 +147,12 @@ const SKINS: [&str; 2] = ["[255, 22, 18]", "[33, 61, 255]"];
 /// The Damage of a flying bot: its weapons do as much as a player's, its
 /// mouth 17.
 const MOUTH: &str = "25";
+/// How far from an enemy one that flies stays, whose shots are slow: near
+/// enough to hit. It comes to bite for so many ticks in so many.
+const KEEPS_OFF: &str = "250";
+const SWOOPS: u32 = 150;
+const SWOOP_EVERY: u32 = 480;
+const SWOOP_APART: u32 = 137;
 /// The rows of the settings page: Fio changes them, for the player.
 const OPTIONS: [&str; 6] = [
     "Renderer",
@@ -2374,6 +2380,12 @@ impl Multiplayer {
             _ => mind.strays(&self.arena),
         };
         fio.set_property(bot, "strays", &strays.to_string());
+        // Who flies keeps off and spits, as others shoot; now and then, each
+        // in its own time, it swoops down on them and bites.
+        if self.fighters[i].flies {
+            let swoops = (self.ticks + SWOOP_APART * i as u32) % SWOOP_EVERY < SWOOPS;
+            fio.set_property(bot, "keeps_off", if swoops { "0" } else { KEEPS_OFF });
+        }
     }
 
     /// Who flies looks round from the floor at `place`, or from higher up, if

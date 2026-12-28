@@ -2127,6 +2127,7 @@ pub const MONSTER_AI: &[Field] = &[
     ]),
     Field::When { cond: Cond::On("patrol", false), fields: &[Field::PatrolNode] },
     Field::Navigation,
+    Field::When { cond: Cond::Is("monster_type", "flying", "human"), fields: &[Field::Spin { key: "keeps_off", label: "Keeps off", min: 0.0, max: 1000.0, step: 25.0, decimals: 0, suffix: " units", default: 0.0, store: Store::Int, tip: "How far from its enemy it stays while it shoots.\n0: it comes as near as it can, and bites. 250: it hovers\nthere and spits, and backs away from whoever comes nearer.\nIt still bites whoever touches it." }] },
     Field::Spin { key: "strays", label: "Strays from its route", min: 0.0, max: 100.0, step: 5.0, decimals: 0, suffix: " %", default: 0.0, store: Store::Int, tip: "In a map with navigation: how much it wanders off its route.\n0: it follows it exactly. 50: about half the time it goes a way\nof its own, and comes back to the route when it is lost or stuck." },
     Field::Pairs(&[
         Field::Check { key: "moves_props", label: "Clears its way", default: false, invert: false, tip: "In a map with navigation: something that stands in its way it\nsteps round, or picks up and throws aside. What nobody can lift it\ngoes another way round. It only knows of what it has walked into.\nExample: chairs somebody has piled up in a corridor." },

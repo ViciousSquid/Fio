@@ -182,14 +182,9 @@ fn hurt(bot: &Bot, is: &Rules) -> f32 {
 // The three weapons, 0 to 1 at a distance. Which one is in its hand the
 // monster's AI sees to, for each shot; here is what it means for where to go.
 
-/// Weak, but it reaches far and never runs out.
+/// Weak, but it reaches far and never runs out. The mouth of one that flies is
+/// its pistol.
 const PISTOL: f32 = 0.35;
-
-/// A flyer's own: it does as much as the pistol, but is so slow that from afar
-/// whoever it is for is long gone.
-fn mouth(far: f32) -> f32 {
-    0.1 + 0.4 * falls(far, 250.0, 1000.0)
-}
 
 /// Its pellets spread: terrible from near, a waste from afar.
 fn shotgun(far: f32) -> f32 {
@@ -217,8 +212,8 @@ impl Bot {
 /// The best it can do at `far` with what it has, and shots for.
 fn power(bot: &Bot, far: f32) -> f32 {
     let with = |arm, power| if bot.can(arm) { power } else { 0.0 };
-    let own = if bot.flies { mouth(far) } else { PISTOL };
-    own.max(with(SHOTGUN, shotgun(far)))
+    PISTOL
+        .max(with(SHOTGUN, shotgun(far)))
         .max(with(ROCKETS, rockets(far)))
 }
 
@@ -822,7 +817,7 @@ mod tests {
             flies: true,
             ..with(0, 9.0)
         };
-        assert!(power(&flyer, 150.0) > PISTOL && power(&flyer, 900.0) < PISTOL);
+        assert!([150.0, 900.0].iter().all(|far| power(&flyer, *far) == PISTOL));
         let near = |far| {
             odds(&Bot {
                 enemy: far,

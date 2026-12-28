@@ -54,6 +54,8 @@ use crate::terrain;
 const SIGHT_SQ: f64 = MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE;
 /// `MONSTER_STOP_DISTANCE * MONSTER_STOP_DISTANCE`.
 const STOP_SQ: f64 = MONSTER_STOP_DISTANCE * MONSTER_STOP_DISTANCE;
+/// Who keeps off gives way to whoever comes nearer than this share of it.
+const KEEPS_OFF_FROM: f64 = 0.75;
 
 /// `MonsterAI.KNOCKBACK_DRAG` and friends.
 pub const KNOCKBACK_DRAG: f64 = 6.0;
@@ -1052,7 +1054,7 @@ impl MonsterAi {
     ///   as it does: on its own it goes by who is still alive at its turn,
     ///   where the batch aims for all at once and wastes shots on the dying;
     /// * it goes by a navigation mesh;
-    /// * it shoots at a pace of its own.
+    /// * it shoots at a pace of its own, or keeps off its enemy.
     ///
     /// (And for one step, whoever has just woken or had turned on somebody who
     /// is gone.) It is worked out from the fact of whoever the batch goes over
@@ -1061,6 +1063,7 @@ impl MonsterAi {
         !f.regular()
             || f.is_supplied()
             || f.shoots_every != MONSTER_SHOOT_INTERVAL
+            || f.keeps_off > 0.0
             || self.nav_has(cx.world, h)
     }
 
@@ -2074,8 +2077,19 @@ impl MonsterAi {
             let dry = self.is_dry(cx, thing, distance_sq.sqrt());
             let biting = dry && flying;
             let bite_sq = MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE;
-            let stop_sq = if biting { bite_sq * 0.81 } else { STOP_SQ };
+            // One that keeps off shoots from there, as long as it sees whom.
+            let off = if flying && !place && !dry && has_los && via < 0 && g.is_none() {
+                f.keeps_off
+            } else {
+                0.0
+            };
+            let stop_sq = if biting {
+                bite_sq * 0.81
+            } else {
+                STOP_SQ.max(off * off)
+            };
             let mut walks = distance_sq > stop_sq;
+            let gives_way = distance_sq < (off * KEEPS_OFF_FROM).powi(2);
             if let Some(row) = g.filter(|_| walks && (!dry || flying || place)) {
                 let off = self.gravity_unreachable(
                     cx,
@@ -2092,7 +2106,7 @@ impl MonsterAi {
                 }
                 walks = !off;
             }
-            if dry && !flying && !place {
+            if gives_way || (dry && !flying && !place) {
                 self.back_off(cx, thing, thing_pos, target_pos, delta);
             } else if walks {
                 let to = match g {

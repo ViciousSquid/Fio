@@ -1507,6 +1507,11 @@ impl Sprites {
         }
     }
 
+    /// What is in no table's row: the bodies left behind, then shots and signs.
+    pub fn loose(&self) -> &[SpriteInstance] {
+        &self.loose
+    }
+
     /// The sprites as the camera sees them, back to front.
     pub fn instances(&self) -> &[SpriteInstance] {
         &self.list.instances

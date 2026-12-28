@@ -105,7 +105,7 @@ fn every_pass_draws_a_moving_thing_at_the_frames_moment() {
         let light = scene.lights.get(lamp.slot).unwrap().row;
         let shot = scene
             .sprites
-            .play
+            .loose()
             .first()
             .map_or(f64::NAN, |i| f64::from(i.pos[1]));
         let drawn = |h| scene.entities.pos(scene.entities.row(h).unwrap())[1];

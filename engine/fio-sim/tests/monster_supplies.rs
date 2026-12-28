@@ -203,6 +203,27 @@ fn a_flyer_bites_whom_it_touches() {
     assert_eq!(shots, 0, "it does not spit at whom it touches");
 }
 
+/// One that keeps off stays there and spits, gives way to whoever comes, and
+/// bites when it cannot.
+#[test]
+fn a_flyer_that_keeps_off_spits() {
+    let more = r#","monster_type":"flying","damage":1,"keeps_off":250,"shoots_every":0.2,"speed_scale":3.0"#;
+    for from in [700, 90] {
+        let (mut w, mut s) = play(&[monster([from, 0], more)]);
+        run(&mut s, &mut w, 6.0);
+        let t = &w.things;
+        let at = t.pos[t.row(at(&w, "M")).unwrap()];
+        let far = at.x.hypot(at.z);
+        assert!((180.0..=255.0).contains(&far), "from {from}: {far}");
+        assert!(!s.monsters.combat.projectiles.is_empty(), "from {from}: it spits");
+    }
+    // Its back to a wall, nothing is left to it but to bite.
+    let wall = r#",{"pos":[210,128,0],"size":[32,256,2048],"id":"wall"}"#;
+    let (mut w, mut s) = play_with(&[monster([85, 0], more)], wall);
+    run(&mut s, &mut w, 5.0);
+    assert!(s.player_health() <= 70.0, "{}", s.player_health());
+}
+
 /// Every flying monster bites as a player who flies, whatever its Damage: 15,
 /// one a second, and one that takes up weapons, as the bots do, with a shotgun as well, and however fast it shoots.
 #[test]
