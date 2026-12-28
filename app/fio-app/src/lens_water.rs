@@ -41,6 +41,13 @@ const WADE_FADE: f64 = 0.8;
 const TURN_FOR_FULL_PUSH: f64 = 4.0;
 const TAU: f64 = 6.2831853;
 
+/// Somebody blown to pieces within so many units of the camera, before it,
+/// spatters it with blood: less from farther off.
+const BLOOD_NEAR: f64 = 420.0;
+const BLOOD_DROPS: [f64; 2] = [8.0, 34.0];
+const BLOOD_RADIUS: [f64; 2] = [0.004, 0.04];
+const BLOOD_SECONDS: f64 = 5.0;
+
 /// `wets_bottom_half`: waist deep or more, the eye above the surface.
 pub fn wets_bottom_half(depth_frac: f64, eye_under: bool) -> bool {
     !eye_under && depth_frac >= WAIST_DEPTH
@@ -68,6 +75,8 @@ struct Drop {
     deadline: f64,
     fade_for: f64,
     strength: f64,
+    /// Not water.
+    blood: bool,
 }
 
 impl Drop {
@@ -110,6 +119,8 @@ pub struct LensWater {
     rng: u64,
     was_under: bool,
     look: Option<[f64; 2]>,
+    /// The time of the last of `Explosions::gibs` that was looked at.
+    bled: f64,
 }
 
 impl Default for LensWater {
@@ -121,6 +132,7 @@ impl Default for LensWater {
             rng: 0x9E37_79B9_7F4A_7C15,
             was_under: false,
             look: None,
+            bled: 0.0,
         }
     }
 }
@@ -137,6 +149,42 @@ impl LensWater {
         self.wade_carry = 0.0;
         self.was_under = false;
         self.look = None;
+        self.bled = 0.0;
+    }
+
+    /// Of those blown to pieces of late, where and when: who was near enough
+    /// to `eye`, which looks along `to`, and since the last call.
+    pub fn bloodied(&mut self, gibs: &[([f64; 3], f64)], eye: [f64; 3], to: [f64; 3]) {
+        for (at, when) in gibs {
+            if *when <= self.bled {
+                continue;
+            }
+            let by: [f64; 3] = std::array::from_fn(|k| at[k] - eye[k]);
+            let far = by.iter().map(|v| v * v).sum::<f64>().sqrt();
+            let ahead = (0..3).map(|k| by[k] * to[k]).sum::<f64>();
+            if far < BLOOD_NEAR && ahead > 0.3 * far {
+                self.spattered(1.0 - far / BLOOD_NEAR);
+            }
+        }
+        let last = gibs.iter().map(|g| g.1).fold(self.bled, f64::max);
+        self.bled = last;
+    }
+
+    /// Blood on it, the more the nearer (0 to 1) it was.
+    fn spattered(&mut self, near: f64) {
+        let [few, most] = BLOOD_DROPS;
+        for _ in 0..(few + (most - few) * near).round() as usize {
+            if self.drops.len() >= MAX_DROPS {
+                return;
+            }
+            let [lo, hi] = BLOOD_RADIUS;
+            let r = lo + (hi - lo) * self.random().powf(SPLASH_BIAS) * (0.5 + 0.5 * near);
+            let (x, y) = (self.random(), self.random() * 0.9);
+            let mut d = self.drop(x, y, r, self.clock + BLOOD_SECONDS);
+            // (It is thicker than water, and dries later.)
+            (d.blood, d.dry) = (true, 2.0 * BLOOD_SECONDS);
+            self.drops.push(d);
+        }
     }
 
     /// `_draw_lens_water`: `dt` seconds on, the eye under water or not, the
@@ -199,6 +247,7 @@ impl LensWater {
             deadline,
             fade_for: FADE_SECONDS,
             strength: 1.0,
+            blood: false,
         }
     }
 
@@ -257,7 +306,7 @@ impl LensWater {
                 continue;
             }
             let running = d.r > PIN_RADIUS;
-            let mut speed = run_speed(d.r);
+            let mut speed = run_speed(d.r) * if d.blood { 0.5 } else { 1.0 };
             if running {
                 d.phase += dt * TAU * SLIP_RATE * (1.0 + (d.r / RUN_RADIUS).min(1.0));
                 speed *= slip(d.phase);
@@ -280,6 +329,7 @@ impl LensWater {
                     let mut bead = self.drop(d.x, d.y - back, b, d.deadline);
                     bead.life = Some(self.uniform(TRAIL_LIFE));
                     (bead.wet, bead.fade_for, bead.strength) = (d.wet, d.fade_for, d.strength);
+                    bead.blood = d.blood;
                     beads.push(bead);
                     d.r = (d.r * d.r - b * b).max(PIN_RADIUS * PIN_RADIUS * 0.5).sqrt();
                 }
@@ -308,7 +358,7 @@ impl LensWater {
             }
             for j in i + 1..drops.len() {
                 let (a, b) = (&drops[i], &drops[j]);
-                if gone[j] || (a.x - b.x).hypot(a.y - b.y) >= (a.r + b.r) * 0.8 {
+                if gone[j] || a.blood != b.blood || (a.x - b.x).hypot(a.y - b.y) >= (a.r + b.r) * 0.8 {
                     continue;
                 }
                 // Area adds; the bigger keeps its place and its way.
@@ -336,12 +386,13 @@ impl LensWater {
         });
     }
 
-    /// `frame`: per drop x, y (up), radius, wetness, stretch, for the pass.
+    /// `frame`: per drop x, y (up), radius, wetness, stretch, and 1 for blood,
+    /// for the pass.
     pub fn rows(&self) -> impl Iterator<Item = [f32; 8]> + '_ {
         self.drops.iter().map(|d| {
             let fade = ((d.deadline - self.clock) / d.fade_for).clamp(0.0, 1.0);
             let wet = d.wet.clamp(0.0, 1.0) * d.strength * fade;
-            [d.x, 1.0 - d.y, d.r, wet, d.stretch(), 0.0, 0.0, 0.0].map(|v| v as f32)
+            [d.x, 1.0 - d.y, d.r, wet, d.stretch(), f64::from(u8::from(d.blood)), 0.0, 0.0].map(|v| v as f32)
         })
     }
 }
@@ -358,6 +409,29 @@ mod tests {
         assert!(!l.active(), "no drops on a lens in the water");
         l.frame(DT, false, false, [0.0; 2]);
         l
+    }
+
+    /// Somebody bursts near by, before the camera: drops, red, once, and
+    /// gone in the end. Not from far off or behind.
+    #[test]
+    fn who_bursts_near_by_leaves_blood_on_it() {
+        let ahead = [1.0, 0.0, 0.0];
+        let drops = |x: f64| {
+            let mut l = LensWater::default();
+            l.bloodied(&[([x, 0.0, 0.0], 1.0)], [0.0; 3], ahead);
+            l
+        };
+        assert!(!drops(500.0).active() && !drops(-100.0).active());
+        assert!(drops(100.0).drops.len() > drops(400.0).drops.len());
+        let mut l = drops(100.0);
+        assert!((12..=34).contains(&l.drops.len()) && l.rows().all(|r| r[5] == 1.0));
+        let before = l.drops.len();
+        l.bloodied(&[([100.0, 0.0, 0.0], 1.0)], [0.0; 3], ahead);
+        assert_eq!(l.drops.len(), before, "once");
+        for _ in 0..(BLOOD_SECONDS / DT) as usize + 2 {
+            l.frame(DT, false, false, [0.0; 2]);
+        }
+        assert!(!l.active());
     }
 
     /// A small drop hangs, a big one runs; left alone they run down the

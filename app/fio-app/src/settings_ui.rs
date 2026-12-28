@@ -712,6 +712,11 @@ fn mouse_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     let [a, c] = halves(inner(g));
     b.check(a, "Controls", "invert_mouse");
     b.check(c, "Controls", "middle_click_drag");
+    let g = rows.row(group_h(SPIN_H));
+    group_frame(b.ui, g, "Look", qt::p().border);
+    let c = columns(inner(g), &[None, None, None], 6.0);
+    qt::label(b.ui, c[0], "Mouse Speed:", qt::p().text);
+    b.spin(c[1], "Controls", "mouse_speed", 10);
 }
 
 /// What marks the chosen ones of a player's: orange, and Player 2's green.

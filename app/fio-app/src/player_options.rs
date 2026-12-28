@@ -25,6 +25,8 @@ const SIZES: [(u32, u32); 12] = [
 ];
 /// What a press changes a volume by, in percent.
 const STEP: i32 = 5;
+/// The gore levels, as Settings call them.
+const GORE: [&str; 4] = ["Off", "Normal", "Heavy", "Verhoeven"];
 
 /// The size after `now` of those that fit `most`, or the one before; the
 /// last and the first stay where they are.
@@ -74,6 +76,10 @@ impl App {
             ("shadows", yes(s.dynamic_shadows())),
             ("sound", percent("sound_volume")),
             ("music", percent("music_volume")),
+            ("gore", GORE[s.prefs.gore.min(3)].to_string()),
+            ("corpses", yes(s.prefs.corpses_remain)),
+            ("mouse", format!("{} %", s.mouse_speed)),
+            ("invert", yes(s.invert_mouse)),
         ]
         .into();
         let all = Arc::new(all);
@@ -152,6 +158,31 @@ impl App {
                 }
                 self.request_redraw();
             }
+            "gore" => {
+                let now = self.ui.settings.prefs.gore;
+                let to = if on { (now + 1).min(3) } else { now.saturating_sub(1) };
+                self.ui.settings.prefs.gore = to;
+                saved = self.ui.settings.save_key("Settings", "gore", &to.to_string());
+                self.apply_prefs();
+            }
+            "corpses" => {
+                let on = !self.ui.settings.prefs.corpses_remain;
+                self.ui.settings.prefs.corpses_remain = on;
+                saved = self.ui.settings.save_key("Settings", "corpses_remain", if on { "True" } else { "False" });
+                self.apply_prefs();
+            }
+            "invert" => {
+                let on = !self.ui.settings.invert_mouse;
+                self.ui.settings.invert_mouse = on;
+                saved = self.ui.settings.save_key("Controls", "invert_mouse", if on { "True" } else { "False" });
+            }
+            "mouse" => {
+                let now = self.ui.settings.mouse_speed;
+                let to = way.trim().parse::<f64>().ok().map(|v| v.round() as i32);
+                let to = to.unwrap_or(now + if on { 10 } else { -10 }).clamp(10, 200);
+                self.ui.settings.mouse_speed = to;
+                saved = self.ui.settings.save_key("Controls", "mouse_speed", &to.to_string());
+            }
             what @ ("sound" | "music") => {
                 let key = format!("{what}_volume");
                 let now = self.ui.settings.audio_volume(&key);
@@ -161,7 +192,7 @@ impl App {
                 saved = self.ui.settings.set_audio_volume(&key, to);
                 self.apply_audio_volumes();
             }
-            _ => self.log("Warning", format!("A GUI button's option is '{press}': quality, resolution, fullscreen, shadows, sound or music, then less or more; or network, networking, host, join or pause")),
+            _ => self.log("Warning", format!("A GUI button's option is '{press}': quality, resolution, fullscreen, shadows, sound, music, gore, corpses, mouse or invert, then less or more; or network, networking, host, join or pause")),
         }
         if let Err(e) = saved {
             self.ui.status = format!("Could not save the settings: {e}");

@@ -886,6 +886,7 @@ d1d7ce49 assets/sounds/splitflap_some_2.wav
 abd12456 assets/sounds/splitflap_some_3.wav
 3168efde assets/sounds/waterwalk.wav
 a401507c assets/sounds/weaponswitch.mp3
+9722ce8a assets/sounds/wind_tunnel.ogg
 15859db4 assets/splash.png
 24f503c9 assets/sprites/alert_heard.png
 b37931f2 assets/sprites/alert_investigating.png

@@ -882,10 +882,9 @@ impl Baker {
         let (w, h) = (x1 - x0, y1 - y0);
         let [r, g, b] = look_tile::BACK;
         let mut tile = Picture::new(w as u32, h as u32, [r, g, b, 255]);
-        let [round, mut under] = look_tile::ROOM.map(|s| s * scale);
-        if !named {
-            under = round;
-        }
+        let round = look_tile::ROOM[0] * scale;
+        let letters = num(e.get("size"), 24.0, 4.0, 512.0);
+        let under = if named { look_tile::room_for(letters) * scale } else { round };
         let who = crate::monster_looks::Look::named(gui::character_of(e).unwrap_or_default());
         let who = who.or_plain(|p| self.assets.exists(p));
         let (aw, ah) = (w - 2.0 * round, h - round - under);
@@ -899,7 +898,7 @@ impl Baker {
             }
         }
         let font = text_of(e, "font");
-        let size = num(e.get("size"), 24.0, 4.0, 512.0) * scale;
+        let size = letters * scale;
         let text = if named { &*v.text } else { "" };
         self.draw_text(&mut tile, (0.0, h - under, w, h - 2.0 * scale), text, &font, size, [255; 4], "center", false);
         let chosen = gui::flag(e, gui::CHOSEN, false);

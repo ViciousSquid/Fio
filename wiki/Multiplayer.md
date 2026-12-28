@@ -32,7 +32,8 @@ CTF Fortress is for Flying CTF alone: it is in the list when that is the **MODE*
 | **Tab** | The scores, while held |
 | **R** | Begin the match again |
 | **V** | Spectate, and come back |
-| **Escape** or **M** | The menu |
+| **Escape** | The menu: resume, a new match, restart, or save or leave |
+| **M** | The match page, to change the match |
 
 ### Spectating
 

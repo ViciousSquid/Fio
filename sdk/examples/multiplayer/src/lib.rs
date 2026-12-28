@@ -129,10 +129,10 @@ const KIT: &str = "kit";
 const PLACES: usize = 8;
 const FEW: usize = 6;
 /// Those to choose from without teams. (Nobody twice: no marine in a hood, who
-/// looks like the hazmat man, and none as in Settings, who is one of these.)
-const CHARACTERS: [(&str, &str); 6] = [
+/// looks like the hazmat man, none without a helmet, who is the same marine,
+/// and none as in Settings, who is one of these.)
+const CHARACTERS: [(&str, &str); 5] = [
     ("Marine", "Marine, Helmet"),
-    ("No helmet", "Marine, No helmet"),
     ("Brute", "Brute"),
     ("Hazmat", "Hazmat"),
     ("Flyer", "Flyer"),
@@ -140,9 +140,8 @@ const CHARACTERS: [(&str, &str); 6] = [
 ];
 /// With teams, each in the team's colour. (The
 /// menu's choices are kept by number: what is new comes last.)
-const UNIFORMS: [(&str, &str); 5] = [
+const UNIFORMS: [(&str, &str); 4] = [
     ("Marine", "Marine, Helmet"),
-    ("No helmet", "Marine, No helmet"),
     ("Flyer", "Flyer"),
     ("Hazmat", "Hazmat"),
     ("Angel", "Angel"),
@@ -174,19 +173,23 @@ const BOUT: u32 = 360;
 /// Units a second (Fio's `MONSTER_PROJECTILE_SPEED`).
 const SPIT_FLIES: f32 = 512.0;
 /// The rows of the settings page: Fio changes them, for the player.
-const OPTIONS: [&str; 6] = [
-    "Renderer",
+const OPTIONS: [&str; 10] = [
+    "Quality",
     "Resolution",
     "Fullscreen",
     "Shadows",
     "Music",
     "Sound",
+    "Gore",
+    "Corpses",
+    "Mouse",
+    "Invert",
 ];
 /// The colour of what has just been changed in the menu.
 const CHANGED: &str = "#46be64";
 /// The menu's rows for a match, from the top.
-pub const ROWS: [&str; 10] = [
-    "Game", "Humans", "Arena", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time",
+pub const ROWS: [&str; 11] = [
+    "Game", "Humans", "Arena", "Mode", "Side", "Friendly", "Bots", "Kinds", "Skill", "Limit", "Time",
 ];
 /// The list of arenas shows as many at once; the others come as one goes along.
 pub const ARENAS_SHOWN: usize = 6;
@@ -199,7 +202,7 @@ fn parts(name: &str) -> (bool, usize) {
         "Arena" => (false, 0),
         "Mode" => (false, 5),
         "Skill" => (false, 3),
-        "Side" | "Humans" | "Kinds" => (false, 2),
+        "Side" | "Friendly" | "Humans" | "Kinds" => (false, 2),
         _ => (false, 3),
     }
 }
@@ -216,6 +219,13 @@ const ROOM: usize = 560;
 /// The row of the chosen arena is so much higher, for its picture; a line of
 /// the open list is so high at most.
 const TALLER: usize = 34;
+/// The picture of the chosen arena fills what is right of the rows; what the
+/// arena is called and is like stands under it, so many letters to a line.
+const PREVIEW_LETTERS: usize = 33;
+/// A line of the scores: from where on, how high, and across the board.
+const SCORES_AT: usize = 164;
+const SCORE_HIGH: usize = 36;
+const SCORES_WIDE: usize = 900;
 const ARENA: usize = 76;
 /// How many of `all` buttons stand side by side.
 fn a_line(all: usize) -> usize {
@@ -223,6 +233,22 @@ fn a_line(all: usize) -> usize {
         5.. => 3,
         _ => 4,
     }
+}
+/// `text` in lines of at most so many letters.
+fn in_lines(text: &str, letters: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let line = lines.last_mut().unwrap();
+        if line.is_empty() || line.len() + 1 + word.len() <= letters {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        } else {
+            lines.push(word.into());
+        }
+    }
+    lines
 }
 /// The characters' tiles, side by side, as wide and as far apart and down.
 const TILES: usize = 8;
@@ -1213,8 +1239,9 @@ impl Multiplayer {
             supply.due = 0;
             fio.input(supply.who, "Respawn", "");
         }
-        // (M shows the match again, not where the menu began or ended.)
-        fio.input(self.screens[MENU], "SetGuiPage", "Match");
+        // (Escape shows the first page again, not where the menu ended.)
+        fio.input(self.screens[MENU], "SetGuiPage", "Start");
+        self.show_start(fio);
         for (screen, on) in [(MENU, false), (BOARD, false), (CLOCK, true)] {
             self.show(fio, screen, on);
         }
@@ -1411,7 +1438,8 @@ impl Multiplayer {
         match (self.best(), self.phase, self.settings.teams()) {
             ((_, most, true), Phase::Over, _) => format!("A draw at {most}"),
             ((name, most, _), Phase::Over, true) => format!("{name} wins with {most}"),
-            ((name, most, _), Phase::Over, _) => format!("First: {name}, with {most}"),
+            ((name, most, _), Phase::Over, _) if name == "You" => format!("You win with {most}"),
+            ((name, most, _), Phase::Over, _) => format!("{name} wins with {most}"),
             (_, _, true) => {
                 let [one, two] = [0, 1].map(|t| self.team_score(t));
                 format!(
@@ -1577,7 +1605,7 @@ impl Multiplayer {
         );
         let foot = match self.phase {
             Phase::Over => format!("The next match begins in {seconds}, or with R.  M: menu"),
-            _ => "R: a new match    M: menu    V: spectate".into(),
+            _ => "R: restart    M: change match    V: spectate    Esc: menu".into(),
         };
         self.write(fio, BOARD, "foot", &foot);
     }
@@ -1587,7 +1615,7 @@ impl Multiplayer {
     }
 
     fn show_scores(&self, fio: &Fio) {
-        self.put_value(fio, "leader", &self.leader());
+        self.show_standing(fio);
         let teams = self.settings.teams();
         let mut rows: Vec<&Fighter> = self.fighters.iter().filter(|f| !f.out).collect();
         rows.sort_by_key(|f| {
@@ -1601,22 +1629,110 @@ impl Multiplayer {
         let column = |of: &dyn Fn(&Fighter) -> String| {
             rows.iter().map(|f| of(f)).collect::<Vec<_>>().join("\\n")
         };
-        let name = |f: &Fighter| match teams {
-            true => format!("{} ({})", f.title, TEAMS[f.team].title),
-            false => f.title.clone(),
+        let show = |on: bool, element: &str| {
+            let input = if on { "ShowElement" } else { "HideElement" };
+            fio.input(self.screens[BOARD], input, element);
         };
+        // A band across lines `from` and on, behind them.
+        let band = |element: &str, x: usize, wide: usize, from: usize, lines: usize| {
+            show(lines > 0, element);
+            let (y, high) = (SCORES_AT + from * SCORE_HIGH, lines * SCORE_HIGH);
+            let place = format!("{element},{x},{y},{wide},{high}");
+            if lines > 0 {
+                fio.input(self.screens[BOARD], "MoveElement", &place);
+            }
+        };
+        let me = rows.iter().position(|f| f.id == "!player");
+        band("You", 30, SCORES_WIDE - 60, me.unwrap_or(0), usize::from(me.is_some()));
+        let first = rows.iter().filter(|f| f.team == 0).count();
+        for (team, from, lines) in [(0, 0, first), (1, first, rows.len() - first)] {
+            let lines = if teams { lines } else { 0 };
+            band(&format!("Side{}", team + 1), 30, 10, from, lines);
+        }
+        for (element, x, wide) in [
+            ("names", 56, 290),
+            ("teams", 356, 150),
+            ("captures", 500, 120),
+            ("frags", 620, 110),
+            ("deaths", 730, 120),
+        ] {
+            band(element, x, wide, 0, rows.len());
+        }
+        for element in ["teams", "head_teams"] {
+            show(teams, element);
+        }
+        let arena = self.arenas.get(self.settings.arena);
+        let arena = arena.map_or("This map", |a| &a.title);
+        let about = format!("{arena}   {}", self.settings.mode.title());
+        self.write(fio, BOARD, "about", &about);
         self.write(fio, BOARD, "title", &self.leader());
-        self.write(fio, BOARD, "names", &column(&name));
+        self.write(fio, BOARD, "names", &column(&|f| f.title.clone()));
+        self.write(fio, BOARD, "teams", &column(&|f| TEAMS[f.team].title.into()));
         self.write(fio, BOARD, "frags", &column(&|f| f.frags.to_string()));
         self.write(fio, BOARD, "deaths", &column(&|f| f.deaths.to_string()));
         self.write(fio, BOARD, "captures", &column(&|f| f.captures.to_string()));
         for element in ["captures", "head_captures"] {
-            let input = if self.flags_on() {
-                "ShowElement"
-            } else {
-                "HideElement"
+            show(self.flags_on(), element);
+        }
+    }
+
+    /// Beside the clock: the teams' scores and where their flags are; without
+    /// teams, how the player does and who leads.
+    fn show_standing(&self, fio: &Fio) {
+        let show = |on: bool, element: &str| {
+            let input = if on { "ShowElement" } else { "HideElement" };
+            fio.input(self.screens[CLOCK], input, element);
+        };
+        let (teams, flags) = (self.settings.teams(), self.flags_on());
+        for team in 0..2 {
+            let n = team + 1;
+            show(teams, &format!("Score{n}"));
+            show(flags, &format!("Flag{n}"));
+            show(flags, &format!("State{n}"));
+            if teams {
+                let score = self.team_score(team).to_string();
+                self.write(fio, CLOCK, &format!("Score{n}"), &score);
+            }
+            if flags {
+                let state = match self.flags[team].at {
+                    At::Home => "HOME".into(),
+                    At::Down(..) => "DROPPED".into(),
+                    At::With(who) => self.fighters[who].title.to_uppercase(),
+                };
+                self.write(fio, CLOCK, &format!("State{n}"), &state);
+            }
+        }
+        let standing = self.standing();
+        show(!standing.is_empty(), "leader");
+        self.put_value(fio, "leader", &standing);
+    }
+
+    /// A few words on how it stands: what the scores beside the clock do not
+    /// say.
+    fn standing(&self) -> String {
+        let limit = self.settings.limit();
+        if self.settings.teams() {
+            return match limit {
+                0 => String::new(),
+                _ => format!("First to {limit}"),
             };
-            fio.input(self.screens[BOARD], input, element);
+        }
+        let of = match limit {
+            0 => String::new(),
+            _ => format!(" of {limit}"),
+        };
+        let (leads, most, level) = self.best();
+        let me = self.fighters.iter().find(|f| f.id == "!player" && !f.out);
+        match me {
+            _ if level => format!("Level at {most}{of}"),
+            Some(me) if me.title == leads => format!("You lead with {most}{of}"),
+            Some(me) => {
+                let ahead = |f: &&Fighter| !f.out && f.frags > me.frags;
+                let place = self.fighters.iter().filter(ahead).count() + 1;
+                let th = ["", "st", "nd", "rd"].get(place).unwrap_or(&"th");
+                format!("You: {place}{th} with {}   {leads}: {most}{of}", me.frags)
+            }
+            None => format!("{leads}: {most}{of}"),
         }
     }
 
@@ -1624,15 +1740,13 @@ impl Multiplayer {
     fn show_status(&self, fio: &Fio) {
         let mut lines = Vec::new();
         if self.phase != Phase::Waiting && self.flags_on() {
-            let place = |flag: &Flag| match flag.at {
-                At::Home => "home".into(),
-                At::Down(..) => "dropped".into(),
-                At::With(who) => format!("with {}", self.fighters[who].title),
-            };
-            // (With the longest names it is just as wide as the screen.)
-            let flags =
-                [0, 1].map(|t| format!("{} flag {}", TEAMS[t].title, place(&self.flags[t])));
-            lines.push(flags.join("   "));
+            self.show_standing(fio);
+            for (flag, team) in self.flags.iter().zip(&TEAMS) {
+                let has = |who: usize| self.fighters[who].id == "!player";
+                if matches!(flag.at, At::With(who) if has(who)) {
+                    lines.push(format!("You have the {} flag: take it to yours", team.title));
+                }
+            }
         }
         match self.phase {
             Phase::Waiting => lines.push("Esc: the menu".into()),
@@ -1789,8 +1903,8 @@ impl Multiplayer {
                     y += TALLER;
                 }
                 Shown::Slide { at: to, text } => {
-                    put(name, [at, y + high / 2 - 17, WIDE - 160, 34]);
-                    put(&format!("{name}Value"), [at + WIDE - 140, y, 170, high]);
+                    put(name, [at, y + high / 2 - 17, WIDE - 180, 34]);
+                    put(&format!("{name}Value"), [at + WIDE - 164, y, 164, high]);
                     self.write(fio, MENU, name, &to.to_string());
                     self.write(fio, MENU, &format!("{name}Value"), text);
                 }
@@ -1809,10 +1923,17 @@ impl Multiplayer {
             }
             y += lines(row) * pitch;
         }
-        // The arena itself, behind it all.
+        // The arena itself: behind it all, and in full beside the rows.
         let arena = self.arenas.get(self.chosen.arena);
         let file = arena.map_or(&self.arena, |a| &a.file);
         fio.input(menu, "SetGuiBackground", &format!("maps/{file}"));
+        self.write(fio, MENU, "Preview", &format!("maps/{file}"));
+        let title = arena.map_or("This map", |a| &a.title).to_uppercase();
+        self.write(fio, MENU, "PreviewName", &title);
+        let about = arena.map_or("", |a| &a.about);
+        let about = in_lines(about, PREVIEW_LETTERS).join("\\n");
+        self.write(fio, MENU, "PreviewAbout", &about);
+        self.show_start(fio);
         // One NEXT for each: Fio hosts by the player's own press of it.
         let game = self.chosen.game;
         for (next, of) in [
@@ -1822,6 +1943,8 @@ impl Multiplayer {
         ] {
             shown(game == of, next);
         }
+        // (Whoever plays alone may go straight in, as who they were last.)
+        shown(game == With::Single, "PlayNow");
         // (Whoever watches can always come back.)
         let watch = game == With::Single || self.watching;
         shown(watch, "Watch");
@@ -1833,6 +1956,28 @@ impl Multiplayer {
             if self.watching { "PLAY" } else { "SPECTATE" },
         );
         self.show_characters(fio);
+    }
+
+    /// The first page: how a game begins, and over a match how it goes on.
+    fn show_start(&self, fio: &Fio) {
+        let menu = self.screens[MENU];
+        let on = self.phase != Phase::Waiting;
+        for element in ["Resume", "Restart", "LeaveMatch", "Now"] {
+            let input = if on { "ShowElement" } else { "HideElement" };
+            fio.input(menu, input, element);
+        }
+        let places = match on {
+            true => ["Host,100,448,520,96", "Join,366,560,254,76"],
+            false => ["Host,100,380,520,140", "Join,100,556,520,140"],
+        };
+        for place in places {
+            fio.input(menu, "MoveElement", place);
+        }
+        self.write(fio, MENU, "Host", if on { "NEW MATCH" } else { "START" });
+        let arena = self.arenas.get(self.settings.arena);
+        let arena = arena.map_or("This map", |a| &a.title);
+        let now = format!("{arena}   {}", self.settings.mode.title());
+        self.write(fio, MENU, "Now", &now.to_uppercase());
     }
 
     /// The page of the characters, for the player it is about.
@@ -1879,8 +2024,7 @@ impl Multiplayer {
         }
         let mut whose = match team {
             Some(team) => format!("{} team", TEAMS[team].title),
-            None if chosen.mode.flies() => chosen.mode.title().into(),
-            None => "Free for All".into(),
+            None => chosen.mode.title().into(),
         };
         let two = chosen.two();
         if two {
@@ -1940,7 +2084,12 @@ impl Multiplayer {
             _ => {}
         }
         match button {
-            "Play" => return self.go(fio),
+            "Play" | "PlayNow" => return self.go(fio),
+            "Resume" => return self.show(fio, MENU, false),
+            "Restart" => {
+                self.chosen.arena = self.settings.arena;
+                return self.begin_match(fio);
+            }
             "Other" => self.whose = 1 - self.whose,
             "Next" | "NextLocal" | "NextInternet" => self.whose = 0,
             "Watch" => {
@@ -3109,8 +3258,10 @@ impl Game for Multiplayer {
                 self.chosen.arena = self.settings.arena;
                 self.begin_match(fio);
             }
+            // Straight to what is played; Escape is for the first page.
             "M" if down => {
                 self.show_menu(fio);
+                fio.input(self.screens[MENU], "SetGuiPage", "Match");
                 fio.input(self.screens[MENU], "ToggleGui", "");
             }
             "V" if down && self.phase != Phase::Waiting => self.watch(fio, !self.watching),

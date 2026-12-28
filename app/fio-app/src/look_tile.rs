@@ -19,6 +19,11 @@ pub const BACK: [u8; 3] = [0x55, 0x56, 0x60];
 pub const FAINT: [f32; 2] = [0.65, 0.85];
 /// Round the picture, and under it for the name.
 pub const ROOM: [f32; 2] = [4.0, 20.0];
+
+/// The room under it for a name in letters of `size`.
+pub fn room_for(size: f32) -> f32 {
+    if size > 24.0 { size + 6.0 } else { ROOM[1] }
+}
 /// A portrait's size.
 pub const PORTRAIT: [u32; 2] = [160, 240];
 

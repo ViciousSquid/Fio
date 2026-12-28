@@ -649,8 +649,13 @@ impl App {
         }
         if self.playing() {
             if self.pause.is_none() {
-                self.mouse.0 += dx;
-                self.mouse.1 += dy;
+                // (Not the pointer of a screen: that goes as the hand does.)
+                let speed = match self.gui_play.holds {
+                    true => 1.0,
+                    false => f64::from(self.ui.settings.mouse_speed) / 100.0,
+                };
+                self.mouse.0 += dx * speed;
+                self.mouse.1 += dy * speed;
             }
         } else if self.looking() {
             self.editor_look_turn(dx, dy);
@@ -876,6 +881,8 @@ impl App {
             wading,
             [look.angle, look.pitch],
         );
+        // (Whoever's eyes these are: it is the camera that is near.)
+        self.lens.bloodied(&s.explosions.gibs, cam.pos.map(f64::from), cam.forward().map(f64::from));
         self.read_second(wobble.as_ref(), if run { dt } else { 0.0 });
         // The ticks' sounds, heard where the player is (in First Person,
         // from this frame's camera).

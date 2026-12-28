@@ -74,6 +74,9 @@ pub struct Settings {
     pub this_run: ThisRun,
     /// `[Controls] invert_mouse`: Play's mouse look turns up for down.
     pub invert_mouse: bool,
+    /// `[Controls] mouse_speed`: how far Play's look turns with the mouse,
+    /// in percent of the usual.
+    pub mouse_speed: i32,
     /// `[Renderer] parallax` and `[Renderer] lodbias` (Rust-only keys, the
     /// owner's `r_parallax` / `r_lodbias`): Advanced's global parallax
     /// scale and texture LOD bias (`hd_material`).
@@ -129,6 +132,12 @@ pub fn tool_opacity(text: &str) -> f32 {
         .filter(|v| !v.is_nan())
         .unwrap_or(30.0);
     (percent.clamp(0.0, 100.0) / 100.0) as f32
+}
+
+/// `[Controls] mouse_speed`, 10 to 200 percent; 100 when it says nothing.
+fn mouse_speed(text: &str) -> i32 {
+    let percent = get_ini(text, "Controls", "mouse_speed").and_then(|v| v.trim().parse().ok());
+    percent.unwrap_or(100).clamp(10, 200)
 }
 
 /// `config.getboolean('Display', key, fallback=False)`.
@@ -388,6 +397,7 @@ impl Settings {
             tool_opacity: tool_opacity(&text),
             quality: crate::quality::asked(&text),
             this_run: ThisRun::default(),
+            mouse_speed: mouse_speed(&text),
             invert_mouse: get_ini(&text, "Controls", "invert_mouse").is_some_and(|v| {
                 matches!(
                     v.trim().to_ascii_lowercase().as_str(),
@@ -976,6 +986,16 @@ pub const SETTINGS_TABS: &[Tab] = &[
             "Mouse",
             &[
                 check("Invert Mouse Look", "Controls", "invert_mouse", false),
+                // (As [`mouse_speed`] reads it.)
+                Field::Int {
+                    label: "Mouse Speed:",
+                    section: "Controls",
+                    key: "mouse_speed",
+                    default: 100,
+                    min: 10,
+                    max: 200,
+                    suffix: " %",
+                },
                 check(
                     "Middle Click to Drag in 2D Views",
                     "Controls",
@@ -1465,6 +1485,7 @@ impl Settings {
         self.this_run = ThisRun::default();
         self.graphics_of(&out);
         self.tool_opacity = tool_opacity(&out);
+        self.mouse_speed = mouse_speed(&out);
         self.invert_mouse = get_ini(&out, "Controls", "invert_mouse")
             .and_then(|v| parse_bool(&v))
             .unwrap_or(false);

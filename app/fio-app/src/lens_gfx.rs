@@ -8,7 +8,7 @@ use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::lens_water::MAX_DROPS;
 
 const SHADER: &str = r#"
-// Drops: centre (up), radius, wetness; stretch. head: count, aspect.
+// Drops: centre (up), radius, wetness; stretch, 1 for blood. head: count, aspect.
 struct Lens { head: vec4<f32>, drops: array<array<vec4<f32>, 2>, 64> };
 @group(0) @binding(0) var<uniform> lens: Lens;
 @group(0) @binding(1) var scene: texture_2d<f32>;
@@ -37,6 +37,7 @@ fn view(at: vec2<f32>) -> vec3<f32> {
     var shade = 1.0;
     var shine = 0.0;
     var cover = 0.0;
+    var blood = 0.0;
     for (var k = 0; k < i32(lens.head.x); k++) {
         let c = lens.drops[k][0];
         let s = lens.drops[k][1].x;
@@ -55,6 +56,7 @@ fn view(at: vec2<f32>) -> vec3<f32> {
         look.x /= aspect;
         at = mix(at, c.xy + look, a);
         cover = max(cover, a);
+        blood = mix(blood, lens.drops[k][1].y, a);
         let below = clamp(-d.y / R, -1.0, 1.0);
         shade *= mix(1.0, 1.0 - 0.32 * smoothstep(0.0, 1.0, -below), a);
         shine += a * (0.08 + 0.30 * smoothstep(-0.3, 0.9, below));
@@ -67,7 +69,12 @@ fn view(at: vec2<f32>) -> vec3<f32> {
         var taps = TAPS;
         seen += view(at + taps[t] * vec2<f32>(BLUR / aspect, BLUR));
     }
-    return vec4<f32>(mix(view(uv), seen / 13.0 * shade + vec3<f32>(shine), cover), 1.0);
+    seen /= 13.0;
+    let light = dot(seen, vec3<f32>(0.3, 0.6, 0.1));
+    let red = vec3<f32>(0.10, 0.0, 0.0) + vec3<f32>(0.62, 0.02, 0.015) * light;
+    seen = mix(seen, red, min(blood * 1.1, 0.96));
+    let gloss = mix(vec3<f32>(1.0), vec3<f32>(0.55, 0.12, 0.10), blood);
+    return vec4<f32>(mix(view(uv), seen * shade + shine * gloss, cover), 1.0);
 }
 "#;
 

@@ -10,7 +10,10 @@ pub const MOST_BOTS: usize = 8;
 /// The most players Fio has.
 pub const PLAYERS: usize = 8;
 /// Each cast's looks, as they are kept: where there is a choice.
-const LOOKS: [&str; 3] = ["fighters", "team_looks", "flying_looks"];
+const LOOKS: [&str; 3] = ["figures", "team_figures", "flying_looks"];
+/// ... and what the first two were called when there was a marine without a
+/// helmet as well, the second of each.
+const OLD_LOOKS: [&str; 2] = ["fighters", "team_looks"];
 
 /// One of a few, that the menu goes through and a file has by a word.
 macro_rules! choice {
@@ -182,6 +185,7 @@ pub struct Settings {
     pub protection: f64,
     pub flag_return: f64,
     pub intermission: f64,
+    /// (In the menu, with teams.)
     pub friendly_fire: bool,
     /// The bots begin with what they learned before the game was shipped.
     pub practised: bool,
@@ -316,14 +320,18 @@ impl Settings {
             "side" => self.side = usize::from(number()? as usize == 1),
             "humans" => self.humans = (number()? as usize).clamp(1, 2),
             // (`looks` is of when the first was "Yours", as in Settings.)
-            "looks" | "fighters" | "team_looks" | "flying_looks" => {
-                let cast = LOOKS.iter().position(|l| *l == name).unwrap_or(0);
+            "looks" | "figures" | "team_figures" | "fighters" | "team_looks" | "flying_looks" => {
+                let old = OLD_LOOKS.iter().position(|l| *l == name);
+                let bare = old.is_some() || name == "looks";
+                let cast = LOOKS.iter().position(|l| *l == name).or(old).unwrap_or(0);
                 let gone = usize::from(name == "looks");
                 let all = &mut self.looks[cast];
                 for (look, word) in all.iter_mut().zip(value.split(' ')) {
                     // (One of before, when there were more, is the last.)
                     let chosen: usize = word.parse().ok()?;
-                    *look = chosen.saturating_sub(gone).min(crate::CASTS[cast].len() - 1);
+                    let chosen = chosen.saturating_sub(gone);
+                    let chosen = chosen - usize::from(bare && chosen > 0);
+                    *look = chosen.min(crate::CASTS[cast].len() - 1);
                 }
             }
             "colours" => {
@@ -354,7 +362,7 @@ impl Settings {
         let colours = self.colours.map(looks).join(" ");
         format!(
             "game {}\nmode {}\narena {}\nbots {}\nmixed {}\nskill {}\nfrag_limit {frags}\nteam_limit {team}\n\
-             capture_limit {captures}\ntime_limit {}\nside {}\nhumans {}\n{chosen}colours {colours}\n",
+             capture_limit {captures}\ntime_limit {}\nside {}\nfriendly_fire {}\nhumans {}\n{chosen}colours {colours}\n",
             self.game.word(),
             self.mode.word(),
             self.arena,
@@ -363,6 +371,7 @@ impl Settings {
             self.skill.word(),
             self.time_limit,
             self.side,
+            if self.friendly_fire { "yes" } else { "no" },
             self.humans
         )
     }
@@ -435,6 +444,7 @@ impl Settings {
             }
             "Time" => self.time_limit = of(&TIMES, at),
             "Side" => self.side = at.min(1),
+            "Friendly" => self.friendly_fire = at > 0,
             "Humans" => self.humans = at.min(1) + 1,
             _ => return false,
         }
@@ -505,6 +515,9 @@ impl Settings {
         if self.teams() {
             let teams = loud(crate::TEAMS.iter().map(|t| t.title));
             rows.push(pick("Side", "YOUR TEAM", teams, self.side));
+            let hurts = loud(["Off", "On"].into_iter());
+            let at = usize::from(self.friendly_fire);
+            rows.push(pick("Friendly", "FRIENDLY FIRE", hurts, at));
         }
         rows.push(slide("Bots", "BOTS", self.bots, self.bots.to_string()));
         if self.bots > 0 && !self.mode.flies() {
