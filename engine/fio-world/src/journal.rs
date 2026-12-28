@@ -235,6 +235,21 @@ impl Journal {
         true
     }
 
+    /// Where the log is now, for [`Journal::unsay`].
+    pub fn mark(&self) -> u64 {
+        self.base + self.log.len() as u64
+    }
+
+    /// Nobody is told what was recorded since `mark`: it has been put back.
+    /// Who drained some of it is as if they had drained all up to `mark`.
+    pub fn unsay(&mut self, mark: u64) {
+        self.log.truncate(mark.saturating_sub(self.base) as usize);
+        self.base = self.base.min(mark);
+        for (next, _) in self.consumers.values_mut() {
+            *next = (*next).min(mark);
+        }
+    }
+
     /// Drop the prefix every consumer has seen; cap runaway growth.
     fn trim(&mut self) {
         let head = self.base + self.log.len() as u64;
@@ -266,6 +281,28 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_unsaid_is_told_to_nobody() {
+        let mut j = Journal::new();
+        let (reads, late) = (j.subscribe(ALL), j.subscribe(ALL));
+        j.record(1, STATE);
+        let mark = j.mark();
+        j.record(2, STATE);
+        assert_eq!(j.drain(reads), Drained::Rows(vec![(1, STATE), (2, STATE)]));
+        j.record(2, STATE);
+        j.unsay(mark);
+        assert_eq!(j.drain(reads), Drained::Rows(vec![]));
+        assert_eq!(j.drain(late), Drained::Rows(vec![(1, STATE)]));
+        // All had drained past the mark, and the log was trimmed there.
+        let mark = j.mark();
+        j.record(3, STATE);
+        (j.drain(reads), j.drain(late));
+        j.unsay(mark);
+        j.record(4, STATE);
+        assert_eq!(j.drain(reads), Drained::Rows(vec![(4, STATE)]));
+        assert_eq!(j.drain(late), Drained::Rows(vec![(4, STATE)]));
+    }
 
     #[test]
     fn a_consumer_is_told_of_its_own_rows_and_has_drained_the_rest() {

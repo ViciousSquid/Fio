@@ -219,6 +219,7 @@ mod splash;
 mod split_screen;
 #[cfg(test)]
 mod start_up_tests;
+mod swap_ui;
 mod sysmon_ui;
 mod terrain_brush;
 mod terrain_edit_ui;
@@ -1261,6 +1262,7 @@ impl App {
         }
         drop(stage);
         self.preview_frame();
+        let swapped = self.swap_show();
         self.scene.sync(&mut self.ed.world, &selection);
         self.scene.entities.set_preview(self.ui.previews.turn());
         // (A lift with a scout on it, while its way is shown.)
@@ -1424,6 +1426,7 @@ impl App {
         self.scene.sync_radiosity(&self.ed.world);
         // The sky panorama: the map's, or the sky cycle's, faded (sky.rs).
         self.scene.sync_sky(&self.ed.world, self.session.as_ref());
+        self.swap_seen(swapped);
         self.upload_scene();
     }
 

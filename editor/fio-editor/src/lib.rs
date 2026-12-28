@@ -43,6 +43,7 @@ pub mod pick;
 pub mod placement;
 pub mod pynum;
 pub mod rotate;
+pub mod swap_edit;
 pub mod temporary;
 pub mod texture_lock;
 

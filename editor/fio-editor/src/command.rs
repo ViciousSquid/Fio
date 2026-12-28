@@ -304,6 +304,9 @@ pub enum Command {
         brushes: Vec<fio_json::Map>,
         things: Vec<fio_json::Map>,
     },
+    /// The 2D views' "Swap these...": a LogicSwap with these objects as its
+    /// targets, or they are added to the one among them.
+    SwapThese(Vec<ObjectRef>),
     /// The 2D views' Convert To > Prop Physics / Prop: the Props among
     /// `things` made prop_physics (`physics`) or plain Props, as one step
     /// (`View2D.set_prop_physics`).
@@ -806,6 +809,7 @@ impl Editor {
                 brushes,
                 things,
             } => Outcome::Made(self.add_records(label, brushes, things)),
+            C::SwapThese(objects) => Outcome::Made(self.swap_these(objects).into_iter().collect()),
             C::AddEntities {
                 label,
                 entities,

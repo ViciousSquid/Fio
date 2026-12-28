@@ -25,7 +25,7 @@ use crate::model_cache::Want;
 use crate::model_collision::model_world_box;
 use crate::obj_bounds::model_file_path;
 use crate::session::PlaySession;
-use crate::writes::WriteLog;
+use crate::writes::{StopPolicy, WriteLog};
 
 /// What has a look of its own.
 enum Slot {
@@ -187,6 +187,54 @@ pub enum Preview {
     Look(usize),
     /// One draw, as Play would begin with this seed.
     Roll(u64),
+}
+
+/// The map with a look in it, while the 3D view reads it. Nobody else is
+/// told, and [`Shown::put_back`] leaves it as it was.
+#[must_use]
+pub struct Shown {
+    log: WriteLog,
+    /// Where the journals were: the brushes', the things'.
+    marks: (u64, u64),
+}
+
+impl Shown {
+    pub fn of(world: &mut World, h: Handle, show: Preview) -> Shown {
+        let changes = preview(world, h, show);
+        let mut log = WriteLog::default();
+        let marks = (world.brush_journal.mark(), world.thing_journal.mark());
+        for (o, to) in changes {
+            write(world, &mut log, o, to);
+        }
+        Shown { log, marks }
+    }
+
+    /// What it changed.
+    pub fn objects(&self) -> impl Iterator<Item = ObjectRef> + '_ {
+        self.log.written()
+    }
+
+    /// The map as it was. Who has read it does not hear of this, and goes on
+    /// showing the look until [`read_again`].
+    pub fn put_back(mut self, world: &mut World) {
+        self.log.restore(world, StopPolicy::RestoreAuthored);
+        world.brush_journal.unsay(self.marks.0);
+        world.thing_journal.unsay(self.marks.1);
+    }
+}
+
+/// Whoever follows the journals reads `o` again.
+pub fn read_again(world: &mut World, o: ObjectRef) {
+    use fio_world::journal::ALL;
+    match o {
+        ObjectRef::Brush(h) if world.brushes.row(h).is_some() => {
+            world.brush_journal.record(h.slot, ALL);
+        }
+        ObjectRef::Thing(h) if world.things.row(h).is_some() => {
+            world.thing_journal.record(h.slot, ALL);
+        }
+        _ => {}
+    }
 }
 
 /// What the targets of the LogicSwap `h` would be; the map as it was made.

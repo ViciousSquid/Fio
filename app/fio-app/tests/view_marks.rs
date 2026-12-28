@@ -1,7 +1,7 @@
 //! What the views draw about the map's entities (`fio_app::view_marks`).
 
 use fio_app::view_links::{Kind, Links};
-use fio_app::view_marks::icon_path;
+use fio_entities::icon::icon_path;
 use fio_json::Value;
 use fio_logic::groups::GroupScene;
 use fio_logic::manager::EntityRef;
@@ -13,7 +13,8 @@ use fio_world::{ObjectRef, World};
 fn every_class_has_its_icon() {
     let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
     let of = |class: &str, props: &str| {
-        icon_path(class, fio_json::parse(props).unwrap().as_object().unwrap())
+        let props = fio_json::parse(props).unwrap();
+        icon_path(class, props.as_object().unwrap()).map(String::from)
     };
     let sprite = |name: &str| Some(format!("assets/sprites/{name}.png"));
     for (class, name) in [

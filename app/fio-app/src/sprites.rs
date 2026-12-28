@@ -259,13 +259,9 @@ pub struct PickupFrame<'a> {
 
 /// Preloaded sprite keys (`play_passes.THING_SPRITES`, `KEY_SPRITES`): a
 /// candidate naming only its key finds its image here.
-const KEYED: [(&str, &str); 10] = [
-    ("Light", "light.png"),
+const KEYED: [(&str, &str); 6] = [
     ("Monster", "monster.png"),
     ("Prop", "pickup.png"),
-    ("Speaker", "speaker.png"),
-    ("LevelChanger", "levelchanger.png"),
-    ("LogicCommand", "logic_command.png"),
     ("key_blue_key", "bluekey.png"),
     ("key_red_key", "redkey.png"),
     ("key_yellow_key", "yellowkey.png"),

@@ -1702,7 +1702,9 @@ impl Editor {
             delta[b] = self.grid.value();
         }
         let mut clones = Vec::new();
+        let mut pairs = Vec::new();
         for src in sources {
+            let was = self.id_of(src);
             let new_obj = match src {
                 ObjectRef::Brush(h) => {
                     let mut rec = self.world.brushes.record(h).unwrap().clone();
@@ -1736,8 +1738,10 @@ impl Editor {
             };
             self.translate_world(new_obj, &delta);
             clones.push(new_obj);
+            pairs.push((was, new_obj));
         }
         self.regroup_copies(&clones);
+        self.swaps_of_copies(&pairs);
         self.set_selection(clones.clone());
         self.commit();
         clones
@@ -1758,6 +1762,21 @@ impl Editor {
         }
         self.commit();
         made
+    }
+
+    /// The UUID of `o`.
+    fn id_of(&self, o: ObjectRef) -> String {
+        let id = match o {
+            ObjectRef::Brush(h) => {
+                let row = self.world.brushes.row(h);
+                row.map(|r| self.world.brushes.ids[r].to_string())
+            }
+            ObjectRef::Thing(h) => {
+                let row = self.world.things.row(h);
+                row.map(|r| self.world.things.ids[r].to_string())
+            }
+        };
+        id.unwrap_or_default()
     }
 
     /// Where `o` stands: a thing's place, a brush's middle.
@@ -1816,7 +1835,12 @@ impl Editor {
         let g = self.grid.value();
         let delta = [g.clone(), Value::Float(0.0), g];
         let mut out = Vec::new();
+        let mut from = Vec::new();
         for c in sources {
+            let (Clip::Brush(rec) | Clip::Thing(rec)) = &c;
+            let id = rec.get("properties").unwrap_or(&Value::Null).get("id");
+            let id = id.or_else(|| rec.get("id")).and_then(Value::as_str);
+            from.push(id.unwrap_or("").to_string());
             match c {
                 Clip::Brush(mut rec) => {
                     rec.insert("id", Value::Str(self.new_id()));
@@ -1869,6 +1893,8 @@ impl Editor {
             }
         }
         self.regroup_copies(&out);
+        let pairs: Vec<_> = from.into_iter().zip(out.iter().copied()).collect();
+        self.swaps_of_copies(&pairs);
         self.set_selection(out.clone());
         self.commit();
         out

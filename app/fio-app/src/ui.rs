@@ -96,6 +96,8 @@ pub(crate) struct UiState {
     menu_at: [[f64; 2]; 3],
     /// What the last right-click may convert (the menu's "Convert To:").
     menu_targets: fio_editor::convert::ConvertTargets,
+    /// The look of a LogicSwap that the 3D view shows.
+    pub(crate) swap: crate::swap_ui::SwapView,
     /// What was just done, until the next frame tells the Debug Console.
     pub status: String,
     pub last_status: String,
@@ -284,6 +286,7 @@ impl UiState {
             last_view: 0,
             menu_at: [[0.0; 2]; 3],
             menu_targets: Default::default(),
+            swap: Default::default(),
             status: String::new(),
             last_status: String::new(),
             console_mark: 0,
@@ -2013,7 +2016,21 @@ impl App {
                 }
                 conv(ui, "Select Inside", Some(Command::SelectInside { brush, view: kind }), "");
             }
-            if has_convert || t.brush.is_some() || t.all_gravity || t.all_sections {
+            // What is selected, or the Prop under the pointer.
+            let mut these = self.ed.selection.clone();
+            if self.ed.swappable(&these).is_empty() {
+                these = t.props.iter().map(|h| ObjectRef::Thing(*h)).collect();
+            }
+            let swaps = t.on_object && !self.ed.swappable(&these).is_empty();
+            if swaps {
+                conv(
+                    ui,
+                    "Swap these...",
+                    Some(Command::SwapThese(these)),
+                    "Make a LogicSwap of what is selected: it swaps their models or textures for others, as Play starts and at any trigger. With a LogicSwap among them, they are added to it.",
+                );
+            }
+            if has_convert || t.brush.is_some() || t.all_gravity || t.all_sections || swaps {
                 ui.separator();
             }
             if !t.on_object {
