@@ -172,7 +172,6 @@ mod tests {
                 caustic: caustic_of(rec),
                 ..Default::default()
             },
-            volumetric: false,
         }
     }
 

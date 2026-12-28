@@ -11,6 +11,8 @@
 //! | `knows <pickup>` | how often it came across that one |
 //! | `won near <place>`, `lost near <place>` | how its fights went there |
 //! | `aggro <name>` | what that one has coming |
+//! | `hit from <range>`, `missed from <range>` | how its spit fared from there |
+//! | `did well <way>`, `did badly <way>` | how a flyer's ways of fighting went |
 //!
 //! What is known of a place is never sure, and one that went badly once may
 //! be a good one. So each is given a chance now and then, by what is known: a
@@ -31,6 +33,77 @@ pub const KNOWS: &str = "knows ";
 pub const WON: &str = "won near ";
 pub const LOST: &str = "lost near ";
 pub const AGGRO: &str = "aggro ";
+/// How a flyer's ways of fighting went, by whom it fought: `did well spitting
+/// from far at walkers`.
+pub const WELL: &str = "did well ";
+pub const BADLY: &str = "did badly ";
+
+/// How often its spit got to whom it was meant for, by how far they were, and
+/// how often it did not: `hit from near`.
+pub const HIT: &str = "hit from ";
+pub const MISSED: &str = "missed from ";
+
+/// So far, each up to so many units; and the share that hits, as a flyer
+/// takes it to be before it has tried.
+pub const RANGES: [(&str, f32, f32); 4] = [
+    ("up close", 120.0, 0.9),
+    ("near", 250.0, 0.6),
+    ("the middle", 400.0, 0.5),
+    ("far", f32::MAX, 0.4),
+];
+/// It gives up what it took to be so after about so many shots.
+const TRIES: f32 = 8.0;
+
+pub fn range(far: f32) -> usize {
+    RANGES.iter().position(|r| far <= r.1).unwrap_or(RANGES.len() - 1)
+}
+
+/// The share of its spit that hits from so far, by what it has seen.
+pub fn spit_hits(items: &Items, far: f32) -> f32 {
+    let (name, _, first) = RANGES[range(far)];
+    let (hit, missed) = (count(items, HIT, name) as f32, count(items, MISSED, name) as f32);
+    (hit + first * TRIES) / (hit + missed + TRIES)
+}
+
+/// What so many hits and misses from one range change.
+pub fn spat(items: &Items, range: usize, n: [u32; 2]) -> Vec<(String, i64)> {
+    let of = |k: &str| format!("{k}{}", RANGES[range].0);
+    let had = [HIT, MISSED].map(|k| count(items, k, RANGES[range].0));
+    let mut now = [had[0] + n[0], had[1] + n[1]];
+    while now.iter().sum::<u32>() > MOST_SHOTS {
+        now = now.map(|n| n / 2);
+    }
+    let all = [HIT, MISSED].into_iter().zip(had).zip(now);
+    let all = all.map(|((k, had), now)| (of(k), i64::from(now) - i64::from(had)));
+    all.filter(|a| a.1 != 0).collect()
+}
+
+/// The ways a flyer with only its mouth can fight, and how far it stays from
+/// its enemy for each. It spits in all of them, as others shoot a pistol; it
+/// bites whom it touches.
+pub const WAYS: [(&str, u32); 4] = [
+    ("up close", 0),
+    ("spitting from near", 180),
+    ("spitting from the middle", 300),
+    ("spitting from far", 450),
+];
+
+/// Way `way` against one that flies, or one on foot.
+pub fn way(way: usize, flyer: bool) -> String {
+    let whom = if flyer { "at flyers" } else { "at walkers" };
+    format!("{} {whom}", WAYS[way].0)
+}
+
+/// The way that looks best to a flyer: one draw for each ([`draw`]), so that
+/// it does what went well, and still tries the others now and then.
+pub fn best_way(items: &Items, flyer: bool, random: &mut impl FnMut() -> f64) -> usize {
+    let looks = |w: usize| {
+        let way = way(w, flyer);
+        draw(count(items, WELL, &way), count(items, BADLY, &way), random)
+    };
+    let all: Vec<f32> = (0..WAYS.len()).map(looks).collect();
+    (0..WAYS.len()).max_by(|a, b| all[*a].total_cmp(&all[*b])).unwrap_or(0)
+}
 
 /// What they knew when the game was shipped, from playing each other: what a
 /// new player's bots begin with.
@@ -38,6 +111,8 @@ pub const PRACTICE: &str = "practice.json";
 
 /// Of so many fights at a place each side is halved: the newer count more.
 const MOST: u32 = 40;
+/// The same of shots, of which there are more.
+const MOST_SHOTS: u32 = 200;
 
 /// Of so many a bot remembers what they have coming: with one more, the one
 /// with the least is let off.
@@ -69,7 +144,13 @@ pub fn change(items: &mut Items, name: &str, by: i64) {
 
 /// What a fight near `place` changes.
 pub fn fought(items: &Items, place: &str, won: bool) -> Vec<(String, i64)> {
-    let mut all = [(WON, won), (LOST, !won)].map(|(of, one)| {
+    went([WON, LOST], items, place, won)
+}
+
+/// What it changes that something `place` went well, or not: how often it did
+/// is the first of the `two`.
+pub fn went(two: [&str; 2], items: &Items, place: &str, won: bool) -> Vec<(String, i64)> {
+    let mut all = [(two[0], won), (two[1], !won)].map(|(of, one)| {
         let had = i64::from(count(items, of, place));
         (format!("{of}{place}"), had, had + i64::from(one))
     });
@@ -109,12 +190,19 @@ impl PartialEq for Book {
 
 /// What the numbers of a book are, for who reads it: Fio's Bot Brains window
 /// says it beside them.
-const ABOUT: [(&str, &str); 8] = [
+const ABOUT: [(&str, &str); 12] = [
     ("experience", "Minutes played, in any arena"),
     (
         "aggro",
         "How much each of these has coming: one more for each time they killed this bot",
     ),
+    (
+        "did well",
+        "How often fighting this way did more harm than it took: flyers learn how far to stay",
+    ),
+    ("did badly", "How often it did not"),
+    ("hit from", "Its spit that hit, by how far away they were"),
+    ("missed from", "Its spit that did not"),
     ("visited", "Matches begun here"),
     ("knowledge", "Minutes played here"),
     (
@@ -146,8 +234,10 @@ impl Book {
             for (_, n) in numbers(Some(mind)).filter(|n| n.0 == EXPERIENCE) {
                 book.learn(bot, "", EXPERIENCE, n);
             }
-            for (name, n) in numbers(mind.get(AGGRO.trim_end())) {
-                book.learn(bot, "", &format!("{AGGRO}{name}"), n);
+            for of in [AGGRO, WELL, BADLY, HIT, MISSED] {
+                for (name, n) in numbers(mind.get(of.trim_end())) {
+                    book.learn(bot, "", &format!("{of}{name}"), n);
+                }
             }
             let maps = mind.get("maps").and_then(Value::as_object);
             for (arena, page) in maps.into_iter().flat_map(Map::iter) {
@@ -235,7 +325,7 @@ impl Book {
         let all = of("");
         let kinds: &[&str] = if arena.is_empty() {
             one(EXPERIENCE, all.and_then(|a| a.get(EXPERIENCE)));
-            &[AGGRO]
+            &[AGGRO, WELL, BADLY, HIT, MISSED]
         } else {
             for of in [KNOWLEDGE, VISITED] {
                 let n = all.and_then(|a| a.get(&format!("{of}{arena}")));
@@ -376,6 +466,53 @@ mod tests {
         let calls = 4 * (book.changed.len() + 1);
         let text = (0..calls).find_map(|_| book.write(here, longest));
         text.expect("it is written in the end")
+    }
+
+    /// A flyer that did well one way takes it nearly always, against those it
+    /// did well against; it tries the others too, and it is in the book.
+    #[test]
+    fn a_flyer_learns_how_far_to_stay() {
+        let mut dice = fio_dice::Random::new(7);
+        let mut took = |knows: &Items, flyer| {
+            let mut n = [0; WAYS.len()];
+            (0..400).for_each(|_| n[best_way(knows, flyer, &mut || dice.unit())] += 1);
+            n
+        };
+        let mut book = Book::default();
+        let fresh = took(&Items::new(), false);
+        assert!(fresh.iter().all(|n| (60..140).contains(n)), "{fresh:?}");
+        for way in 0..WAYS.len() {
+            for _ in 0..12 {
+                let knows = book.knows("Moat", "");
+                let of = super::way(way, false);
+                for (item, by) in went([WELL, BADLY], &knows, &of, way == 2) {
+                    book.learn("Moat", "", &item, by);
+                }
+            }
+        }
+        let knows = book.knows("Moat", "");
+        let walkers = took(&knows, false);
+        assert!(walkers[2] > 360, "{walkers:?}");
+        let flyers = took(&knows, true);
+        assert!(flyers.iter().all(|n| (60..140).contains(n)), "{flyers:?}");
+        let text = text(&mut book, "", LONGEST);
+        assert_eq!(Book::read(&text), book);
+    }
+
+    /// What it thinks of its spit goes from a guess to what it has seen, for
+    /// each range by itself, and never grows past a few numbers.
+    #[test]
+    fn a_flyer_learns_how_often_its_spit_hits() {
+        let mut knows = Items::new();
+        assert!(spit_hits(&knows, 50.0) > spit_hits(&knows, 900.0));
+        for _ in 0..100 {
+            for (item, by) in spat(&knows, range(300.0), [9, 1]) {
+                change(&mut knows, &item, by);
+            }
+        }
+        assert!(spit_hits(&knows, 300.0) > 0.83, "{knows:?}");
+        assert_eq!(spit_hits(&knows, 900.0), RANGES[3].2);
+        assert!(knows.values().sum::<u32>() <= MOST_SHOTS);
     }
 
     fn json(book: &Book) -> String {

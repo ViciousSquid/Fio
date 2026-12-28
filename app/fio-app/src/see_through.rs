@@ -44,8 +44,6 @@ pub struct Pane {
     pub params: [f32; 7],
     /// Water only.
     pub water: Water,
-    /// Fog only: the volumetric look (`fog_volume::STYLE_KEY`).
-    pub volumetric: bool,
 }
 
 /// What else the water pass reads of a water brush.
@@ -407,11 +405,6 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
             colour,
             params,
             water,
-            volumetric: kind == Kind::Fog
-                && rec
-                    .get(crate::fog_volume::STYLE_KEY)
-                    .and_then(Value::as_str)
-                    == Some(crate::fog_volume::VOLUMETRIC),
         },
     ))
 }

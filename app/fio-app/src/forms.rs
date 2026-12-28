@@ -2030,11 +2030,6 @@ pub const WATER: &[Field] = &[Field::Group {
     ],
 }];
 
-const FOG_LOOKS: &[(&str, &str)] = &[
-    ("standard", "Standard"),
-    (crate::fog_volume::VOLUMETRIC, "Volumetric"),
-];
-
 /// `_create_fog_properties`.
 pub const FOG: &[Field] = &[Field::Group {
     title: "Fog Properties",
@@ -2042,16 +2037,8 @@ pub const FOG: &[Field] = &[Field::Group {
     fields: &[
         Field::Colour { key: "fog_color", label: "Fog Colour", default: [0.5, 0.6, 0.7] },
         Field::Number { key: "fog_density", label: "Density", default: 2.0 },
-        // Rust Fio's own, both: Python keeps the keys and draws its haze.
-        // Quake 3's fog distance, in world units; 0: from Density.
+        // Rust Fio's own: Python keeps the key and draws its haze. Quake 3's fog distance, in world units; 0: from Density.
         Field::Number { key: crate::fog_volume::DISTANCE_KEY, label: "Opaque Distance", default: 0.0 },
-        Field::Choice {
-            key: crate::fog_volume::STYLE_KEY,
-            label: "Appearance",
-            items: FOG_LOOKS,
-            default: "standard",
-            tip: "Standard — one flat colour, thicker the further you see through it\nVolumetric — drifts, glows around lamps, and thins towards the top",
-        },
     ],
 }];
 
@@ -2127,7 +2114,7 @@ pub const MONSTER_AI: &[Field] = &[
     ]),
     Field::When { cond: Cond::On("patrol", false), fields: &[Field::PatrolNode] },
     Field::Navigation,
-    Field::When { cond: Cond::Is("monster_type", "flying", "human"), fields: &[Field::Spin { key: "keeps_off", label: "Keeps off", min: 0.0, max: 1000.0, step: 25.0, decimals: 0, suffix: " units", default: 0.0, store: Store::Int, tip: "How far from its enemy it stays while it shoots.\n0: it comes as near as it can, and bites. 250: it hovers\nthere and spits, and backs away from whoever comes nearer.\nIt still bites whoever touches it." }] },
+    Field::When { cond: Cond::Is("monster_type", "flying", "human"), fields: &[Field::Spin { key: "keeps_off", label: "Keeps off", min: 0.0, max: 1000.0, step: 25.0, decimals: 0, suffix: " units", default: 0.0, store: Store::Int, tip: "How far from its enemy it stays while it shoots.\n0: it comes as near as it can, and bites. 250: it hovers\nthere and spits, and backs away from whoever comes nearer.\nIt still bites whoever touches it." }, Field::Spin { key: "leads", label: "Aims ahead", min: 0.0, max: 100.0, step: 5.0, decimals: 0, suffix: " %", default: 0.0, store: Store::Int, tip: "Its ball takes a while to get there. 0: it aims at where its\nenemy is. 100: at where they will be by then, if they go on\nas they do. 50: half way between." }] },
     Field::Spin { key: "strays", label: "Strays from its route", min: 0.0, max: 100.0, step: 5.0, decimals: 0, suffix: " %", default: 0.0, store: Store::Int, tip: "In a map with navigation: how much it wanders off its route.\n0: it follows it exactly. 50: about half the time it goes a way\nof its own, and comes back to the route when it is lost or stuck." },
     Field::Pairs(&[
         Field::Check { key: "moves_props", label: "Clears its way", default: false, invert: false, tip: "In a map with navigation: something that stands in its way it\nsteps round, or picks up and throws aside. What nobody can lift it\ngoes another way round. It only knows of what it has walked into.\nExample: chairs somebody has piled up in a corridor." },

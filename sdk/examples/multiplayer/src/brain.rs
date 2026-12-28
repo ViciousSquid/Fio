@@ -45,6 +45,9 @@ pub struct Bot {
     pub guard: bool,
     /// It has its mouth where others have a pistol.
     pub flies: bool,
+    /// The share of its spit that hits from where its enemy is, as it has
+    /// learned; a pistol's gets there.
+    pub spit: f32,
     /// It has Haste, and so has the enemy it knows of.
     pub hasty: bool,
     pub foe_hasty: bool,
@@ -221,7 +224,7 @@ fn power(bot: &Bot, far: f32) -> f32 {
 /// meets who tries to get out of its way.
 fn blow(bot: &Bot, far: f32) -> (f32, f32) {
     let mut best = match bot.flies {
-        true => (17.0, 0.9 - 0.6 * rises(far, 200.0, 1000.0)),
+        true => (17.0, bot.spit),
         false => (17.0, 1.0),
     };
     let other = [
@@ -428,7 +431,7 @@ pub fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3], is: &R
 
 // The job and its answer, as bytes.
 
-const NUMBERS: usize = 12;
+const NUMBERS: usize = 13;
 const BOT: usize = 7 + 4 * NUMBERS;
 const SUPPLY: usize = 2 + 4 * 4;
 const BUSY: usize = 4 * 5;
@@ -486,7 +489,9 @@ pub fn job(rules: &[Rules; 2], cases: &[Case]) -> Vec<u8> {
         let is = (0..).zip(is).map(|(n, is)| u8::from(is) << n).sum();
         job.extend([is, b.task as u8, b.wants.byte()]);
         let [x, y, z] = b.at;
-        let more = [b.enemy, b.trail, b.grudge, b.aim, b.nerve, b.task_far];
+        let more = [
+            b.enemy, b.trail, b.grudge, b.aim, b.nerve, b.task_far, b.spit,
+        ];
         for n in [x, y, z, b.health, b.ammo, b.rockets].iter().chain(&more) {
             job.extend(n.to_le_bytes());
         }
@@ -515,7 +520,7 @@ fn case(job: &[u8]) -> (Case, &[u8]) {
     let (supplies, rest) = rest.split_at(supplies * SUPPLY);
     let (busy, rest) = rest.split_at(busy * BUSY);
     let (seen, rest) = rest.split_at(seen * SEEN);
-    let [x, y, z, health, ammo, rockets, enemy, trail, grudge, aim, nerve, task_far] =
+    let [x, y, z, health, ammo, rockets, enemy, trail, grudge, aim, nerve, task_far, spit] =
         numbers(&b[7..]);
     let bot = Bot {
         who: b[0],
@@ -538,6 +543,7 @@ fn case(job: &[u8]) -> (Case, &[u8]) {
         aim,
         nerve,
         task_far,
+        spit,
     };
     let supply = |s: &[u8]| {
         let [x, y, z, heat] = numbers(&s[2..]);
@@ -811,21 +817,24 @@ mod tests {
                 "not in its own face"
             );
         }
-        // A flyer's mouth: more than a pistol from near, less from afar, so
-        // it wants a weapon and comes close with none.
+        // A flyer's mouth is its pistol, near and far.
         let flyer = Bot {
             flies: true,
             ..with(0, 9.0)
         };
         assert!([150.0, 900.0].iter().all(|far| power(&flyer, *far) == PISTOL));
-        let near = |far| {
+        // What it makes of a fight goes by how much of its spit hits: all of
+        // it, and it is as good as a pistol.
+        let of = |bot: Bot, spit| {
             odds(&Bot {
-                enemy: far,
+                enemy: 300.0,
                 foes: 1,
-                ..flyer
+                spit,
+                ..bot
             })
         };
-        assert!(near(150.0) > 1.5 * near(1000.0));
+        assert_eq!(of(flyer, 1.0), of(with(0, 9.0), 0.0));
+        assert!(of(flyer, 1.0) > of(flyer, 0.5) && of(flyer, 0.5) > of(flyer, 0.2));
         // It takes on from afar what it can reach.
         let sees = |arms| Bot {
             enemy: 850.0,
