@@ -958,3 +958,22 @@ fn what_rides_stays_on_the_drawn_mover() {
     }
     assert!(slipped.is_empty(), "{}", slipped.join("\n"));
 }
+
+/// A ring that turns once in 30 seconds takes the pickups on it round: a
+/// quarter of the way after 7.5 seconds, and home again after 30.
+#[test]
+fn a_turning_ring_takes_its_pickups_round() {
+    let hub = r#"{"id":"hub","name":"hub","pos":[0,600,0],"size":[64,16,64],"brush_group":"Ring","is_mover":true,"start_on":true,"rotate":true,"rot_axis":[0,1,0],"speed":12.0,"distance":0.0}"#;
+    let deck = r#"{"id":"deck","name":"deck","pos":[770,600,0],"size":[200,16,200],"brush_group":"Ring"}"#;
+    let health = r#"{"type":"pickup","pos":[770,650,0],"properties":{"id":"health","name":"Health","brush_group":"Ring","pickup_type":"health"}}"#;
+    let mut g = Game::new(world(&[hub, deck], &[health]));
+    let row = |g: &Game| g.w.things.pos[g.w.things.row(thing(&g.w, "health")).unwrap()].to_array();
+    let ticks = |s: f64| (s / TICK_DT).round() as u32;
+    g.settle(ticks(7.5));
+    let p = row(&g);
+    assert!(p[0].abs() < 8.0 && (p[2].abs() - 770.0).abs() < 1.0, "a quarter: {p:?}");
+    assert!((p[1] - 650.0).abs() < 1e-6, "{p:?}");
+    g.settle(ticks(22.5));
+    let p = row(&g);
+    assert!((p[0] - 770.0).abs() < 1.0 && p[2].abs() < 8.0, "once round: {p:?}");
+}
