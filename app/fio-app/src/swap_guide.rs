@@ -10,11 +10,13 @@ use fio_editor::swap_edit::{new_look, new_row, Uses};
 use fio_json::{Map, Value};
 use fio_logic::swap::{wrong_condition, Swap, What};
 
-use crate::nav_bar::DIM;
+use crate::forms_ui::FormState;
+use crate::nav_bar::{Button, DIM};
 use crate::nav_guide::{guide_step, help_at, say, small, StepRow};
 use crate::nav_ui::{count, OFFER};
 use crate::qt;
-use crate::swap_ui::{stem, Action, SwapPage};
+use crate::swap_ui::{becomes, cable_name, stem, Action, SwapPage};
+use fio_app::filters::Visgroup;
 
 /// The steps, by number, and all of them done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,6 +52,12 @@ pub(crate) struct Has {
     pub wired: bool,
     /// A look is seen in the 3D view.
     pub shown: bool,
+    /// What the targets have, of which the look in the making says nothing.
+    pub unsaid: usize,
+    /// The guide is told that there is no more to say.
+    pub told: bool,
+    /// Looks that show a group.
+    pub sets: usize,
 }
 
 impl Has {
@@ -69,6 +77,14 @@ impl Has {
             disabled: on("disabled", false),
             wired: page.wired,
             shown: page.preview.is_some(),
+            unsaid: asked(b, &page.uses)
+                .iter()
+                .filter(|q| q.to.is_empty())
+                .count(),
+            told: page.told,
+            sets: (swap.looks.iter())
+                .filter(|l| l.rows.iter().any(|r| r.what == What::Show))
+                .count(),
             ..Default::default()
         };
         for (i, look) in swap.looks.iter().enumerate() {
@@ -108,18 +124,23 @@ impl Has {
         self.wired || self.on_play && !self.disabled
     }
 
+    /// One group alone has nothing to take turns with.
+    fn alone(&self) -> bool {
+        self.sets == 1 && self.looks == 1
+    }
+
     /// The step to do next. (A look that shows a group needs no targets.)
     pub fn next(&self) -> Step {
-        match self {
-            Has {
-                rows: 0,
-                targets: 0,
-                ..
-            } => Step::Targets,
-            Has { rows: 0, .. } => Step::Looks,
-            h if !h.begins() => Step::When,
-            Has { shown: false, .. } => Step::Try,
-            _ => Step::Done,
+        if self.targets == 0 && (self.rows == 0 || self.alone()) {
+            Step::Targets
+        } else if self.rows == 0 || self.targets > 0 && self.unsaid > 0 && !self.told {
+            Step::Looks
+        } else if !self.begins() {
+            Step::When
+        } else if !self.shown {
+            Step::Try
+        } else {
+            Step::Done
         }
     }
 
@@ -196,21 +217,177 @@ fn facts(uses: &Uses, targets: usize) -> Option<String> {
         .then(|| format!("{} {has} {}.", count(targets, "target"), all.join(", ")))
 }
 
+/// A question of the guide: what a thing that the targets have becomes.
+#[derive(Clone, Debug, PartialEq)]
+struct Asked {
+    what: What,
+    from: String,
+    /// The answer that the look in the making has; empty: none.
+    to: String,
+}
+
+/// So many things are asked about; the looks below have room for the rest.
+const MOST_ASKED: usize = 8;
+
+/// What there is to ask: each model, texture and sort of cable of the
+/// targets, with what the last look says of it.
+fn asked(b: &Map, uses: &Uses) -> Vec<Asked> {
+    let swap = Swap::of(b);
+    let last = swap.looks.last().filter(|_| swap.looks.len() > 1);
+    let rows = last.map_or(&[][..], |l| &l.rows);
+    let of = [
+        (What::Model, &uses.models),
+        (What::Texture, &uses.textures),
+        (What::Cable, &uses.cables),
+    ];
+    let all = (of.iter()).flat_map(|(what, list)| list.iter().map(|from| (*what, from.clone())));
+    all.take(MOST_ASKED)
+        .map(|(what, from)| {
+            let row = rows.iter().find(|r| r.what == what && r.from == from);
+            let to = row.map_or(String::new(), |r| r.to.clone());
+            Asked { what, from, to }
+        })
+        .collect()
+}
+
+/// The answer to one of them goes into the look in the making. The first
+/// one is made beside a look that is the map as it was made.
+fn answer(b: &mut Map, q: &Asked, to: String) {
+    let looks = b.get("looks").and_then(Value::as_array);
+    let mut looks = looks.cloned().unwrap_or_default();
+    if looks.is_empty() {
+        looks.push(new_look("As made", Vec::new()));
+    }
+    if looks.len() < 2 {
+        looks.push(new_look("Look 2", Vec::new()));
+    }
+    let Some(look) = looks.last_mut().and_then(Value::as_object_mut) else {
+        return;
+    };
+    let rows = look.get("rows").and_then(Value::as_array);
+    let mut rows = rows.cloned().unwrap_or_default();
+    let is =
+        |r: &Value, key: &str, word: &str| r.get(key).and_then(Value::as_str).unwrap_or("") == word;
+    let mine = |r: &&mut Value| is(r, "what", q.what.word()) && is(r, "from", &q.from);
+    match rows.iter_mut().find(mine).and_then(Value::as_object_mut) {
+        Some(row) => {
+            row.insert("to", Value::Str(to));
+        }
+        None => {
+            let mut row = new_row(q.what, &q.from);
+            if let Some(row) = row.as_object_mut() {
+                row.insert("to", Value::Str(to));
+            }
+            rows.push(row);
+        }
+    }
+    look.insert("rows", Value::Array(rows));
+    b.insert("looks", Value::Array(looks));
+}
+
+/// A look with no rows yet, to be asked about next.
+fn another(b: &mut Map, name: &str) {
+    let looks = b.get("looks").and_then(Value::as_array);
+    let mut looks = looks.cloned().unwrap_or_default();
+    let name = match name {
+        "" => format!("Look {}", looks.len() + 1),
+        name => name.to_string(),
+    };
+    looks.push(new_look(&name, Vec::new()));
+    b.insert("looks", Value::Array(looks));
+}
+
+/// The targets that are objects become a group, which a look of its own
+/// shows: one group is there at a time. `None`: there are none.
+fn as_group(b: &mut Map, page: &SwapPage) -> Option<Visgroup> {
+    let groups = |id: &String| page.groups.iter().any(|g| g.0 == *id);
+    let (rest, ids): (Vec<_>, Vec<_>) = Swap::of(b).targets.into_iter().partition(groups);
+    if ids.is_empty() {
+        return None;
+    }
+    let name = b.get("name").and_then(Value::as_str).unwrap_or("Swap");
+    let called = |n: &usize| format!("{name} set {n}");
+    let taken = |n: &usize| page.groups.iter().any(|g| g.1 == called(n));
+    let n = (1..).find(|n| !taken(n)).unwrap_or(1);
+    let group = Visgroup::new(&called(&n), ids, true, None);
+    let mut row = new_row(What::Show, "");
+    if let Some(row) = row.as_object_mut() {
+        row.insert("to", Value::Str(group.id.clone()));
+    }
+    let looks = b.get("looks").and_then(Value::as_array);
+    let mut looks = looks.cloned().unwrap_or_default();
+    looks.push(new_look(&format!("Set {n}"), vec![row]));
+    b.insert("looks", Value::Array(looks));
+    let rest = rest.into_iter().map(Value::Str).collect();
+    b.insert("targets", Value::Array(rest));
+    Some(group)
+}
+
+/// "Or:" and small buttons under the step to do; the one that is pressed.
+fn or(ui: &mut Ui, words: &[&str]) -> Option<usize> {
+    ui.add_space(3.0);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+    let at = pos2(r.min.x + 34.0, r.center().y);
+    let left = egui::Align2::LEFT_CENTER;
+    let mut x = ui.painter().text(at, left, "Or:", small(ui), DIM).right() + 8.0;
+    let mut pressed = None;
+    for (i, text) in words.iter().enumerate() {
+        let b = Button {
+            text,
+            high: 22.0,
+            ..Default::default()
+        };
+        let at = Rect::from_min_size(pos2(x, r.min.y), vec2(b.wide(ui), 22.0));
+        x = at.max.x + 6.0;
+        if b.show(ui, at, ui.scope_id().with(("swap-or", *text)))
+            .clicked()
+        {
+            pressed = Some(i);
+        }
+    }
+    ui.add_space(2.0);
+    pressed
+}
+
+/// "What does each become?": a line for each thing, with its answer.
+fn questions(ui: &mut Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
+    ui.add_space(3.0);
+    for (i, q) in asked(b, &st.swap.uses).into_iter().enumerate() {
+        let (word, from) = match q.what {
+            What::Model => ("model", stem(&q.from)),
+            What::Texture => ("texture", stem(&q.from)),
+            _ => ("cable", cable_name(&q.from)),
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(34.0);
+            let w = ((ui.available_width() - 24.0) / 2.0).max(80.0);
+            let words = egui::RichText::new(format!("{from} ({word}) becomes"));
+            let (r, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+            let left = ui.layout().with_cross_align(egui::Align::Center);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(r).layout(left), |ui| {
+                ui.add(egui::Label::new(words).truncate())
+                    .on_hover_text(&q.from)
+            });
+            if let Some(to) = becomes(ui, enabled, ("swap-asked", i), q.what, &q.to, w, st) {
+                answer(b, &q, to);
+                st.swap.action = Some(Action::Told(false));
+            }
+        });
+    }
+}
+
 /// Over the page: "Start here", or what is most useful next.
-pub(crate) fn draw(ui: &mut Ui, enabled: bool, b: &mut Map, page: &mut SwapPage) {
+pub(crate) fn draw(ui: &mut Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
+    let page = &mut st.swap;
     let has = Has::of(b, page);
     let next = has.next();
-    let guiding = page.guide || page.guide_itself && next <= Step::Looks;
+    let guiding = page.guide || page.guide_itself && (has.rows == 0 || has.alone());
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
     let title = if guiding { "Start here" } else { "What next" };
     let at = pos2(r.min.x + 8.0, r.center().y);
-    ui.painter().text(
-        at,
-        egui::Align2::LEFT_CENTER,
-        title,
-        qt::bold(ui),
-        qt::p().text,
-    );
+    let left = egui::Align2::LEFT_CENTER;
+    ui.painter()
+        .text(at, left, title, qt::bold(ui), qt::p().text);
     let tip = "Start here: how a LogicSwap is made";
     let id = ui.scope_id().with("swap-help");
     if help_at(ui, pos2(r.max.x - 4.0, r.center().y), page.guide, id, tip).0 {
@@ -228,20 +405,28 @@ pub(crate) fn draw(ui: &mut Ui, enabled: bool, b: &mut Map, page: &mut SwapPage)
         say(ui, 8.0, 8.0, &fact, f.clone(), OFFER);
     }
     ui.add_space(4.0);
+    let (groups, picking) = (has.sets > 0, page.picking);
     let add = match page.others {
+        0 if picking => "Stop picking".to_string(),
         0 => "Pick targets".to_string(),
         n => format!("Add selected ({n})"),
     };
-    let (first, open) = (has.looks == 0 || has.open.is_none(), has.open.clone());
-    let replace = match &open {
-        Some(look) => format!("In {look}, under Looks, press Choose... and take what it becomes."),
-        None => {
-            "A look is a list of this for that. One without any is the map as you made it.".into()
-        }
+    let choose = match (picking, groups) {
+        (true, _) => "Now click the things in the 3D view or a 2D view: Props, brushes, decals or cable nodes. A green tick is on each. Go on below when you have them all.",
+        (_, true) => "One set is a group now. Pick the things of the next one, which takes turns with it.",
+        _ => "Press Pick targets, and click Props, brushes, decals or cable nodes in the 3D view or a 2D view. They can be of several kinds.",
+    };
+    let said = has.rows > 0;
+    let look = Swap::of(b).looks;
+    let look = look.last().filter(|_| look.len() > 1);
+    let look = look.map_or("Look 2", |l| l.name.as_str()).to_string();
+    let becoming = match groups {
+        true => "These are there together, while the other groups are not.".to_string(),
+        false => format!("What should each of them become in the look \u{201c}{look}\u{201d}? Leave out what should stay. \u{201c}As made\u{201d} is the map as it is."),
     };
     let steps = [
-        (Step::Targets, "Choose what can change", add.as_str(), "Press it, and click Props, brushes, decals or cable nodes in the 3D view or a 2D view. Esc ends it."),
-        (Step::Looks, "Say what it becomes", if first { "Add a look" } else { "" }, replace.as_str()),
+        (Step::Targets, "Choose what can change", add.as_str(), choose),
+        (Step::Looks, if groups { "Make the next group" } else { "Say what it becomes" }, match (groups, said) { (true, _) => "Make it a group", (_, true) => "That's all", _ => "" }, becoming.as_str()),
         (Step::When, "Say when", "Swap as Play starts", "Or wire a button, a trigger or any output to its input Swap: then it changes during Play."),
         (Step::Try, "See it", "Show a look", "The 3D view shows it, and your map stays as it is. Roll picks one by chance, as Play does."),
     ];
@@ -254,14 +439,46 @@ pub(crate) fn draw(ui: &mut Ui, enabled: bool, b: &mut Map, page: &mut SwapPage)
             word: if enabled { word } else { "" },
             about,
         };
-        let (clicked, _) = guide_step(ui, "swap-step", row, |_| ());
+        let (clicked, _) = guide_step(ui, "swap-step", row, |ui| match step {
+            Step::Targets if groups && enabled => {
+                if or(ui, &["The other time, nothing is there"]).is_some() {
+                    another(b, "Nothing");
+                }
+            }
+            Step::Looks => {
+                if groups {
+                    if enabled && or(ui, &["Pick more"]).is_some() {
+                        st.swap.action = Some(Action::Pick(true));
+                    }
+                    return;
+                }
+                questions(ui, enabled, b, st);
+                let words = ["Make it a group", "Pick more"];
+                match or(ui, if enabled { &words } else { &[] }) {
+                    Some(0) => st.swap.action = as_group(b, &st.swap).map(Action::Group),
+                    Some(_) => st.swap.action = Some(Action::Pick(true)),
+                    None => {}
+                }
+                let why = "A group is for things that come and go together: a set of flags in one Play, another in the next.";
+                say(ui, 34.0, 8.0, why, f.clone(), DIM);
+            }
+            Step::When | Step::Try if !groups && enabled => {
+                if or(ui, &["Another look"]).is_some() {
+                    another(b, "");
+                    st.swap.action = Some(Action::Told(false));
+                }
+            }
+            _ => {}
+        });
         if !clicked || state != Ordering::Equal {
             continue;
         }
+        let page = &mut st.swap;
         match step {
             Step::Targets if page.others > 0 => page.action = Some(Action::AddSelected),
-            Step::Targets => page.action = Some(Action::Pick(true)),
-            Step::Looks => first_look(b, &page.uses),
+            Step::Targets => page.action = Some(Action::Pick(!picking)),
+            Step::Looks if groups => page.action = as_group(b, page).map(Action::Group),
+            Step::Looks => page.action = Some(Action::Told(true)),
             Step::When => {
                 b.insert("on_play", Value::Bool(true));
                 b.insert("disabled", Value::Bool(false));
@@ -269,6 +486,18 @@ pub(crate) fn draw(ui: &mut Ui, enabled: bool, b: &mut Map, page: &mut SwapPage)
             Step::Try => page.action = Some(Action::Next),
             Step::Done => {}
         }
+    }
+    let page = &mut st.swap;
+    if next == Step::Done {
+        ui.add_space(3.0);
+        say(
+            ui,
+            8.0,
+            8.0,
+            &has.advice(),
+            f.clone(),
+            if has.trouble() { OFFER } else { DIM },
+        );
     }
     ui.add_space(3.0);
     say(
@@ -285,39 +514,10 @@ pub(crate) fn draw(ui: &mut Ui, enabled: bool, b: &mut Map, page: &mut SwapPage)
         vec2(200.0_f32.min(r.width() - 16.0), 20.0),
     );
     let mut never = !page.guide_itself;
-    if qt::check(
-        ui,
-        r,
-        ui.scope_id().with("swap-never"),
-        &mut never,
-        "Don't show this again",
-    )
-    .clicked()
-    {
+    let id = ui.scope_id().with("swap-never");
+    if qt::check(ui, r, id, &mut never, "Don't show this again").clicked() {
         page.action = Some(Action::Never(never));
     }
-}
-
-/// A look with a row for what the targets have most of; the map as it was
-/// made beside it, if there was none.
-fn first_look(b: &mut Map, uses: &Uses) {
-    let looks = b.get("looks").and_then(Value::as_array);
-    let mut looks = looks.cloned().unwrap_or_default();
-    let of = [
-        (What::Model, &uses.models),
-        (What::Texture, &uses.textures),
-        (What::Cable, &uses.cables),
-    ];
-    let row = of
-        .iter()
-        .find_map(|(what, list)| Some(new_row(*what, list.first()?)));
-    let row = row.unwrap_or_else(|| new_row(What::Texture, ""));
-    if looks.is_empty() {
-        looks.push(new_look("As made", Vec::new()));
-    }
-    // (One without rows is there already, and may be meant so.)
-    looks.push(new_look(&format!("Look {}", looks.len() + 1), vec![row]));
-    b.insert("looks", Value::Array(looks));
 }
 
 #[cfg(test)]
@@ -344,14 +544,24 @@ mod tests {
         assert_eq!(has("{}", &p).next(), Step::Targets);
         p = page(2, "assets/models/a.obj");
         assert_eq!(has("{}", &p).next(), Step::Looks);
-        // Its button makes a look with a row of what they have.
+        // The answer to its question makes the look, and it asks on until
+        // each has one, or there is no more to say.
+        p.uses.textures = vec!["floor.png".into()];
         let mut b = Map::new();
-        first_look(&mut b, &p.uses);
+        let q = asked(&b, &p.uses);
+        assert_eq!(q.len(), 2);
+        answer(&mut b, &q[0], "assets/models/b.obj".into());
+        answer(&mut b, &q[0], "assets/models/c.obj".into());
         let made = Has::of(&b, &p);
-        assert_eq!(
-            (made.looks, made.open.as_deref(), made.next()),
-            (2, Some("\u{201c}Look 2\u{201d}"), Step::Looks)
-        );
+        assert_eq!((made.looks, made.rows, made.unsaid), (2, 1, 1));
+        assert_eq!(made.next(), Step::Looks);
+        assert_eq!(asked(&b, &p.uses)[0].to, "assets/models/c.obj");
+        p.told = true;
+        assert_eq!(Has::of(&b, &p).next(), Step::Try);
+        // Another look, and it is asked again.
+        another(&mut b, "");
+        assert_eq!(Has::of(&b, &p).unsaid, 2);
+        (p.told, p.uses.textures) = (false, Vec::new());
         let row = r#""looks":[{"name":"As made"},{"name":"B","when":"WHEN","rows":[{"what":"model","from":"assets/models/a.obj","to":"assets/models/b.obj"}]}]"#;
         let whole = |more: &str, when: &str| format!("{{{}{more}}}", row.replace("WHEN", when));
         assert_eq!(
@@ -378,5 +588,27 @@ mod tests {
         p.targets.push(("x".into(), None));
         let gone = has(&whole("", ""), &p);
         assert!(gone.trouble() && gone.advice().starts_with("1 target is no longer"));
+    }
+
+    #[test]
+    fn sets_of_things_become_groups_that_take_turns() {
+        let mut p = page(2, "assets/models/a.obj");
+        let mut b = fio_json::parse(r#"{"name":"Flags","targets":["0","1"]}"#).unwrap();
+        let b = b.as_object_mut().unwrap();
+        let first = as_group(b, &p).unwrap();
+        assert_eq!((first.name.as_str(), first.ids.len()), ("Flags set 1", 2));
+        // The next set is asked for: one alone has nothing to take turns with.
+        p.targets.clear();
+        p.groups.push((first.id.clone(), first.name.clone()));
+        assert_eq!(Has::of(b, &p).next(), Step::Targets);
+        assert_eq!(as_group(b, &p), None);
+        b.insert("targets", Value::Array(vec![Value::Str("2".into())]));
+        let second = as_group(b, &p).unwrap();
+        assert_eq!(second.name, "Flags set 2");
+        let has = Has::of(b, &p);
+        assert_eq!((has.sets, has.looks, has.next()), (2, 2, Step::Try));
+        let swap = Swap::of(b);
+        assert_eq!(swap.shows(Some(0), &first.id), Some(true));
+        assert_eq!(swap.shows(Some(0), &second.id), Some(false));
     }
 }

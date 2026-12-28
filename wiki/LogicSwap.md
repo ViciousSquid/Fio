@@ -19,9 +19,13 @@ It swaps as Play starts, and whenever a trigger, a button or any other output sa
 A new LogicSwap shows **Start here** at the top of its page, with a button for the step you are at. After that the same place says what is most useful next, or what is wrong. **?** opens the guide again.
 
 1. **Choose what can change.** Press **Pick targets**, on its page or in the toolbar over the 3D view, and click things in the 3D view or a 2D view. Targets have a green tick. Another click takes one off. Esc, a right click or the button ends it. Targets can be Props, physics Props, brushes, [decals](https://github.com/ViciousSquid/Fio/wiki/Decals), the path nodes of a [cable](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)) and [VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)
-2. **Say what it becomes.** Add a **look** and give it rows of *this for that*
+2. **Say what it becomes.** The guide asks it of each model, texture and cable you picked: *Oil_Drum becomes...* Leave out what should stay. The answers are a **look**, beside one that is the map as you made it. **Another look** asks again for the next one
 3. **Say when.** Leave **Swap as Play starts** ticked, or wire something to the input `Swap`, or both
 4. **See it.** ◀ and ▶ show each look in the 3D view. Your map stays as it is
+
+### Groups that take turns
+
+Some things come and go together: one set of flags in one Play, another set in the next. Pick the first set and press **Make it a group**, then pick the next one and press it again. Only one group is there at a time. For a time when none is there, press **The other time, nothing is there**. The groups are ordinary [VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups).
 
 ## Looks
 

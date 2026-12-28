@@ -1629,6 +1629,11 @@ plays as before.
 * "Only when nobody's looking" looks along straight lines from each player. What shows a target in a mirror or through a portal is not thought of.
 * An object's `variations` stay as they are, beside it.
 
+## Cables while editing (Rust only; owner, 2026-12-28)
+
+* `FACE_FLAGS` and `FACE_CABLE` (`mapview.rs`): in the editor's 3D view bunting is as bright as its picture, and a dark cable light grey. The shader
+  goes by whether it is Play, so nothing is made again when Play starts, and Play looks as it did.
+
 ## Barrels
 
 The Oil Barrel's looks are Rust's own (`fio-entities::prop`): Blue, Orange, Avocado, Black, White (tinted by the Prop's colour), and Red for those that explode and only those; Python's grey one is shown Blue. The preset weighs 190 kg (Python: 20) and is 70 high (Python: 65.18). Textures are made from CC0 photographs of Poly Haven (rusty_metal_03/04/05, rust_coarse_01, green_metal_rust).

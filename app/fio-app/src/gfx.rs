@@ -539,6 +539,8 @@ fn vs_common(at: Placed, uv: vec2<f32>) -> VO {
     o.tex_id = tex_slot(at.layer);
     // 2: neon (FACE_NEON), lit by no lamp.
     o.unlit = select(select(0u, 1u, at.bits == 2u || at.bits == 3u), 2u, at.bits == 5u);
+    // 3: a cable's flags, 4: a cable, while editing (FACE_FLAGS, FACE_CABLE).
+    if (at.bits >= 6u && u.ambient.w < 0.5) { o.unlit = at.bits - 3u; }
     // Hidden; a nodraw face (FACE_NODRAW) where those are not drawn; an
     // editor-only marker (FACE_EDITOR_MARKER) while playing (ambient.w).
     if (!at.shown || (at.bits == 1u && u.cam.w > 0.5) || (at.bits == 3u && u.ambient.w > 0.5)) {
@@ -563,6 +565,13 @@ fn cell_bits(wp: vec3<f32>) -> Cell {
     var c: Cell;
     for (var k = 0; k < LIGHT_ROWS_N; k++) { c[k] = cells[at + k]; }
     return c;
+}
+// What is seen of a cable (`unlit` 3 and 4) while editing: its own colour,
+// that of a dark one raised to a light grey.
+fn cable_shown(i: VO, base: vec3<f32>) -> vec3<f32> {
+    if (i.unlit == 3u) { return base; }
+    let light = base + max(0.0, 0.75 - max(base.r, max(base.g, base.b)));
+    return light * (0.85 + 0.15 * normalize(i.n).y);
 }
 @fragment fn fs(i: VO) -> @location(0) vec4<f32> { return shade_classic(i); }
 // The Overlay display's lines over the brushes' own triangles.
@@ -614,6 +623,7 @@ fn shade_classic(i: VO) -> vec4<f32> {
     if (i.unlit == 1u) { return vec4<f32>(i.c, 1.0); }
     if (t.a < 0.1) { discard; return vec4<f32>(0.0); }
     let base = t.rgb * i.c;
+    if (i.unlit >= 3u) { return vec4<f32>(cable_shown(i, base), 1.0); }
     let norm = normalize(i.n);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
     if (i.unlit != 2u) { r += classic_sun(i.wp, norm) * base; }
@@ -896,6 +906,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
     if (t.a < 0.1) { discard; return vec4<f32>(0.0); }
     // An overbright colour is a light source (a glow brush, a neon tube).
     let base = t.rgb * i.c;
+    if (i.unlit >= 3u) { return vec4<f32>(display_to_scene(cable_shown(i, base)), 1.0); }
     let over = max(base.r, max(base.g, base.b));
     let albedo = to_lin(base / max(over, 1.0));
     var emission = albedo * ms.glow;
