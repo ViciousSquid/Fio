@@ -709,6 +709,32 @@ impl App {
         self.request_redraw();
     }
 
+    /// `playershadows [1|0]`: in both renderers, kept in settings.ini (not
+    /// when a map says it).
+    pub(crate) fn cmd_player_shadows(&mut self, a: &str, from_map: bool) {
+        use fio_app::graphics::Knob;
+        let Some(on) = switched(a, self.scene.graphics.on(Knob::PlayerShadows)) else {
+            return self.log("Error", "Usage: playershadows [1|0]");
+        };
+        let mut kept = Ok(());
+        if from_map {
+            self.scene.graphics.set(Knob::PlayerShadows, f32::from(on));
+        } else {
+            for g in &mut self.ui.settings.graphics {
+                g.set(Knob::PlayerShadows, f32::from(on));
+            }
+            self.apply_graphics();
+            let word = if on { "True" } else { "False" };
+            kept = (self.ui.settings).save_key("Renderer", "playershadows", word);
+        }
+        self.ui.status = format!("Player shadows: {}", on_off(on));
+        self.log("Info", format!("Player shadows set to {}", on_off(on)));
+        if let Err(e) = kept {
+            self.log("Warning", format!("Player shadows not saved: {e}"));
+        }
+        self.request_redraw();
+    }
+
     /// `radiosity [1|0]` (`fio_app::radiosity`): alone it is on; never saved.
     /// Where it does not show, it says so.
     pub(crate) fn cmd_radiosity(&mut self, a: &str) {

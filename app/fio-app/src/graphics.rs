@@ -551,6 +551,13 @@ rows! {
         shaders: &["decal_fs", "blood_spec_fs", "stain_fs", "emissive_fs", "wet_fs"],
         tip: "Posters, stains and wet patches a map places, scorch marks and blood.",
     }
+    PlayerShadows {
+        place: Place::File,
+        label: "Player shadows",
+        key: "playershadows",
+        auto: [0.0; 3],
+        tip: "Players and monsters throw their own shape as a shadow, away from each lamp near them. Example: playershadows = True.",
+    }
 }
 
 /// The rows the window shows in `place` while `renderer` draws.

@@ -95,6 +95,7 @@ fn leaves_objects_alone(cmd: &str) -> bool {
                 | "reflections"
                 | "antialiasing"
                 | "aa"
+                | "playershadows"
                 | "radiosity"
                 | "decalfade"
                 | "debugsounds"
@@ -326,6 +327,7 @@ impl App {
             "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
             "reflections" => self.cmd_reflections(a),
             // (The user's own setting wins over a map's.)
+            "playershadows" => self.cmd_player_shadows(a, from_map),
             "radiosity" if from_map && self.scene.radiosity_by_hand() => {}
             "radiosity" => self.cmd_radiosity(a),
             "decalfade" => self.cmd_decalfade(a),

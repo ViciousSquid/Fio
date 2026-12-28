@@ -1516,6 +1516,15 @@ fn what_was_done_is_told_by_the_console() {
         (Some("Save failed: disk full"), true)
     );
     // A command answers for itself.
+    let shades = |a: &App| a.scene.graphics.on(fio_app::graphics::Knob::PlayerShadows);
+    assert!(!shades(&a));
+    assert_eq!(
+        run(&mut a, "playershadows"),
+        ["[Info] Player shadows set to ON"]
+    );
+    assert!(shades(&a));
+    run(&mut a, "playershadows 0");
+    assert!(!shades(&a));
     run(&mut a, "reflections");
     let mark = a.ui.console.mark();
     a.report_status();

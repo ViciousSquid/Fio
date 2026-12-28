@@ -97,6 +97,7 @@ window, the file, the reset button, `--bench-rows` and the tests take it from th
 | Texture sharpness | `lodbias` | - | yes | 0 | | file; `r_lodbias` (-16 to 16) | memory read |
 | Grass | `grass` | yes | yes | all | near half | file; the terrain's own | blades; a view that never rests |
 | Decals | `decals` | yes | yes | on | on | file; the map's | their pixels; their pictures' memory |
+| Player shadows | `playershadows` | yes | yes | off | off | file; console `playershadows` | a box of pixels round each player or monster, every lamp near it |
 
 What goes with Shadow quality, unless the file says otherwise:
 

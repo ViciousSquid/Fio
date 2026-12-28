@@ -27,6 +27,8 @@ struct Pipes {
 }
 
 pub struct Sprites {
+    /// Players and monsters throw shadows (`Knob::PlayerShadows`).
+    shades: bool,
     pipes: Both<Pipes>,
     buf: wgpu::Buffer,
     count: u32,
@@ -66,12 +68,6 @@ fn upload(s: &mut Sync<'_>, buf: &mut wgpu::Buffer, label: &str, data: &[u8]) {
         s.queue.write_buffer(buf, 0, data);
     }
     s.uploaded += data.len();
-}
-
-/// Whether monsters and players throw shadows (on trial: `SHADE=1`).
-fn shades() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("SHADE").as_deref() == Ok("1"))
 }
 
 /// `GL_SRC_ALPHA, GL_ONE`: a rocket's glow.
@@ -231,6 +227,7 @@ impl Pipes {
 impl Sprites {
     pub fn new(b: &Build<'_>) -> Sprites {
         Sprites {
+            shades: false,
             pipes: Both::new(Pipes::new(b)),
             buf: vertex_buffer(b.device, "sprites", 128),
             count: 0,
@@ -265,6 +262,7 @@ impl ScenePass for Sprites {
     /// The instances, when they changed (an edit, or the eye moved and the
     /// back-to-front order with it).
     fn sync(&mut self, s: &mut Sync<'_>) {
+        self.shades = s.scene.graphics.on(fio_app::graphics::Knob::PlayerShadows);
         let (version, play_version, marks_version) = (
             s.scene.sprites.version,
             s.scene.sprites.play_version,
@@ -348,7 +346,7 @@ impl ScenePass for Sprites {
 
     fn reads(&self, r: &mut super::Reads, _sides: &super::Sides) {
         // (The bodies' shadows lie on what the frame shows.)
-        if shades() && self.count > 0 {
+        if self.shades && self.count > 0 {
             r.before(Stage::Decals, super::Read::DEPTH);
         }
     }
@@ -367,7 +365,7 @@ impl ScenePass for Sprites {
         };
         let p = self.pipes.of(view.hd);
         if stage == Stage::Decals {
-            if !rows.is_empty() && shades() {
+            if !rows.is_empty() && self.shades {
                 pass.set_pipeline(&p.shade);
                 pass.set_vertex_buffer(0, buf.slice(..));
                 pass.draw_list(0..36, rows);
@@ -568,7 +566,12 @@ fn body_normal(i: SO) -> vec3<f32> {
     if (dot(front, u.cam.xyz - i.wp) < 0.0) { front = -front; }
     return normalize(front + i.right * (i.local.x * 1.8) + up * 0.45);
 }
-fn body_turned(n: vec3<f32>, l: vec3<f32>) -> f32 { return max(0.62 + 0.38 * dot(n, l), 0.0); }
+// (A lamp behind it or overhead lights the floor there next to nothing: it
+// must not make a body shine in the dark.)
+fn body_turned(n: vec3<f32>, l: vec3<f32>) -> f32 {
+    let t = 0.6 + 0.4 * dot(n, l);
+    return t * sqrt(t);
+}
 // How much of volume `k` there is at `wp` (`model_lamps`), its last part to
 // the power `p`.
 fn body_volume(k: i32, wp: vec3<f32>, p: f32) -> f32 {
