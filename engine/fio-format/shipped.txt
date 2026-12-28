@@ -2296,6 +2296,9 @@ be97e304 assets/textures/atrium/floor_1.png
 a90d3526 assets/textures/atrium/floor_3.png
 ab7054e6 assets/textures/atrium/floor_4.png
 3d2dff7c assets/textures/atrium/floor_g.png
+dc993160 assets/textures/atrium/wear_ring.webp
+38baf118 assets/textures/atrium/wear_scuff.webp
+674caace assets/textures/atrium/wear_tread.webp
 df04ef47 assets/textures/black.jpeg
 d5630d88 assets/textures/books/cover_01.png
 12cdcc68 assets/textures/books/cover_02.png
