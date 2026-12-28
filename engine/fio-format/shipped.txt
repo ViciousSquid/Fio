@@ -18,6 +18,7 @@ c4f06abd assets/backgrounds/city_evening_panorama.webp
 0d695e65 assets/backgrounds/city_golden_hour_panorama.webp
 8fe70e15 assets/backgrounds/city_late_afternoon_panorama.webp
 2e17f103 assets/backgrounds/city_night_panorama.webp
+769226e1 assets/backgrounds/clouds_from_above.webp
 20317e4a assets/backgrounds/cloudy-sky-panorama.webp
 290b6628 assets/backgrounds/void-panorama-q80.webp
 e5f2586b assets/box.png
