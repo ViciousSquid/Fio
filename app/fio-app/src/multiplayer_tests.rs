@@ -2854,3 +2854,38 @@ fn who_spectates_goes_up_and_down() {
     goes(&mut a);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Whom the dead and who spectates follow is seen from all eight sides as the
+/// camera goes round them.
+#[test]
+fn who_is_followed_is_seen_from_every_side() {
+    let _one = one_package();
+    let dir = folder("multiplayer-sides");
+    let rules = [("menu", "no"), ("bots", "1"), ("time_limit", "0"), ("mixed", "no")];
+    let mut a = package(&dir, "courtyard", &rules);
+    run(&mut a, 4 * SECOND);
+    let bot = rows(&mut a).into_iter().find(|r| r.bot).unwrap().name;
+    let state = state(&mut a);
+    let line = |l: &&str| l.starts_with("fighter\t") && l.contains(&bot);
+    let id = state.lines().find(line).unwrap().split('\t').nth(1).unwrap();
+    for _ in 0..50 {
+        if !a.watching.dying() {
+            command(&mut a, &format!("hurt !player 500 by {id} with bullet"));
+            frames(&mut a, 6);
+        }
+    }
+    let who = a.watching.at().expect("the killer is followed");
+    let mut sides = std::collections::BTreeSet::new();
+    for _ in 0..240 {
+        a.mouse.0 += 20.0;
+        frames(&mut a, 1);
+        let all = &a.scene.entities;
+        let row = all.row(who).unwrap();
+        let (at, angle) = (all.pos(row), all.monster_angle(row));
+        sides.insert(fio_app::sprites::view_rotation(at, angle, a.seen_from()));
+        let far = (0..3).map(|k| (at[k] - a.seen_from()[k]).powi(2)).sum::<f64>().sqrt();
+        assert!(far < 400.0, "it is the camera's place: {far}");
+    }
+    assert_eq!(sides.len(), 8, "{sides:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

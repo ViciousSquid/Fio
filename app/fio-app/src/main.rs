@@ -1204,6 +1204,19 @@ impl App {
         on.then(|| (t * 0.9).fract() as f32)
     }
 
+    /// Where the 3D view is seen from: who watches another sees from that
+    /// one's camera, not from where they are themselves (the killer they
+    /// follow would always face them).
+    pub(crate) fn seen_from(&self) -> [f64; 3] {
+        if let Some(cam) = self.watching.at().and(self.play_cam) {
+            return cam.pos.map(f64::from);
+        }
+        match self.session.as_ref() {
+            Some(s) => s.view().eye.pos,
+            None => self.cam.pos.map(f64::from),
+        }
+    }
+
     /// Bring the scene's pools up to date from the World's journals and
     /// upload what changed (nothing on an idle frame).
     pub(crate) fn sync_scene(&mut self) {
@@ -1292,7 +1305,9 @@ impl App {
         );
         // The terrains: their chunks built in the background as the camera
         // nears them; with nothing to do, a few compares.
+        let seen = self.watching.at().and(self.play_cam);
         let forward = match self.session.as_ref().map(|s| s.view().eye) {
+            _ if seen.is_some() => seen.unwrap().forward().map(f64::from),
             Some(fio_sim::session::Eye {
                 basis: Some([f, _]),
                 ..
@@ -1304,14 +1319,11 @@ impl App {
             ],
             None => self.cam.forward().map(f64::from),
         };
-        let at = match self.session.as_ref() {
-            Some(s) => s.view().eye.pos,
-            None => self.cam.pos.map(f64::from),
-        };
+        let eye = self.seen_from();
         self.scene.sync_terrain(
             &self.ed.world,
             self.session.as_ref(),
-            fio_app::terrain::Eye { pos: at, forward },
+            fio_app::terrain::Eye { pos: eye, forward },
         );
         // Picking leaves out what the filters hide: copied when that changes.
         if self.ui.filtered_seen != Some(self.scene.filtered_version) {
@@ -1322,10 +1334,6 @@ impl App {
         // Entities: the rows the things journal named (and Play's running
         // animations), then the sprite instances for this eye; with nothing
         // changed and the eye still, a few compares.
-        let eye = match self.session.as_ref() {
-            Some(s) => s.view().eye.pos,
-            None => self.cam.pos.map(f64::from),
-        };
         if let Some(g) = self.gfx.as_mut() {
             g.last_cam = eye;
             g.last_look = Some(forward);
@@ -1395,8 +1403,8 @@ impl App {
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
         let gui_eye = match self.session.as_ref() {
-            Some(s) => s.gui_camera().unwrap_or_else(|| s.view().eye).pos,
-            None => eye,
+            Some(s) if seen.is_none() => s.gui_camera().unwrap_or_else(|| s.view().eye).pos,
+            _ => eye,
         };
         let near = self.ui.settings.prefs.gui_draw_distance;
         let now = match self.session.as_ref() {
