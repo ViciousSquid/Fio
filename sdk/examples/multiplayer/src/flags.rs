@@ -119,6 +119,24 @@ pub fn drop(flags: &mut [Flag; 2], who: usize, at: P3, ticks: u32) -> Option<usi
     Some(flag)
 }
 
+/// The lowest and the highest corner of a trigger that deletes what falls in.
+pub type Pit = (P3, P3);
+
+/// Whether what falls straight down from `from`, and would lie at `floor`,
+/// falls into one of `pits` first.
+pub fn swallowed(pits: &[Pit], from: P3, floor: P3) -> bool {
+    pits.iter().any(|(lo, hi)| {
+        [0, 2].iter().all(|&k| lo[k] <= from[k] && from[k] <= hi[k])
+            && lo[1] <= from[1]
+            && floor[1] <= hi[1]
+    })
+}
+
+/// The flag `flag` is home at once, whoever dropped it.
+pub fn send_home(flags: &mut [Flag; 2], flag: usize) {
+    flags[flag].at = At::Home;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +225,24 @@ mod tests {
         drop(&mut f, 5, [0.0; 3], 2);
         assert_eq!((went(&mut f, &[]), went(&mut f, &[])), (vec![], vec![]));
         assert_eq!(went(&mut f, &[]), [Event::Returned { flag: 1, by: None }]);
+    }
+
+    #[test]
+    fn a_flag_that_falls_out_of_the_world_is_home_at_once() {
+        let pits = [([-3000.0, -1700.0, -1500.0], [3000.0, -1100.0, 1500.0])];
+        // Over nothing at all, and on the ring above the same trigger.
+        assert!(swallowed(&pits, [0.0, 300.0, 0.0], [0.0, -1150.0, 0.0]));
+        assert!(!swallowed(&pits, [0.0, 300.0, 0.0], [0.0, 0.0, 0.0]));
+        assert!(!swallowed(
+            &pits,
+            [4000.0, 300.0, 0.0],
+            [4000.0, -1150.0, 0.0]
+        ));
+        assert!(!swallowed(&[], [0.0, 300.0, 0.0], [0.0, -1150.0, 0.0]));
+        let mut flags = flags();
+        flags[0].at = At::With(3);
+        let flag = drop(&mut flags, 3, [0.0, -1150.0, 0.0], 900).unwrap();
+        send_home(&mut flags, flag);
+        assert_eq!(flags[flag].at, At::Home);
     }
 }

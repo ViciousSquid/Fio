@@ -240,8 +240,16 @@ pub struct Team {
 /// these two. Avocado is much the lighter one, so that who does not tell red
 /// from green tells them apart too.
 pub const TEAMS: [Team; 2] = [
-    Team { id: "Red", title: "Orange", colour: "#be4812" },
-    Team { id: "Blue", title: "Avocado", colour: "#a4ac48" },
+    Team {
+        id: "Red",
+        title: "Orange",
+        colour: "#be4812",
+    },
+    Team {
+        id: "Blue",
+        title: "Avocado",
+        colour: "#a4ac48",
+    },
 ];
 
 /// `#be4812` as a monster's `tint` has it: `[190, 72, 18]`.
@@ -251,6 +259,33 @@ fn tint(colour: &str) -> String {
 }
 /// From how high up who flies looks round a place, or twice that.
 const ALOFT: f64 = 75.0;
+/// Where the map's triggers are that delete what falls in
+/// (`trigger_deletes`).
+fn pits(fio: &Fio) -> Vec<flags::Pit> {
+    let three = |b: Object, key: &str| -> Option<[f64; 3]> {
+        let text = fio.property(b, key)?;
+        let mut n = text
+            .trim_matches(['[', ']'])
+            .split(',')
+            .map(|n| n.trim().parse().ok());
+        Some([n.next()??, n.next()??, n.next()??])
+    };
+    let is = |b: &Object| {
+        let on = fio.property(*b, "trigger_deletes").unwrap_or_default();
+        on.eq_ignore_ascii_case("true")
+    };
+    let corners = |b: Object| {
+        let (at, size) = (fio.position(b)?, three(b, "size")?);
+        let corner = |way: f64| std::array::from_fn(|k| at[k] + way * size[k] / 2.0);
+        Some((corner(-1.0), corner(1.0)))
+    };
+    fio.find("brush")
+        .into_iter()
+        .filter(is)
+        .filter_map(corners)
+        .collect()
+}
+
 /// The farthest a flag falls.
 const DEEP: f64 = 4096.0;
 /// How high the middle of a bot, a player, a supply and a flag is over the
@@ -417,6 +452,8 @@ struct Multiplayer {
     /// The LogicCameras whose view stands behind the scores of a match that is
     /// over (**Show when it ends**).
     ends: Vec<Object>,
+    /// The map's triggers that delete what falls in.
+    pits: Vec<flags::Pit>,
     flag_props: [Object; 2],
     state: Object,
     /// The primary Player Start: it says who the players are.
@@ -571,13 +608,14 @@ impl Multiplayer {
         );
         self.guest = fio.find("monster").into_iter().any(|m| from_kit(fio, m));
         self.screens = SCREENS.map(|name| needed(fio, "brush", name));
-        self.flag_props =
-            TEAMS.map(|team| of_team(fio, "prop_physics", &team, "flag"));
+        self.flag_props = TEAMS.map(|team| of_team(fio, "prop_physics", &team, "flag"));
         let team_of = |who: Object| {
             let whose = fio.property(who, "team").unwrap_or_default();
-            TEAMS
-                .iter()
-                .position(|t| [t.id, t.title].iter().any(|n| whose.eq_ignore_ascii_case(n)))
+            TEAMS.iter().position(|t| {
+                [t.id, t.title]
+                    .iter()
+                    .any(|n| whose.eq_ignore_ascii_case(n))
+            })
         };
         let spot = |who: Object| {
             Some((
@@ -652,6 +690,7 @@ impl Multiplayer {
         self.chosen = self.settings.clone();
         // (One that plays a cutscene or follows a path is no such view.)
         let says = |c: Object, key: &str| fio.property(c, key).unwrap_or_default();
+        self.pits = pits(fio);
         self.ends = fio.find("logic_camera");
         self.ends.retain(|&c| {
             says(c, "view_at_end").eq_ignore_ascii_case("true")
@@ -1037,12 +1076,7 @@ impl Multiplayer {
 
     /// The character `look` of the cast is, for a team or in the colour the
     /// player at `place` picked.
-    fn character(
-        of: &Settings,
-        place: usize,
-        look: usize,
-        team: Option<usize>,
-    ) -> String {
+    fn character(of: &Settings, place: usize, look: usize, team: Option<usize>) -> String {
         let all = CASTS[of.cast()];
         let look = look.min(all.len() - 1);
         let one = all[look];
@@ -1070,10 +1104,7 @@ impl Multiplayer {
                 0 => "character".into(),
                 n => format!("character_{}", n + 1),
             };
-            let who = match (
-                Self::character(&self.settings, place, look, team),
-                place,
-            ) {
+            let who = match (Self::character(&self.settings, place, look, team), place) {
                 (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),
                 (who, _) => who,
             };
@@ -1298,7 +1329,9 @@ impl Multiplayer {
             (_, _) => format!("Killed by your own {with}"),
         };
         if self.fighters[victim].id == "!player" {
-            let who = killer.filter(|&k| k != victim).map(|k| &self.fighters[k].id);
+            let who = killer
+                .filter(|&k| k != victim)
+                .map(|k| &self.fighters[k].id);
             let who = who.map_or("none", |id| id);
             fio.command(&format!("deathcam {who} | {said}"));
         }
@@ -1338,7 +1371,9 @@ impl Multiplayer {
     /// Who leads and with how many, and whether another has as many.
     fn best(&self) -> (&str, i32, bool) {
         let scores: Vec<(&str, i32)> = match self.settings.teams() {
-            true => (0..2).map(|t| (TEAMS[t].title, self.team_score(t))).collect(),
+            true => (0..2)
+                .map(|t| (TEAMS[t].title, self.team_score(t)))
+                .collect(),
             false => {
                 let of = self.fighters.iter().filter(|f| !f.out);
                 of.map(|f| (f.title.as_str(), f.frags)).collect()
@@ -1392,16 +1427,25 @@ impl Multiplayer {
         // (To the floor: who had it may have been flying.)
         let f = &self.fighters[i];
         let floor = fio.ray(f.at, lower(f.at, DEEP), f.who);
+        // (With nothing under them it falls to the end of the world.)
+        let end = lower(f.at, if self.pits.is_empty() { 0.0 } else { DEEP });
+        let lost = flags::swallowed(&self.pits, f.at, floor.map_or(end, |hit| hit.at));
         let at = lower(floor.map_or(f.floor(), |hit| hit.at), -FLAG_UP);
         let wait = ticks(self.settings.flag_return);
         if let Some(flag) = flags::drop(&mut self.flags, i, at, wait) {
             self.wear(fio, i);
+            if lost {
+                flags::send_home(&mut self.flags, flag);
+            }
             self.put_flag(fio, flag);
             let line = format!(
                 "{} dropped the {} flag",
                 self.fighters[i].title, TEAMS[flag].title
             );
             self.tell(fio, line);
+            if lost {
+                self.tell(fio, format!("The {} flag is home again", TEAMS[flag].title));
+            }
         }
     }
 
@@ -1560,7 +1604,8 @@ impl Multiplayer {
                 At::With(who) => format!("with {}", self.fighters[who].title),
             };
             // (With the longest names it is just as wide as the screen.)
-            let flags = [0, 1].map(|t| format!("{} flag {}", TEAMS[t].title, place(&self.flags[t])));
+            let flags =
+                [0, 1].map(|t| format!("{} flag {}", TEAMS[t].title, place(&self.flags[t])));
             lines.push(flags.join("   "));
         }
         match self.phase {
@@ -1623,7 +1668,14 @@ impl Multiplayer {
             self.write(fio, MENU, &name, &title);
         };
         let Some([x, y, w, h]) = place else {
-            for element in ["ArenaPick", "ArenaPickName", "ArenaPicture", "ArenaArrow", "ArenaUp", "ArenaDown"] {
+            for element in [
+                "ArenaPick",
+                "ArenaPickName",
+                "ArenaPicture",
+                "ArenaArrow",
+                "ArenaUp",
+                "ArenaDown",
+            ] {
                 show(false, element);
             }
             for n in 1..=ARENAS_SHOWN {
@@ -1653,7 +1705,10 @@ impl Multiplayer {
             put("ArenaDown", [x + w + 6, top + half, 54, half - 4]);
         }
         let chosen = open.iter().position(|&i| i == self.chosen.arena);
-        if let Some(n) = chosen.and_then(|n| n.checked_sub(from)).filter(|n| *n < seen) {
+        if let Some(n) = chosen
+            .and_then(|n| n.checked_sub(from))
+            .filter(|n| *n < seen)
+        {
             fio.input(menu, "ChooseCharacter", &format!("Arena{}", n + 1));
         }
     }
@@ -1772,10 +1827,7 @@ impl Multiplayer {
             if !there {
                 continue;
             }
-            let who = match (
-                Self::character(chosen, self.whose, tile, team),
-                self.whose,
-            ) {
+            let who = match (Self::character(chosen, self.whose, tile, team), self.whose) {
                 (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),
                 (who, _) => who,
             };
@@ -1832,7 +1884,10 @@ impl Multiplayer {
         let last = all.len().saturating_sub(ARENAS_SHOWN);
         match (button, open) {
             ("ArenaPick", None) => {
-                let at = all.iter().position(|&i| i == self.chosen.arena).unwrap_or(all.len());
+                let at = all
+                    .iter()
+                    .position(|&i| i == self.chosen.arena)
+                    .unwrap_or(all.len());
                 self.listed = Some(at.saturating_sub(2).min(last));
                 return self.show_menu(fio);
             }
@@ -1846,9 +1901,12 @@ impl Multiplayer {
                 return self.show_menu(fio);
             }
             (_, Some(from)) => {
-                let n = button.strip_prefix("Arena").and_then(|n| n.parse::<usize>().ok());
+                let n = button
+                    .strip_prefix("Arena")
+                    .and_then(|n| n.parse::<usize>().ok());
                 if let Some(n) = n {
-                    self.chosen.set_row("Arena", from + n.max(1) - 1, &self.arenas);
+                    self.chosen
+                        .set_row("Arena", from + n.max(1) - 1, &self.arenas);
                     self.show_menu(fio);
                     return self.light(fio, "ArenaPickName");
                 }
@@ -2600,7 +2658,12 @@ impl Multiplayer {
         let mind = &mut self.fighters[i].mind;
         let way = lessons::best_way(&mind.knows, flyer, &mut || dice.unit());
         let since = self.ticks;
-        mind.bout = Some(Bout { way, flyer, since, ..Bout::default() });
+        mind.bout = Some(Bout {
+            way,
+            flyer,
+            since,
+            ..Bout::default()
+        });
         lessons::WAYS[way].1
     }
 
