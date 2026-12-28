@@ -20,17 +20,17 @@
     Flyer [4]: (73.0 108.2 31.6)
     Named [6]: (222.9 96.0 503.1)
 323: Flyer walks from A to B
-329: Flyer.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 85.0
+329: Flyer.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 80.0
     Flyer [4]: (641.9 96.3 109.8)
     Named [6]: (222.9 96.0 514.9)
-363: Hunter.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; health: 80.0
+363: Hunter.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; health: 75.0
+391: Flyer.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 60.0
 401: health: 100.0
-419: Flyer.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 90.0
     Named [6]: (222.9 96.0 491.8)
-453: Hunter.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; health: 85.0
+453: Hunter.OnAttack(); Flyer.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 80.0
     Named [6]: (222.9 96.0 527.9)
-509: Flyer.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 75.0
+515: Flyer.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 65.0
     Named [6]: (222.9 96.0 480.9)
-543: Hunter.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; health: 70.0
-599: Flyer.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 60.0
+543: Hunter.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; health: 60.0
+577: Flyer.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 45.0
     Named [6]: (222.9 96.0 515.9)
