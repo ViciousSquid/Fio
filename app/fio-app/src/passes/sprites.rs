@@ -26,9 +26,14 @@ struct Pipes {
     mark: crate::later::RenderPipeline,
 }
 
+/// How many players and monsters throw a shadow at once.
+const MOST_SHADES: usize = 12;
+
 pub struct Sprites {
     /// Players and monsters throw shadows (`Knob::PlayerShadows`).
     shades: bool,
+    /// Which rows do: the nearest [`MOST_SHADES`].
+    shading: Vec<u32>,
     pipes: Both<Pipes>,
     buf: wgpu::Buffer,
     count: u32,
@@ -228,6 +233,7 @@ impl Sprites {
     pub fn new(b: &Build<'_>) -> Sprites {
         Sprites {
             shades: false,
+            shading: Vec::new(),
             pipes: Both::new(Pipes::new(b)),
             buf: vertex_buffer(b.device, "sprites", 128),
             count: 0,
@@ -273,6 +279,13 @@ impl ScenePass for Sprites {
             let sprites = &mut s.scene.sprites;
             let changed = sprites.take_changed();
             let instances = sprites.instances();
+            // (The farthest come first.)
+            self.shading.clear();
+            let bodies = instances.iter().enumerate().rev();
+            let bodies =
+                bodies.filter(|(_, i)| (1.5..3.5).contains(&i.spin[3]) && i.offset == [0.0; 2]);
+            self.shading
+                .extend(bodies.map(|(row, _)| row as u32).take(MOST_SHADES));
             self.count = instances.len() as u32;
             let data: &[u8] = bytemuck::cast_slice(instances);
             let size = std::mem::size_of::<fio_app::sprites::SpriteInstance>();
@@ -368,7 +381,15 @@ impl ScenePass for Sprites {
             if !rows.is_empty() && self.shades {
                 pass.set_pipeline(&p.shade);
                 pass.set_vertex_buffer(0, buf.slice(..));
-                pass.draw_list(0..36, rows);
+                if view.seen_from.is_some() {
+                    let last =
+                        rows.end - rows.start.max(rows.end.saturating_sub(MOST_SHADES as u32));
+                    pass.draw_list(0..36, rows.end - last..rows.end);
+                } else {
+                    for &row in &self.shading {
+                        pass.draw_list(0..36, row..row + 1);
+                    }
+                }
             }
             return;
         }
@@ -562,7 +583,7 @@ fn body_normal(i: SO) -> vec3<f32> {
     var front = cross(i.right, up);
     front = front / max(length(front), 1e-3);
     if (dot(front, u.cam.xyz - i.wp) < 0.0) { front = -front; }
-    return normalize(front + i.right * (i.local.x * 1.8) + up * 0.45);
+    return normalize(front + i.right * (i.local.x * 1.2) + up * 0.45);
 }
 fn body_turned(n: vec3<f32>, l: vec3<f32>) -> f32 { return max(dot(n, l), 0.0); }
 // How much of volume `k` there is at `wp` (`model_lamps`), its last part to
@@ -799,7 +820,7 @@ fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
 // Each is a box round the body. What the frame shows in it looks to each
 // light that falls there: where the body's picture, stood facing that light,
 // is in between, the light's share of all the light there is taken away.
-const SHADE_REACH: f32 = 230.0;
+const SHADE_REACH: f32 = 420.0;
 const SHADE_FAR: f32 = 1800.0;
 struct ShadeO {
     @builtin(position) pos: vec4<f32>,
@@ -851,7 +872,7 @@ fn shade_of(i: ShadeO, p: vec3<f32>, to: vec3<f32>) -> f32 {
     let away = length(to) * t;
     let soft = 0.006 + 0.05 * clamp(away / SHADE_REACH, 0.0, 1.0);
     let a = texel(vec2<f32>(st.x + 0.5, 0.5 - st.y), i.tex_id, vec2<f32>(soft, 0.0), vec2<f32>(0.0, soft)).a;
-    return smoothstep(0.1, 0.9, a) * (1.0 - smoothstep(0.45, 1.0, away / SHADE_REACH));
+    return smoothstep(0.1, 0.9, a) * (1.0 - smoothstep(0.55, 1.0, away / SHADE_REACH));
 }
 struct ShadeAt { p: vec3<f32>, n: vec3<f32>, ok: bool };
 fn shade_at(i: ShadeO) -> ShadeAt {

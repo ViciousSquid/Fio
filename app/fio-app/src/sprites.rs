@@ -105,11 +105,31 @@ const BODY: f32 = 2.0;
 /// ... one that shines of itself (`lit_by_world` off): drawn bright, but
 /// water's caustics fall on it.
 const BRIGHT_BODY: f32 = 3.0;
-/// How many balls of spit shine at once (on trial: `SPITLIGHTS=48`).
-fn spit_lights() -> usize {
-    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *N.get_or_init(|| std::env::var("SPITLIGHTS").map_or(0, |v| v.parse().unwrap()))
+/// How many balls of spit shine at once, and how many with the splats.
+const SPIT_LIGHTS: usize = 24;
+const SPIT_GLOWS: usize = 40;
+/// A splat shines so long, then less and less for as long again (seconds).
+const SPLAT_SHINES: f64 = 4.0;
+const SPLAT_DIMS: f64 = 3.0;
+
+/// The green light of spit at `p`.
+fn spit_light(p: [f32; 3], level: f32, radius: f32) -> [f32; 16] {
+    let mut row = [0.0; 16];
+    row[..3].copy_from_slice(&p);
+    row[3] = level;
+    row[4..7].copy_from_slice(&[0.30, 1.0, 0.12]);
+    row[7] = radius;
+    row[8..11].copy_from_slice(&p);
+    row
 }
+
+/// How bright a splat of `age` seconds still is (0-1), in few enough steps
+/// that the lights are not packed again every frame.
+fn splat_glow(age: f64) -> f32 {
+    let left = 1.0 - (age - SPLAT_SHINES) / SPLAT_DIMS;
+    ((left.clamp(0.0, 1.0) * 24.0).ceil() / 24.0) as f32
+}
+
 /// `SPIN_ROUND`: a Flat badge, a coin.
 pub const SPIN_ROUND: u8 = 2;
 /// `SPIN_RATE`: one turn in 2.4 seconds.
@@ -2192,19 +2212,21 @@ impl Sprites {
                     && fio_ai::projectile::owner_player(store.owner_id[i]).is_some() => {}
                 None => {
                     // Spit shines green on what it passes.
-                    if store.weapon[i].is_empty() && lights.len() < spit_lights() {
-                        let p = s.drawn_shot(i);
-                        let mut row = [0.0f32; 16];
-                        row[..3].copy_from_slice(&p);
-                        row[3] = 1.5;
-                        row[4..7].copy_from_slice(&[0.30, 1.0, 0.12]);
-                        row[7] = 190.0;
-                        row[8..11].copy_from_slice(&p);
-                        lights.push(row);
+                    if store.weapon[i].is_empty() && lights.len() < SPIT_LIGHTS {
+                        lights.push(spit_light(s.drawn_shot(i), 1.5, 190.0));
                     }
                     plain.push(i);
                 }
             }
+        }
+        // ... and so does the splat it leaves, for a while (the newest first).
+        for splat in s.gunfire.spit.iter().rev() {
+            let glow = splat_glow(s.clock - splat.born);
+            if glow <= 0.0 || lights.len() >= SPIT_GLOWS {
+                break;
+            }
+            let p = [0, 1, 2].map(|k| (splat.centre[k] - splat.forward[k] * 26.0) as f32);
+            lights.push(spit_light(p, 1.2 * glow, 210.0));
         }
         let rockets = play.len();
         // The others: the default sprite's first, then each monster's own
