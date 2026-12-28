@@ -1009,6 +1009,20 @@ impl PlaySession {
         let mut m = Map::new();
         m.insert("steps", Value::Int(self.monsters.ai.steps_taken() as i64));
         put("ai", m);
+        // The loose Props that lie still, and what each stands on.
+        let mut m = Map::new();
+        for (row, grounded, on) in self.props.soma.at_rest() {
+            let name = |row: usize| {
+                let there = self.props.brushes[row].is_none();
+                there.then(|| thing_id(world, self.props.things[row]))
+            };
+            let on = usize::try_from(on).ok().and_then(name);
+            if let Some(id) = name(row).filter(|id| !id.is_empty()) {
+                let on = Value::Str(on.unwrap_or_default());
+                m.insert(&id, Value::Array(vec![Value::Bool(grounded), on]));
+            }
+        }
+        put("at_rest", m);
         let errands = self.monsters.ai.saved_errands(|h| thing_id(world, h));
         for (key, rows) in [
             ("chase_stuck", stuck),
@@ -1716,6 +1730,16 @@ impl PlaySession {
             let rows = object(rust, key).unwrap_or(&none).iter();
             rows.filter_map(|(id, v)| Some((*things.get(id.as_str())?, v)))
         };
+        for (id, v) in object(rust, "at_rest").unwrap_or(&none).iter() {
+            let row = |id: &str| self.props.row_of(*things.get(id)?);
+            let Some(row_) = row(id.as_str()) else {
+                continue;
+            };
+            let v = v.as_array().map_or(&[][..], |v| v);
+            let on = v.get(1).and_then(Value::as_str).and_then(row);
+            let grounded = v.first().is_some_and(Value::truthy);
+            self.props.soma.lay_to_rest(row_, grounded, on);
+        }
         let steps = object(rust, "ai").and_then(|m| m.get("steps"));
         if let Some(n) = steps.and_then(Value::as_i64) {
             self.monsters.ai.restore_steps(n.max(0) as u64);

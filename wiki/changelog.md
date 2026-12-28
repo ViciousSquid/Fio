@@ -16,7 +16,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Shots stop at the true shape of things.** Bullets, rockets and spit used to stop at the box round a slope, a curve or a Mesh or Simplified model. Example: a rocket now flies through under a curved arch. Clip brushes stop only players, monsters and Props, as before
 - CTF_Tunnel: natural sunlight falls into the northern cave; the works in the south keep their lamps
 - CTF_Tunnel: the boring machine stops shots. Before, they flew through it
-- **Saved games keep shots in the air.** A rocket or a flyer's ball that was on its way when you saved flies on when you load. Before, it was gone. Small props that lie still also stay exactly where they were
+- **Saved games keep shots in the air.** A rocket or a flyer's ball that was on its way when you saved flies on when you load. Before, it was gone. Loose Props that lie still also stay exactly where they were, and monsters shoot on at the same pace
 - The asset browser's pictures of very long, thin models show a piece of them instead of a hair-thin line. Example: a hoist's chain
 - Scouts go round solid curved surfaces, as players do. Before, a flying scout went straight through a curved ceiling
 - CTF_Tunnel: the invisible "Clip roof" brushes that hung far below the ceilings are gone, so flyers can use the whole height

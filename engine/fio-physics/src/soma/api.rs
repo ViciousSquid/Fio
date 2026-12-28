@@ -229,8 +229,10 @@ impl Soma {
                 self.rows.spin[i] = [0.0; 3];
                 let near =
                     |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-9);
-                let lay =
-                    near(&was.0, &self.rows.position[i]) && near(&was.1, &self.rows.orientation[i]);
+                // (A turn and its negative are the same turn.)
+                let turn = self.rows.orientation[i];
+                let lay = near(&was.0, &self.rows.position[i])
+                    && (near(&was.1, &turn) || near(&was.1, &turn.map(|v| -v)));
                 self.rows.awake[i] || !lay
             });
             self.wake_dependents(&found);
@@ -238,6 +240,27 @@ impl Soma {
             self.wake_floating_among(grid, Some(&found));
         }
         self.picked = found;
+    }
+
+    /// The bodies at rest: `(row, whether it stands, the row it stands on or
+    /// less than 0)`, for a save (Rust-only).
+    pub fn at_rest(&self) -> impl Iterator<Item = (usize, bool, i64)> + '_ {
+        (0..self.len())
+            .filter(|&i| !self.rows.awake[i] && !self.kinematic[i])
+            .map(|i| (i, self.grounded[i], self.support[i] as i64))
+    }
+
+    /// The body of `row` lies still where it is, as [`at_rest`](Self::at_rest)
+    /// told of it.
+    pub fn lay_to_rest(&mut self, row: usize, grounded: bool, support: Option<usize>) {
+        if row >= self.len() || self.kinematic[row] {
+            return;
+        }
+        self.rows.velocity[row] = [0.0; 3];
+        self.rows.spin[row] = [0.0; 3];
+        self.rows.awake[row] = false;
+        self.grounded[row] = grounded;
+        self.support[row] = support.filter(|&s| s < self.len()).map_or(-1, |s| s as _);
     }
 
     /// `teleport_body(entity, centre, orientation, velocity, spin)`: a
