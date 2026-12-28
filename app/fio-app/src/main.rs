@@ -197,6 +197,7 @@ mod player_options;
 mod portal_gfx;
 mod preview_ui;
 mod probe_gfx;
+mod prefab_ui;
 mod procedural_ui;
 mod profiler;
 mod props_ui;

@@ -135,6 +135,8 @@ pub(crate) struct UiState {
     /// Its Sections tab: which are hidden in the views.
     pub sections: fio_app::sections::EditorSections,
     pub procedural: crate::procedural_ui::ProceduralWin,
+    /// The arena in the map, section by section.
+    pub sections3: crate::prefab_ui::Sections,
     /// The newest undo step of a level the generator made, when it opened.
     pub generated: Option<u64>,
     /// The Surface Inspector (T) and the face it is on.
@@ -307,6 +309,7 @@ impl UiState {
             visgroups: Default::default(),
             sections: Default::default(),
             procedural: Default::default(),
+            sections3: Default::default(),
             generated: None,
             surface: Default::default(),
             decal: Default::default(),
@@ -698,6 +701,7 @@ impl App {
             return;
         }
         self.nav_keys_pressed(ui);
+        self.sections_keys(ui);
         // The Decal tool's keys and the Surface Inspector's face come first.
         self.decal_keys(ui);
         self.surface_keys(ui);
@@ -921,6 +925,7 @@ impl App {
         self.stores = Default::default();
         self.close_gui_editors();
         // They are the last map's.
+        self.ui.sections3.forget();
         self.ui.items = None;
         self.ui.windows = Default::default();
         self.ui.csg = Default::default();
@@ -1378,7 +1383,8 @@ impl App {
             rect,
         };
         let nav = self.nav_input(ui, space, &resp);
-        self.view3d_edit(ui, rect, &resp, linking || nav);
+        let sections = self.sections_input(ui, &space, &resp);
+        self.view3d_edit(ui, rect, &resp, linking || nav || sections);
         if nav {
             self.nav_view(ui, space);
             self.nav_bar(
@@ -1391,6 +1397,7 @@ impl App {
             self.nav_notes(ui, space);
             self.nav_menu(ui.ctx());
         } else if self.generator_on() {
+            self.sections_view(ui, &space);
             self.generator_bar(ui, rect);
         } else if let Some(strip) = strip {
             self.view_strip(ui, strip);
@@ -1583,6 +1590,8 @@ impl App {
         }
         // The tags last: over every brush, entity and handle.
         tags_2d(&painter, self.scene.labels_2d().1, &v, c, rect);
+        let flat = crate::nav_draw::Space::Flat { view: v, kind, rect };
+        self.sections_view(ui, &flat);
         if self.nav_on() {
             self.nav_view(
                 ui,
@@ -1710,7 +1719,8 @@ impl App {
             kind,
             rect,
         };
-        let nav = self.nav_input(ui, nav, &resp);
+        let sections = self.sections_input(ui, &nav, &resp);
+        let nav = self.nav_input(ui, nav, &resp) || sections;
         let linking = nav
             || self.link_over(
                 ui,

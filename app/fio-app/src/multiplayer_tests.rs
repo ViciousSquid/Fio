@@ -1963,7 +1963,9 @@ fn bots_learn_where_an_arena_is_busy() {
     let known = minds(&mut a);
     assert!(busy(&mut a) >= 4 && fights(&known) >= 6, "{known:?}");
     assert!(
-        prowled > 20 && heard * 10 > prowled * 6,
+        // (They shoot and bite faster than they once did, so fight more of the
+        // time and prowl less of it.)
+        prowled >= 10 && heard * 10 > prowled * 6,
         "{heard} of {prowled}"
     );
     // Each has its own, and has played as long.
@@ -2721,7 +2723,7 @@ fn a_player_jumps_by_a_rocket() {
     frames(&mut a, 60);
     let up = |a: &App| f64::from(a.session.as_ref().unwrap().players[0].body.pos.y);
     let floor = up(&a);
-    let mut highest = |a: &mut App, rocket: bool| {
+    let highest = |a: &mut App, rocket: bool| {
         a.session.as_mut().unwrap().players[0].body.pitch = -1.5;
         a.keys.insert(KeyCode::Space);
         a.shot = rocket;

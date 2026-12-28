@@ -63,6 +63,7 @@
 - **Actors and items**
   - [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
   - [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
+  - [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
   - [Multiplayer](https://github.com/ViciousSquid/Fio/wiki/Multiplayer)
   - [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots)
   - [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes)

@@ -34,6 +34,8 @@ const RUN: i32 = QUARTERS;
 pub const PORTALS: [[i64; 3]; 3] = [[240, 128, 0], [80, 200, 90], [70, 150, 255]];
 
 type At = (i32, i32, i32);
+/// The middle of a block's side, and which side.
+type Way = ([At; 2], usize);
 
 pub const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
@@ -597,6 +599,9 @@ pub struct Arena {
     taken: BTreeSet<At>,
     /// Each area's own.
     own: Vec<Vec<At>>,
+    /// Each area's openings, met or not (and whether the whole wall is
+    /// gone there), so that one that is moved can be joined again.
+    ways: Vec<BTreeMap<Way, bool>>,
     /// Which join is on a cell's side, both ways.
     joined: BTreeMap<(At, usize), usize>,
 }
@@ -820,6 +825,7 @@ impl Arena {
         let own: BTreeSet<At> = cells.iter().map(|c| block_of(c.0)).collect();
         self.taken.extend(&own);
         self.own.push(own.into_iter().collect());
+        self.ways.push(BTreeMap::new());
         self.cells
             .extend(cells.iter().map(|(at, c)| (*at, (i, *c))));
         i
@@ -1161,6 +1167,7 @@ pub fn roll(p: &Params, seed: i64) -> Arena {
     // (A hall alone always fits.)
     let mut a = best.map(|b| b.2).unwrap_or_else(|| plain(p));
     a.seed = seed;
+    a.sections().into_iter().for_each(|i| a.learn(i));
     a
 }
 
@@ -2118,6 +2125,443 @@ impl Arena {
             }
         }
         out
+    }
+}
+
+// ----------------------------------------------------------------- by hand
+
+/// What one would have where a section is let go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    /// Blocks from where it was.
+    pub by: At,
+    /// Nothing is in its place.
+    pub clear: bool,
+    /// Openings of its own that meet another's.
+    pub mates: usize,
+}
+
+impl Arena {
+    /// The areas there are.
+    pub fn sections(&self) -> Vec<usize> {
+        (0..self.own.len())
+            .filter(|i| self.cells.values().any(|c| c.0 == *i))
+            .collect()
+    }
+
+    /// The box round what an area holds, in the world.
+    pub fn bounds(&self, area: usize) -> Option<([f64; 3], [f64; 3])> {
+        let mut out: Option<([f64; 3], [f64; 3])> = None;
+        for ((x, s, z), _) in self.cells.iter().filter(|c| c.1 .0 == area) {
+            let lo = [x * CELL, s * STOREY - THICK, z * CELL].map(f64::from);
+            let hi = [(x + 1) * CELL, (s + 1) * STOREY, (z + 1) * CELL].map(f64::from);
+            let (a, b) = out.get_or_insert((lo, hi));
+            for i in 0..3 {
+                (a[i], b[i]) = (a[i].min(lo[i]), b[i].max(hi[i]));
+            }
+        }
+        out
+    }
+
+    /// The area that has this place, and everything that stands in it.
+    pub fn area_at(&self, p: [f64; 3]) -> Option<usize> {
+        let cell = |v: f64, by: i32| (v / f64::from(by)).floor() as i32;
+        Some(
+            self.cells
+                .get(&(cell(p[0], CELL), cell(p[1] + 1.0, STOREY), cell(p[2], CELL)))?
+                .0,
+        )
+    }
+
+    /// Note the openings an area and its neighbours have in each other.
+    fn learn(&mut self, area: usize) {
+        for j in self
+            .joins
+            .iter()
+            .filter(|j| j.areas.0 == area || j.areas.1 == area)
+        {
+            for c in &j.cells {
+                let pair = mouth(block_of(*c), j.dir);
+                if pair[0] == *c && j.cells.contains(&pair[1]) {
+                    self.ways[j.areas.0].insert((pair, j.dir), j.open);
+                    self.ways[j.areas.1]
+                        .insert((pair.map(|c| step(c, j.dir)), (j.dir + 2) % 4), j.open);
+                }
+            }
+        }
+    }
+
+    /// Whether an area has an opening there; and if the whole wall is gone.
+    fn way(&self, area: usize, at: Way) -> Option<bool> {
+        self.ways[area]
+            .get(&at)
+            .copied()
+            .or(self.areas[area].open[at.1].then_some(true))
+    }
+
+    /// Every opening of an area that has a floor before it.
+    fn openings(&self, area: usize) -> Vec<Way> {
+        self.edges(Some(area))
+            .into_iter()
+            .filter(|w| self.way(area, *w).is_some())
+            .collect()
+    }
+
+    /// Put an area's cells elsewhere, turned so many quarters: free of all
+    /// it was joined to.
+    fn put_by(&mut self, area: usize, to: impl Fn(At) -> At, turns: usize) {
+        self.learn(area);
+        self.joins
+            .retain(|j| j.areas.0 != area && j.areas.1 != area);
+        let turn = |d: usize| (d + turns) % 4;
+        let mine: Vec<At> = self
+            .cells
+            .iter()
+            .filter(|c| c.1 .0 == area)
+            .map(|c| *c.0)
+            .collect();
+        let cells: Vec<(At, Cell)> = mine
+            .iter()
+            .filter_map(|at| self.cells.remove(at).map(|c| (*at, c.1)))
+            .collect();
+        for (at, c) in cells {
+            let c = if let Cell::Ramp(d, lo, hi) = c {
+                Cell::Ramp(turn(d), lo, hi)
+            } else {
+                c
+            };
+            self.cells.insert(to(at), (area, c));
+        }
+        let way = |(pair, dir): Way| (mouth(block_of(to(pair[0])), turn(dir)), turn(dir));
+        self.ways[area] = self.ways[area]
+            .iter()
+            .map(|(w, open)| (way(*w), *open))
+            .collect();
+        for g in self.gates.iter_mut().flatten().filter(|g| g.area == area) {
+            (g.cells, g.dir) = way((g.cells, g.dir));
+        }
+        self.areas[area].open.rotate_right(turns % 4);
+        let own: BTreeSet<At> = self
+            .cells
+            .iter()
+            .filter(|c| c.1 .0 == area)
+            .map(|c| block_of(*c.0))
+            .collect();
+        self.own[area] = own.into_iter().collect();
+        self.index();
+    }
+
+    /// Join an area to those it meets, where one of the two has an opening.
+    fn meet(&mut self, area: usize) -> usize {
+        let mut n = 0;
+        for (pair, dir, other) in self.contacts(area) {
+            if self.busy(pair[0], dir) || self.busy(pair[1], dir) {
+                continue;
+            }
+            let there = (pair.map(|c| step(c, dir)), (dir + 2) % 4);
+            let (mine, theirs) = (self.way(area, (pair, dir)), self.way(other, there));
+            if mine.is_some() || theirs.is_some() {
+                self.join(
+                    pair,
+                    dir,
+                    (area, other),
+                    mine == Some(true) || theirs == Some(true),
+                );
+                n += 1;
+            }
+        }
+        self.learn(area);
+        n
+    }
+
+    /// Which of an even arena's areas goes along when this one is moved.
+    pub fn goes_along(&self, area: usize) -> Option<usize> {
+        Some(self.twin(area)).filter(|t| self.even && *t != area)
+    }
+
+    /// An area moved by whole blocks, and joined where it now is.
+    pub fn moved(&self, area: usize, by: At) -> Option<Arena> {
+        if !self.fit(area, by).clear {
+            return None;
+        }
+        let mut a = self.clone();
+        let twin = self.goes_along(area);
+        a.even = twin.is_some();
+        let shift = |b: At| move |(x, s, z): At| (x + b.0 * QUARTERS, s + b.1, z + b.2 * QUARTERS);
+        a.put_by(area, shift(by), 0);
+        if let Some(t) = twin {
+            a.put_by(t, shift((-by.0, by.1, -by.2)), 0);
+        }
+        a.meet(area);
+        twin.map(|t| a.meet(t));
+        Some(a)
+    }
+
+    /// An area a quarter turn about its least corner.
+    pub fn quarter(&self, area: usize) -> Option<Arena> {
+        let mine = self.cells.iter().filter(|c| c.1 .0 == area).map(|c| c.0);
+        let least = mine
+            .clone()
+            .map(|c| block_of(*c))
+            .fold((i32::MAX, i32::MAX), |m, b| (m.0.min(b.0), m.1.min(b.2)));
+        let deep = (mine.map(|c| block_of(*c).2).max()? - least.1 + 1) * QUARTERS;
+        let (x0, z0) = (least.0 * QUARTERS, least.1 * QUARTERS);
+        let mut a = self.clone();
+        a.even = false;
+        a.put_by(
+            area,
+            |(x, s, z)| (x0 + deep - 1 - (z - z0), s, z0 + x - x0),
+            1,
+        );
+        // (Two areas in a block: cells were lost, or the block is shared.)
+        let others: BTreeSet<At> = self
+            .cells
+            .iter()
+            .filter(|c| c.1 .0 != area)
+            .map(|c| block_of(*c.0))
+            .collect();
+        if a.own[area].iter().any(|b| others.contains(b)) {
+            return None;
+        }
+        a.meet(area);
+        Some(a)
+    }
+
+    pub fn without(&self, area: usize) -> Arena {
+        let mut a = self.clone();
+        a.learn(area);
+        a.even = false;
+        a.cells.retain(|_, c| c.0 != area);
+        a.joins.retain(|j| j.areas.0 != area && j.areas.1 != area);
+        a.gates.retain(|g| g.iter().all(|g| g.area != area));
+        a.own[area].clear();
+        a.index();
+        a
+    }
+
+    /// How an area would fit so many blocks from where it is.
+    pub fn fit(&self, area: usize, by: At) -> Fit {
+        let twin = self.goes_along(area);
+        let there: BTreeSet<At> = self.own[area]
+            .iter()
+            .map(|b| (b.0 + by.0, b.1 + by.1, b.2 + by.2))
+            .collect();
+        let mut clear = true;
+        for (i, own) in self.own.iter().enumerate().filter(|o| o.0 != area) {
+            let back = |b: &At| {
+                if Some(i) == twin {
+                    (b.0 - by.0, b.1 + by.1, b.2 - by.2)
+                } else {
+                    *b
+                }
+            };
+            clear &= !own.iter().any(|b| there.contains(&back(b)));
+        }
+        let mates = self
+            .openings(area)
+            .into_iter()
+            .chain(self.ways[area].keys().copied())
+            .collect::<BTreeSet<Way>>();
+        let mates = mates.into_iter().filter(|(pair, dir)| {
+            let at = pair
+                .map(|(x, s, z)| step((x + by.0 * QUARTERS, s + by.1, z + by.2 * QUARTERS), *dir));
+            let Some(&(other, Cell::Floor(0))) = self.cells.get(&at[0]) else {
+                return false;
+            };
+            let back = (dir + 2) % 4;
+            // (Its neighbours' openings to it are there once it is gone.)
+            let joined = || {
+                self.joined(at[0], back)
+                    .is_some_and(|j| j.areas.0 == area || j.areas.1 == area)
+            };
+            other != area
+                && self.cells.get(&at[1]) == Some(&(other, Cell::Floor(0)))
+                && (self.way(other, (at, back)).is_some() || joined())
+        });
+        Fit {
+            by,
+            clear,
+            mates: mates.count(),
+        }
+    }
+
+    /// Where a section goes that is dragged so many blocks: to the nearest
+    /// place on the grid, but to one beside it where openings meet.
+    pub fn snap(&self, area: usize, raw: [f64; 3]) -> Fit {
+        let near = raw.map(|v| v.round() as i32);
+        let plain = self.fit(area, (near[0], near[1], near[2]));
+        let mut best = (
+            if plain.mates > 0 && plain.clear {
+                0.0
+            } else {
+                f64::INFINITY
+            },
+            plain,
+        );
+        for (dx, dz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            let by = (near[0] + dx, near[1], near[2] + dz);
+            let far = (f64::from(by.0) - raw[0]).hypot(f64::from(by.2) - raw[2]);
+            if far > 1.1 || far >= best.0 {
+                continue;
+            }
+            let fit = self.fit(area, by);
+            if fit.clear && fit.mates > 0 {
+                best = (far, fit);
+            }
+        }
+        best.1
+    }
+
+    /// Put a prefab down where its openings meet one that is free, beside
+    /// `near` if it can be; the first anywhere.
+    pub fn add(
+        &self,
+        prefab: usize,
+        variant: usize,
+        near: Option<usize>,
+    ) -> Option<(Arena, usize)> {
+        let kind = PREFABS.get(prefab)?;
+        let v = kind.variants.get(variant)?;
+        let mut a = self.clone();
+        a.even = false;
+        let paint = self.areas.len();
+        let area = |open| Area {
+            name: format!("{} {}", kind.name, v.0.to_lowercase()),
+            kind: kind.kind,
+            paint,
+            open,
+        };
+        let mut hosts = self.sections();
+        if hosts.is_empty() {
+            let shape = Shape::of(v.1, v.2, 0);
+            let i = a.put(area(shape.open), &shape.cells);
+            return Some((a, i));
+        }
+        hosts.sort_by_key(|h| Some(*h) != near);
+        // First where both have an opening, then where there is only a wall.
+        for strict in [true, false] {
+            for h in &hosts {
+                for (pair, dir) in self.edges(Some(*h)) {
+                    if self.busy(pair[0], dir) || (strict && self.way(*h, (pair, dir)).is_none()) {
+                        continue;
+                    }
+                    for turns in 0..4 {
+                        let shape = Shape::of(v.1, v.2, turns);
+                        let mut lone = Arena::default();
+                        lone.put(area(shape.open), &shape.cells);
+                        let back = (dir + 2) % 4;
+                        for (q, d) in lone.edges(None) {
+                            if d != back || (!shape.open[back] && shape.open.contains(&true)) {
+                                continue;
+                            }
+                            let to = step(pair[0], dir);
+                            let cells =
+                                moved(&shape, (to.0 - q[0].0, to.1 - q[0].1, to.2 - q[0].2));
+                            if cells.iter().any(|c| self.taken.contains(&block_of(c.0))) {
+                                continue;
+                            }
+                            let i = a.put(area(shape.open), &cells);
+                            a.ways[*h].entry((pair, dir)).or_insert(true);
+                            a.meet(i);
+                            return Some((a, i));
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// A prefab alone.
+    pub fn of(shape: &Shape, kind: Kind) -> Arena {
+        let mut a = Arena::default();
+        a.put(
+            Area {
+                name: String::new(),
+                kind,
+                paint: 0,
+                open: shape.open,
+            },
+            &shape.cells,
+        );
+        a
+    }
+
+    /// Whether a side of an area with nothing before it is an open one.
+    pub fn open_side(&self, at: At, dir: usize) -> bool {
+        self.cells
+            .get(&at)
+            .is_some_and(|c| self.areas[c.0].open[dir])
+    }
+
+    /// The boxes of the openings where an area is joined to others.
+    pub fn met(&self, area: usize) -> Vec<([f64; 3], [f64; 3])> {
+        let of = |j: &Join| {
+            let mut out: Option<([f64; 3], [f64; 3])> = None;
+            for c in j
+                .cells
+                .iter()
+                .filter(|c| j.cells.iter().all(|d| d.1 >= c.1))
+            {
+                let on = step(*c, j.dir);
+                let (lo, hi) = if j.dir % 2 == 0 {
+                    (
+                        [c.0.max(on.0) * CELL - THICK, c.1 * STOREY, c.2 * CELL],
+                        [
+                            c.0.max(on.0) * CELL + THICK,
+                            c.1 * STOREY + DOOR.1,
+                            (c.2 + 1) * CELL,
+                        ],
+                    )
+                } else {
+                    (
+                        [c.0 * CELL, c.1 * STOREY, c.2.max(on.2) * CELL - THICK],
+                        [
+                            (c.0 + 1) * CELL,
+                            c.1 * STOREY + DOOR.1,
+                            c.2.max(on.2) * CELL + THICK,
+                        ],
+                    )
+                };
+                let (lo, hi) = (lo.map(f64::from), hi.map(f64::from));
+                let (a, b) = out.get_or_insert((lo, hi));
+                for i in 0..3 {
+                    (a[i], b[i]) = (a[i].min(lo[i]), b[i].max(hi[i]));
+                }
+            }
+            out
+        };
+        self.joins
+            .iter()
+            .filter(|j| j.areas.0 == area || j.areas.1 == area)
+            .filter_map(of)
+            .collect()
+    }
+
+    /// Where a place in an area is after [`Arena::quarter`].
+    pub fn quartered(&self, area: usize, p: [f64; 3]) -> [f64; 3] {
+        let own = &self.own[area];
+        let least = own
+            .iter()
+            .fold((i32::MAX, i32::MAX), |m, b| (m.0.min(b.0), m.1.min(b.2)));
+        let deep = own.iter().map(|b| b.2).max().unwrap_or(0) - least.1 + 1;
+        let (x0, z0, deep) = (
+            f64::from(least.0 * BLOCK),
+            f64::from(least.1 * BLOCK),
+            f64::from(deep * BLOCK),
+        );
+        [x0 + deep - (p[2] - z0), p[1], z0 + p[0] - x0]
+    }
+
+    /// The lights of one area.
+    pub fn lights_of(&self, area: usize, look: usize) -> Vec<Value> {
+        let mut a = Arena {
+            cells: self.cells.clone(),
+            areas: self.areas.clone(),
+            ..Default::default()
+        };
+        a.cells.retain(|_, c| c.0 == area);
+        a.lights(look)
     }
 }
 

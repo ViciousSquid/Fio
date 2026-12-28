@@ -374,3 +374,64 @@ fn an_arena_is_rolled_looked_at_and_accepted() {
     assert!((at(&a)[1] - floor).abs() < 80.0, "{floor} {:?}", at(&a));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Sections in the open map: moved, turned, taken away and added, with
+/// what stands in them; each is one step that undo takes back, and only
+/// the brushes about it are others.
+#[test]
+fn sections_of_an_arena_are_changed_in_the_open_map() {
+    use fio_app::arena_gen::{roll, Params};
+    let (mut a, dir) = app("arena_sections");
+    a.toggle_procedural();
+    let p = Params::default();
+    let arena = roll(&p, 3);
+    let map = arena.build(&p);
+    a.ui.sections3.coming = Some((arena.clone(), p));
+    a.load_generated(map);
+    let look = |a: &App| {
+        let w = &a.ed.world;
+        let b: Vec<String> = w.brushes.records.iter().map(fio_json_text).collect();
+        let t: Vec<String> = (0..w.things.len()).map(|r| format!("{} {:?}", w.things.ids[r], w.things.pos[r])).collect();
+        let sorted = |mut v: Vec<String>| {
+            v.sort();
+            v
+        };
+        (sorted(b), sorted(t))
+    };
+    let was = look(&a);
+    let i = *arena.sections().last().unwrap();
+    let steps: [(&str, Box<dyn Fn(&mut App)>); 4] = [
+        ("move", Box::new(move |a| a.section_move(i, (0, 6, 0)))),
+        ("turn", Box::new(move |a| a.section_turn(i))),
+        ("remove", Box::new(move |a| a.section_remove(i))),
+        ("add", Box::new(|a| a.prefab_add(5, 0))),
+    ];
+    let mut before = vec![was.clone()];
+    for (what, go) in &steps {
+        let serial = a.ed.undo_serial();
+        go(&mut a);
+        let now = look(&a);
+        assert_ne!(a.ed.undo_serial(), serial, "{what}: {}", a.ui.status);
+        assert_ne!(&now, before.last().unwrap(), "{what}");
+        let made = a.ui.sections3.arena.as_ref().unwrap().brushes(p_look()).len();
+        assert_eq!(now.0.len(), made, "{what}: no brush twice, none left behind");
+        before.push(now);
+    }
+    for n in (0..steps.len()).rev() {
+        a.ed.undo();
+        a.sections_follow();
+        assert_eq!(look(&a), before[n], "undo of {}", steps[n].0);
+        let made = a.ui.sections3.arena.as_ref().unwrap().brushes(p_look()).len();
+        assert_eq!(before[n].0.len(), made, "the sections came back with {}", steps[n].0);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn p_look() -> usize {
+    fio_app::arena_gen::Params::default().look
+}
+
+fn fio_json_text(m: &fio_json::Map) -> String {
+    let at = |k: &str| m.get(k).map(fio_json::dumps_compact).unwrap_or_default();
+    format!("{} {} {}", at("name"), at("pos"), at("size"))
+}

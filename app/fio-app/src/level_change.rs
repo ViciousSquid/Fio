@@ -208,6 +208,7 @@ impl App {
     /// without asking, anything else unsaved is the user's work.
     pub(crate) fn generate_map(&mut self, params: &Params) {
         let map = self.generate(params, procedural::new_seed());
+        self.ui.sections3.coming = None;
         self.open_generated(map);
     }
 
@@ -234,6 +235,9 @@ impl App {
                 self.after_load();
                 self.let_go_of_code();
                 self.ui.generated = Some(self.ed.undo_serial());
+                if let Some((arena, params)) = self.ui.sections3.coming.take() {
+                    self.keep_sections(arena, params);
+                }
                 self.say(ToastLevel::Success, "Generated map loaded (not saved yet)".into());
             }
             Err(e) => self.say(ToastLevel::Error, format!("Failed to load world: {e}")),

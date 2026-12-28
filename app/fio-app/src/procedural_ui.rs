@@ -58,12 +58,36 @@ impl Default for ProceduralWin {
 pub(crate) struct Rolled {
     pub arena: Arena,
     pub params: arena_gen::Params,
-    picture: Vec<([Pos2; 4], Color32)>,
-    dots: Vec<(Pos2, Color32, f32)>,
+    picture: Picture,
     facts: String,
 }
 
-fn id(what: &str) -> Id {
+/// Quads and dots within (0, 0) to (1, 1), back to front.
+pub(crate) struct Picture {
+    quads: Vec<([Pos2; 4], Color32)>,
+    dots: Vec<(Pos2, Color32, f32)>,
+}
+
+impl Picture {
+    pub fn paint(&self, p: &egui::Painter, r: Rect) {
+        let side = r.width().min(r.height()) * 1.12;
+        let place = |q: Pos2| r.center() + (q.to_vec2() - vec2(0.5, 0.5)) * side;
+        let mut mesh = egui::Mesh::default();
+        for (q, c) in &self.quads {
+            let n = mesh.vertices.len() as u32;
+            q.iter().for_each(|q| mesh.colored_vertex(place(*q), *c));
+            mesh.add_triangle(n, n + 1, n + 2);
+            mesh.add_triangle(n, n + 2, n + 3);
+        }
+        let p = p.with_clip_rect(r.intersect(p.clip_rect()));
+        p.add(Shape::mesh(mesh));
+        for (q, c, big) in &self.dots {
+            p.circle(place(*q), *big, *c, Stroke::new(1.0, Color32::BLACK));
+        }
+    }
+}
+
+pub(crate) fn id(what: &str) -> Id {
     Id::NULL.with(egui::IdSalt::new(("procedural", what)))
 }
 
@@ -104,7 +128,7 @@ impl Flow {
 
 /// The arena from a corner above it, a block's floor over the next: within
 /// (0, 0) to (1, 1).
-fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
+pub(crate) fn drawing(arena: &Arena, marks: &[(Mark, (i32, i32, i32))]) -> Picture {
     let flat = |x: f32, y: f32, z: f32| pos2((x - z) * 0.866, (x + z) * 0.5 - y);
     let high = |s: i32, h: i32| (s as f32 * 1.25 + h as f32 / STOREY as f32) * 1.7;
     let mut order: Vec<_> = arena.cells.iter().collect();
@@ -152,7 +176,7 @@ fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
         // The two walls behind it, low.
         let y = level(0);
         for (dir, a, b) in [(2, (x, z), (x, z + 1.0)), (3, (x, z), (x + 1.0, z))] {
-            if arena.walled(at, dir) {
+            if arena.walled(at, dir) && !arena.open_side(at, dir) {
                 let (p, q) = (flat(a.0, y, a.1), flat(b.0, y, b.1));
                 let up = vec2(0.0, -if cell == Cell::Air { 0.55 } else { 0.85 });
                 picture.push((
@@ -166,7 +190,7 @@ fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
     let on = |at: (i32, i32, i32), up: f32| {
         flat(at.0 as f32 + 0.5, high(at.1, 0) + up, at.2 as f32 + 0.5)
     };
-    for (what, at) in arena.marks(&params) {
+    for &(what, at) in marks {
         let (c, r) = match what {
             Mark::Haste => (Color32::from_rgb(0xFF, 0xE6, 0x5A), 5.0),
             Mark::Flag(false) => (Color32::from_rgb(0xE5, 0x39, 0x35), 6.0),
@@ -204,6 +228,15 @@ fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
     picture.iter_mut().for_each(|q| q.0 = q.0.map(place));
     dots.iter_mut().for_each(|d| d.0 = place(d.0));
 
+    Picture {
+        quads: picture,
+        dots,
+    }
+}
+
+fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
+    let picture = drawing(&arena, &arena.marks(&params));
+    let top = arena.cells.keys().map(|c| c.1).max().unwrap_or(0);
     let areas: std::collections::BTreeSet<usize> = arena.cells.values().map(|c| c.0).collect();
     let across = |f: fn(&(i32, i32, i32)) -> i32| {
         let (lo, hi) = arena
@@ -226,7 +259,6 @@ fn drawn(params: arena_gen::Params, arena: Arena) -> Rolled {
         arena,
         params,
         picture,
-        dots,
         facts,
     }
 }
@@ -290,15 +322,18 @@ impl App {
         {
             self.ui.procedural.open = false;
         }
+        let (held, picked, edited) = self.sections_state();
         let w = &self.ui.procedural;
         let say = match (w.tab, &w.rolled, w.rolling.is_some()) {
             (0, ..) => "Generate opens a new map each time",
             (_, _, true) => "Rolling…",
-            (_, None, _) => "1 of 2   Choose the settings, then press Roll",
-            (_, Some(_), _) if w.accepted => {
-                "The arena is in your map: press Play to try it, or roll another"
+            (_, None, _) if !edited => "1 of 2   Choose the settings, then press Roll",
+            _ if held => "Green fits, red overlaps. It snaps to openings that match. Shift: up and down",
+            _ if picked => "Drag it. R turns it, Del takes it away. Add puts a prefab beside it",
+            _ if edited && (w.accepted || w.rolled.is_none()) => {
+                "Drag a section by its box: it joins where openings meet. Close this to edit as usual"
             }
-            (_, Some(_), _) => {
+            _ => {
                 "2 of 2   Accept builds it. Roll again makes another; your map is not touched"
             }
         };
@@ -331,7 +366,9 @@ impl App {
             ui.ctx().request_repaint();
         }
         if self.ui.procedural.tab == 1 {
-            self.arena_card(&ui.ctx().clone(), view, r.max.y);
+            let ctx = ui.ctx().clone();
+            self.arena_card(&ctx, view, r.max.y);
+            self.prefab_library(&ctx, view, r.max.y);
         }
     }
 
@@ -520,6 +557,20 @@ impl App {
         {
             self.roll_arena(new_seed());
         }
+        let on = self.ui.sections3.library;
+        let b = Button {
+            text: "Prefabs",
+            fill: if on { ON } else { BUTTON },
+            ink: Color32::WHITE,
+            ..Default::default()
+        };
+        if flow
+            .button(ui, b, "prefabs")
+            .on_hover_text("Rooms, corners, bays, middles, stairs and corridors to add yourself\nThey join where their openings meet")
+            .clicked()
+        {
+            self.ui.sections3.library = !on;
+        }
     }
 
     pub(crate) fn roll_arena(&mut self, seed: i64) {
@@ -573,20 +624,7 @@ impl App {
                 );
                 let side = CARD.x - 24.0;
                 let picture = Rect::from_min_size(r.min + vec2(12.0, 10.0), vec2(side, 258.0));
-                let scale = picture.height().min(picture.width());
-                let place =
-                    |q: Pos2| picture.center() + (q.to_vec2() - vec2(0.5, 0.5)) * scale * 1.12;
-                let mut mesh = egui::Mesh::default();
-                for (q, c) in &rolled.picture {
-                    let n = mesh.vertices.len() as u32;
-                    q.iter().for_each(|q| mesh.colored_vertex(place(*q), *c));
-                    mesh.add_triangle(n, n + 1, n + 2);
-                    mesh.add_triangle(n, n + 2, n + 3);
-                }
-                p.with_clip_rect(picture).add(Shape::mesh(mesh));
-                for (q, c, big) in &rolled.dots {
-                    p.circle(place(*q), *big, *c, Stroke::new(1.0, Color32::BLACK));
-                }
+                rolled.picture.paint(&p, picture);
                 p.text(
                     pos2(r.center().x, picture.max.y + 12.0),
                     Align2::CENTER_CENTER,
@@ -634,6 +672,7 @@ impl App {
             return;
         };
         let map = r.arena.build(&r.params);
+        self.ui.sections3.coming = Some((r.arena.clone(), r.params.clone()));
         self.ui.procedural.accepted = true;
         self.open_generated(map);
     }
