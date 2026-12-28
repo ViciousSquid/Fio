@@ -181,7 +181,11 @@ fn reached(
         return wide;
     }
     let narrow = with((ROOM, TALL));
-    if narrow.len() > wide.len() { narrow } else { wide }
+    if narrow.len() > wide.len() {
+        narrow
+    } else {
+        wide
+    }
 }
 
 #[cfg(test)]

@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(&*ed.world.things.kind[0], "propphysics");
         let p = &ed.world.things.props[0];
         assert_eq!(p.get("type"), Some(&Value::Str("prop_physics".into())));
-        assert_eq!(p.get("mass"), Some(&Value::Float(40.0)));
+        assert_eq!(p.get("mass"), Some(&Value::Float(380.0)));
         assert_eq!(p.get("topples"), Some(&Value::Bool(true)));
         assert_eq!(ed.selection, [ObjectRef::Thing(h)]);
         // Already one: nothing to do, no step.

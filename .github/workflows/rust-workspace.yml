@@ -72,6 +72,7 @@ jobs:
             tests
             sdk
             maps
+            navigation
             assets
             cutscenes
             packages
@@ -154,6 +155,7 @@ jobs:
             tests
             sdk
             maps
+            navigation
             assets
           sparse-checkout-cone-mode: true
 
@@ -191,6 +193,7 @@ jobs:
             tests
             sdk
             maps
+            navigation
             assets
             cutscenes
             packages
@@ -278,6 +281,7 @@ jobs:
             tests
             sdk
             maps
+            navigation
             assets
             cutscenes
             packages

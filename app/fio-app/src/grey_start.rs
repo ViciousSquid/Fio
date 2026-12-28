@@ -261,30 +261,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_waits_three_seconds_then_fades_and_never_comes_back() {
+    fn it_waits_a_moment_then_fades_and_never_comes_back() {
         let t0 = Instant::now();
         let at = |s: f32| t0 + Duration::from_secs_f32(s);
         let mut g = GreyStart::Asked;
-        assert_eq!((g.amount(t0), g.amount(at(2.9))), (1.0, 1.0));
+        assert_eq!((g.amount(t0), g.amount(at(0.69))), (1.0, 1.0));
         // Nothing is drawn meanwhile: one frame, when the colour starts.
-        assert_eq!(g.next(at(2.0)), Some(Duration::from_secs(1)));
+        assert_eq!(g.next(at(0.0)), Some(WAIT));
         let mut last = 1.0;
-        for i in 1..30 {
-            let a = g.amount(at(3.0 + i as f32 * 0.1));
+        for i in 1..11 {
+            let a = g.amount(at(0.7 + i as f32 * 0.1));
             assert!(a < last && a > 0.0, "{i}: {a}");
             last = a;
         }
-        assert_eq!(g.amount(at(6.0)), 0.0);
+        assert_eq!(g.amount(at(1.9)), 0.0);
         assert_eq!(
-            (g, g.next(at(6.0)), g.amount(t0)),
+            (g, g.next(at(1.9)), g.amount(t0)),
             (GreyStart::Over, None, 0.0)
         );
         // A map opened: from there, and one under way is left alone.
         let mut g = GreyStart::Asked;
         g.amount(t0);
-        g.hurry(at(1.0));
-        g.hurry(at(2.0));
-        assert!((g.amount(at(2.5)) - 0.5).abs() < 1e-5);
+        g.hurry(at(0.2));
+        g.hurry(at(0.5));
+        assert!((g.amount(at(0.75)) - 0.5).abs() < 1e-5);
         assert_eq!(GreyStart::Over.amount(t0), 0.0);
     }
 }

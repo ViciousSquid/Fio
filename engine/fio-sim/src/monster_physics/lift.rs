@@ -97,7 +97,7 @@ impl Lifts {
         });
         let l = &mut self.leans[i];
         l.off = 0.0;
-        if (at[0] - l.was[0]).hypot(at[2] - l.was[2]) > YIELDS {
+        if fio_math::det::hypot(at[0] - l.was[0], at[2] - l.was[2]) > YIELDS {
             (l.t, l.was) = (0.0, at);
         }
         if l.t >= LEANS || physics.soma.row_state(row).heavy {
