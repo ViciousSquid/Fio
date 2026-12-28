@@ -1,0 +1,170 @@
+> Applies to Fio 4.0.
+
+# Multiplayer
+
+Fio's first official extension: five kinds of match on five arenas, or on maps of your own, with up to 8 bots. This page has how to play and all the rules, with the numbers.
+
+**To play it:** open `packages/Multiplayer.fiopak`, or double-click it in the Asset Browser. **START**, choose the match, choose your character.
+
+> Playing one match together over the Internet is still to come. Play alone with bots, or two at one computer (**F9**).
+
+## Arenas
+
+| Arena | Made for | Bots | |
+| :--- | :--- | :--- | :--- |
+| **DM Retro** | Deathmatch | 7 | An office tower of 1976, two floors |
+| **CTF Tunnel** | Capture the Flag | 7 | A boring machine broke into a cave |
+| **Courtyard** | Deathmatch | 4 | Open, everyone against everyone |
+| **Crossfire** | Capture the Flag | 5 | Small, a flag at each end |
+| **Fortress** | Capture the Flag | 7 | Two keeps, a flag in each |
+
+Every mode can be played in every arena. The number is how many bots suit it.
+
+## Keys
+
+| Key | Does |
+| :--- | :--- |
+| **Left click** | Shoots. When you are dead: brings you back |
+| **1**, **2**, **3** | Pistol or mouth, shotgun, rocket launcher |
+| **Shift** | Walk (you run otherwise) |
+| **Space**, **C** | Jump and crouch; up and down for a flyer |
+| **Tab** | The scores, while held |
+| **R** | Begin the match again |
+| **V** | Spectate, and come back |
+| **Escape** or **M** | The menu |
+
+### Spectating
+
+| Key | Does |
+| :--- | :--- |
+| **Left click**, **right click** | The next player, the one before |
+| **Space** | From their eyes to behind them, then to free flight |
+| **Space**, **C**, **W** in free flight | Up, down, where you look |
+
+Through somebody's eyes you see the HUD they have. When you die, the camera goes round your killer with your mouse.
+
+## The match
+
+| | As it comes | You can choose |
+| :--- | :--- | :--- |
+| Mode | Deathmatch | Any of the five below |
+| Length | 15 minutes | 2, 5, 10, 15 or 30 minutes, or no limit |
+| Score to win, Deathmatch and Team Deathmatch | No limit | 5, 10, 15, 30, 50, or no limit |
+| Score to win, Capture the Flag | 10 captures | 1, 3, 5, 10, 15, or no limit |
+| Bots | 4 | 0 to 8 |
+| Bots are | Mixed: half on foot, half flying | Mixed, or all on foot |
+| Between two matches | 12 seconds | |
+
+Nothing hurts anybody before a match begins or after it ends.
+
+| Mode | Teams | Who plays | A point for |
+| :--- | :--- | :--- | :--- |
+| **Deathmatch** | No | On foot and flying | Each kill |
+| **Team Deathmatch** | Red and Blue | On foot and flying | Each kill, for the team |
+| **Capture the Flag** | Red and Blue | On foot and flying | Each flag brought home |
+| **Flying Deathmatch** | No | Only flyers | Each kill |
+| **Flying CTF** | Red and Blue | Only flyers | Each flag brought home |
+
+## The score
+
+- **Killing an enemy:** 1 up.
+- **Killing yourself**, or dying with nobody to blame: 1 down.
+- **Killing a friend:** 1 down. Friends cannot hurt each other unless `friendly_fire` is `yes`.
+- **Level at the end:** it is a draw.
+
+## Health, dying and coming back
+
+- Everybody has **100 health**, and never more.
+- You begin with a **pistol**, or with your **mouth** if you are a flyer. What you had picked up is gone when you die.
+- **You come back** when you click, or by yourself after 30 seconds. Until then the camera follows your killer.
+- **Bots come back** after 3 seconds.
+- Whoever comes back **cannot be hurt for 1.5 seconds**.
+
+## On foot or flying
+
+| | On foot | Flyer or Angel |
+| :--- | :--- | :--- |
+| Begins with | Pistol | Mouth |
+| Moves | Runs, walks with **Shift**, jumps | Flies where it looks, **Space** up, **C** down |
+| Bites | **Never** | **By itself**, whoever it touches |
+| Can use the shotgun and the rocket launcher | Yes | Yes, and its HUD shows the one it has |
+
+You are a flyer when you choose a flying character, or play one of the two flying modes. A flyer and an Angel follow the same rules. The mouth can be dodged and the pistol cannot; being in the air makes up for it.
+
+## Weapons
+
+| Weapon | Damage | Between two shots | Ammunition | How it hits |
+| :--- | :--- | :--- | :--- | :--- |
+| **Pistol** | 25 | As fast as you click | Never runs out | At once |
+| **Mouth** (flyers) | 25 | As fast as you click | Never runs out | A slow ball, which can be dodged |
+| **Shotgun** | 77: 7 pellets of 11 | 0.4 seconds | Shells | At once. The pellets spread, so fewer hit from afar |
+| **Rocket launcher** | 50 for the rocket, and up to 100 for the blast | 0.4 seconds | Rockets | A rocket. The blast reaches 300 units, and pushes |
+| **Bite** (flyers) | 15 | 1 second | None | By itself, on touching. It works with any weapon in use |
+
+- **Your own blast hurts you** and throws you: that is how to rocket jump.
+- **A weapon you take comes to hand at once.** The number keys change it: **1** pistol or mouth, **2** shotgun, **3** rocket launcher.
+- **A weapon you have already gives no ammunition.** Take the boxes for that.
+
+## What lies about
+
+| Pickup | Gives | Back after |
+| :--- | :--- | :--- |
+| **Health** | 50 health, up to 100 | 20 seconds |
+| **Shells** | 8 | 20 seconds |
+| **Rockets** | 3 | 20 seconds |
+| **Shotgun** | The shotgun and 8 shells | 8 seconds |
+| **Rocket launcher** | The launcher and 10 rockets | 8 seconds |
+| **Haste** | See below | 60 seconds |
+
+There is a number over the place of whatever was taken: the seconds until it is back.
+
+## Haste
+
+- **One in every arena.** It lasts **10 seconds**, and ends when you die.
+- **Twice as fast:** running, flying, shooting and biting.
+- **Everybody can see it:** a trail behind you and the seconds left above your head. Its icon is on your HUD.
+
+Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from shot to shot, and a flyer bites twice a second.
+
+## The flags
+
+- **Take** the enemy's flag by touching it. Everybody sees it on you.
+- **Capture:** bring it to your own flag. It counts only while **your own flag is at home**.
+- **Whoever dies drops it.** It falls to the floor, also from the air.
+- **Bring your own back** by touching it. Left alone, it goes home after **40 seconds**.
+
+## What else can hurt you
+
+- **Explosive barrels** are always red, and only they are. They burst after 20 damage and do up to 70 to everybody within 300 units. One sets off the next. In Multiplayer's arenas they are back after 30 seconds.
+- **The spikes in CTF Tunnel** do 15.
+- **Heavy things** that are thrown at you.
+
+## The bots
+
+Bots play by the same rules: the same health, weapons, damage, bite, pickups and Haste. They see and hear only what is near and not behind a wall. With 20 health or less they get away and look for health. What differs:
+
+| | Easy | Normal | Hard |
+| :--- | :--- | :--- | :--- |
+| Damage they do | 60 % | 100 % | 140 % |
+| Shots that hit, once they have practised | 80 % | 92 % | 100 % |
+| Speed, where yours is 300 | 243 | 306 | 342 |
+| Rocket jumps they take | None | 40 % | 80 % |
+
+- **They shoot at most once in 1.5 seconds**, with any weapon. On Easy it is 2.1.
+- **They are up to 15 % slower** in an arena they do not know yet.
+
+More about how they think and learn: [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots).
+
+## Change the rules
+
+The menu has the usual ones. The others are in `game/data/match.txt`, in `sdk/examples/multiplayer`:
+
+| Line | As it comes | What it is |
+| :--- | :--- | :--- |
+| `respawn` | `3` | Seconds until a bot is back |
+| `protection` | `1.5` | Seconds nobody can hurt who has just come back |
+| `flag_return` | `40` | Seconds until a dropped flag goes home |
+| `intermission` | `12` | Seconds between two matches |
+| `friendly_fire` | `no` | Whether friends can hurt each other |
+
+Example: `respawn 10` gives you a longer rest from each bot you kill.

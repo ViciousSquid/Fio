@@ -47,6 +47,8 @@ has all five arenas, whichever it is made from.
 
 ## Rules worth knowing
 
+All of them, with the numbers, are in [RULES.md](RULES.md).
+
 * Out of the box nobody wins by frags: a match lasts 15 minutes, and Capture the Flag ends with the tenth capture (`frag_limit`, `team_limit`,
   `time_limit`, `capture_limit`).
 * Whoever comes back cannot be hurt for a second and a half (`protection`).
