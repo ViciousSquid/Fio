@@ -911,17 +911,12 @@ impl Player {
         let swimming = self.swimming && self.physics_enabled;
 
         if !self.physics_enabled {
+            // Flying through everything (`noclip`, who spectates): the way it
+            // looks, up with the jump key and down with the crouch key.
+            // (Rust only: Python's moved along the ground alone.)
             self.jump_held = input.jump;
-            let mut target_speed = if input.crouch {
-                py_min(wish_speed, PM_DUCKSPEED * self.speed_scale)
-            } else {
-                wish_speed
-            };
-            if self.in_water {
-                target_speed *= WATER_WADE_SPEED_MULT;
-            }
-            self.velocity.x = st(rd(wish_dir.x) * target_speed);
-            self.velocity.z = st(rd(wish_dir.z) * target_speed);
+            let speed = py_min(CL_FORWARDSPEED * run, PM_MAXSPEED) * self.speed_scale;
+            self.velocity = vmul(self.flight_way(input, right_vec), speed);
             self.pos += vmul(self.velocity, delta);
             return;
         }
@@ -1234,7 +1229,9 @@ impl Player {
         self.ground_object = None;
     }
 
-    fn apply_flight(&mut self, delta: f64, input: MoveInput, right_vec: Vec3, speed: f64) {
+    /// Which way one that flies is to go, no longer than 1: where it looks,
+    /// and up and down by the keys.
+    fn flight_way(&self, input: MoveInput, right_vec: Vec3) -> Vec3 {
         let cos_p = det::cos(self.pitch);
         let ahead = v3(
             det::sin(self.angle) * cos_p,
@@ -1246,8 +1243,14 @@ impl Player {
         wish.y = st(rd(wish.y) + up);
         let length = rd(glm_length(wish));
         if length > 1.0 {
-            wish = vdiv(wish, length);
+            vdiv(wish, length)
+        } else {
+            wish
         }
+    }
+
+    fn apply_flight(&mut self, delta: f64, input: MoveInput, right_vec: Vec3, speed: f64) {
+        let wish = self.flight_way(input, right_vec);
         let k = py_min(1.0, FLIGHT_DRAG * delta);
         self.velocity += vmul(vmul(wish, speed) - self.velocity, k);
         self.jump_held = input.jump;

@@ -201,7 +201,7 @@ impl Watching {
     /// What the keys do, beside the mouse's buttons.
     fn controls(&self) -> String {
         let space = match (self.at.is_some(), self.behind) {
-            (false, _) => "",
+            (false, _) => "Space: up      C: down",
             (_, false) => "Space: from behind",
             (_, true) => "Space: fly free",
         };

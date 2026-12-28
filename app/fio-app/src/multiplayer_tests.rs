@@ -2809,3 +2809,48 @@ fn who_dies_reads_who_did_it_and_with_what() {
     let s = a.session.as_ref().unwrap();
     assert!(!a.watching.dying() && s.players[0].vitals.health == 100.0);
 }
+
+/// Who spectates goes up with Space and down with C, and where they look; also
+/// after they have looked through somebody's eyes.
+#[test]
+fn who_spectates_goes_up_and_down() {
+    let _one = one_package();
+    let dir = folder("multiplayer-updown");
+    let rules = [("menu", "no"), ("bots", "3"), ("time_limit", "0")];
+    let mut a = package(&dir, "courtyard", &rules);
+    frames(&mut a, SECOND);
+    tap(&mut a, KeyCode::KeyV);
+    frames(&mut a, 5);
+    let up = |a: &App| a.session.as_ref().unwrap().players[0].body.pos.y;
+    let rises = |a: &mut App, key: KeyCode| {
+        let from = up(a);
+        a.keys.insert(key);
+        frames(a, 30);
+        a.keys.clear();
+        frames(a, 5);
+        up(a) - from
+    };
+    let goes = |a: &mut App| {
+        assert!(a.watching.at().is_none());
+        let by = [KeyCode::Space, KeyCode::KeyC].map(|key| rises(a, key));
+        assert!(by[0] > 100.0 && by[1] < -100.0, "{by:?}");
+        a.session.as_mut().unwrap().players[0].body.pitch = 1.0;
+        let by = rises(a, KeyCode::KeyW);
+        assert!(by > 80.0, "where they look: {by}");
+        let at = up(a);
+        frames(a, 30);
+        assert_eq!(up(a), at, "and stay there");
+    };
+    goes(&mut a);
+    a.shot = true;
+    frames(&mut a, 5);
+    assert!(a.watching.at().is_some());
+    for _ in 0..2 {
+        a.keys.insert(KeyCode::Space);
+        frames(&mut a, 2);
+        a.keys.clear();
+        frames(&mut a, 2);
+    }
+    goes(&mut a);
+    std::fs::remove_dir_all(dir).unwrap();
+}

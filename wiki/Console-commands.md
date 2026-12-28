@@ -153,7 +153,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `buddha` | | none | Play only. Health cannot drop below 2; turning it on turns `god` off. |
 | `nav_record` | | `[mesh \| patrol \| pause \| resume \| undo \| node \| stop]` | Play only. Records navigation as you walk: a mesh for monsters, or a patrol's stops. `undo` takes back the last stretch, `node` leaves a node where you stand, `stop` finishes. Only you can run it, never a map. |
 | `nav_show` | | `[on \| off \| toggle \| next \| prev \| all \| patrols \| movers \| <mesh>]` | Play from the editor only. Shows the map's navigation over the game, as `N`, `[` and `]` do. Only you can run it, never a map. |
-| `noclip` | | none | Play only. Switches the player's collision and gravity off and on, to fly through the world. It prints `Noclip: OFF` when you can fly and `ON` when physics is back on. |
+| `noclip` | | none | Play only. Switches the player's collision and gravity off and on, to fly through the world: W goes where you look, Space up and C down. It prints `Noclip: OFF` when you can fly and `ON` when physics is back on. |
 | `physics` | | `[on\|off]` | Play only. Sets the same thing by name: `on` walks, `off` flies. No argument toggles. |
 | `setpos` | `teleport` | `<x> <y> <z>` | Play only. Moves the player to a finite world position, zeroes velocity and tells the portal runtime the player teleported. |
 | `setpos` | `teleport` | `<name> <place>` | *New in 4.0.* Play only. Moves any entity but a brush, to another entity (name or UUID), `!player` or `<x> <y> <z>`. `!player` as the name is the player. Stop puts everything back. |
