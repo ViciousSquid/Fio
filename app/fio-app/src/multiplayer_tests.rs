@@ -945,9 +945,14 @@ fn the_announcer_counts_and_the_music_begins() {
     a.take_options();
     command(&mut a, "sound \"assets/sounds/multiplayer/{options.announcer}_321.mp3\"");
     assert_eq!(heard(&a, "female_321.mp3"), 1);
+    for team in ["green", "orange"] {
+        let word = format!("assets/sounds/multiplayer/{{options.announcer}}_{team}_wins.mp3");
+        command(&mut a, &format!("sound \"{word}\""));
+        assert_eq!(heard(&a, &format!("female_{team}_wins.mp3")), 1);
+    }
     // (She has no word for it yet, and nobody is told that a file is missing.)
-    command(&mut a, "sound \"assets/sounds/multiplayer/{options.announcer}_green_wins.mp3\"");
-    assert_eq!(heard(&a, "female_green_wins.mp3"), 0);
+    command(&mut a, "sound \"assets/sounds/multiplayer/{options.announcer}_orange_captured.mp3\"");
+    assert_eq!(heard(&a, "female_orange_captured.mp3"), 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
