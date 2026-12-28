@@ -100,8 +100,8 @@ back at its own, at one of **Anyone** only when somebody stands on all of those,
 Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Feed`, `Status`,
 `Board` and `Menu`, and the LogicStates `Match`, `Red knows` and `Blue knows`), navigation, a line in `game/data/arenas.txt`, and if you like a picture for the menu beside it (`maps/<name>.png`, 1600 by 900). With props called
 `Orange flag` and `Avocado flag` it can be played for the flags: a Prop drawn as a sprite, 90 by 90, with
-`assets/sprites/multiplayer/orange_flag_coin.png` (`avocado_flag_coin.png`) and the property `coin`, the colour of its edge (`[226, 112, 20]`,
-`[164, 172, 72]`). It turns as every pickup does, its middle 50 above the floor. For the package to have it, one arena needs a LogicCommand
+`assets/sprites/multiplayer/orange_flag_coin.png` (`avocado_flag_coin.png`) and the property `coin`, the colour of its edge (`[245, 232, 197]`).
+It turns as every pickup does, its middle 50 above the floor. For the package to have it, one arena needs a LogicCommand
 that says `map <name>`.
 
 **For some matches only**: a LogicRelay called `Flags on` is triggered when a match for the flags begins, and one called

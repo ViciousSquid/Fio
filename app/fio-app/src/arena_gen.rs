@@ -2934,7 +2934,7 @@ impl Arena {
                     } else {
                         ("Orange flag", "orange")
                     };
-                    let rim = if blue { [164, 172, 72] } else { [226, 112, 20] };
+                    let rim = [245, 232, 197];
                     let sprite = format!("assets/sprites/multiplayer/{file}_flag_coin.png");
                     // (A coin as every pickup is, nearly as tall as a player.)
                     let more = vec![
