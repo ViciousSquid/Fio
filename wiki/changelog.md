@@ -40,7 +40,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Bots shoot at a person's pace.** They waited 1.5 seconds between two shots, with any weapon. Now they click as fast as a quick person with the pistol or their mouth, four times a second or so, and never quite the same twice. The shotgun and the rocket launcher take them 0.4 seconds, as they do you. Your own monsters can do it too: **Shoots every**, in the property editor. Example: `0.5`.
 - **Flying bots spit as others shoot.** They flew right up to an enemy and only bit. Now each learns by practice from how far it does best, near or far, and a bite no longer stops it from spitting. Your own flying monsters can stay off too: **Keeps off**, in the property editor. Example: `250`. At 0, where it starts, they come close as before.
 - **Player shadows** (on trial, off by default): type `playershadows` in the console, or put `playershadows = True` under `[Renderer]` in `settings.ini`. Players and monsters then throw shadows.
-- **Characters no longer shine in dark places**: lamps behind or above them light them less.
+- **Players and monsters are lit like walls**: a lamp lights the side that faces it and nothing else, and its shadows fall on them. Whoever stands in the dark is hidden.
 - **Blood stays red** on dark walls, where it looked black.
 - **Spit splats**: the ball a flying monster or a flyer spits leaves a large neon-green splat on what it hits, bumpy and full of bubbles, round corners too. It stays 10 seconds, then eats itself away in 3.
 - **Mended (macOS): the View menu had wrong names.** Display was called Scene Hierarchy, and Save Layout and Restore Layout were there twice.

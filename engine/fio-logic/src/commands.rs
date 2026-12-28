@@ -176,7 +176,7 @@ pub const MAP_MAY: &[&str] = &[
 /// `USER_ONLY_COMMANDS`: what only the user may: it writes a file or a
 /// setting, ends the program or the Play, waits for the user's hand, or takes
 /// away what the console has told them.
-pub const USER_ONLY: [&str; 17] = [
+pub const USER_ONLY: [&str; 18] = [
     // (What the player has is theirs.)
     "achievements",
     // (It records the navigation of the user's own map.)
@@ -189,6 +189,7 @@ pub const USER_ONLY: [&str; 17] = [
     "r_renderer",
     "phys_mode",
     "vsync",
+    "playershadows",
     "r_vsync",
     "quit",
     "botdebug",

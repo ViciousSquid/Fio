@@ -327,7 +327,7 @@ impl App {
             "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
             "reflections" => self.cmd_reflections(a),
             // (The user's own setting wins over a map's.)
-            "playershadows" => self.cmd_player_shadows(a, from_map),
+            "playershadows" => self.cmd_player_shadows(a),
             "radiosity" if from_map && self.scene.radiosity_by_hand() => {}
             "radiosity" => self.cmd_radiosity(a),
             "decalfade" => self.cmd_decalfade(a),
@@ -572,7 +572,10 @@ impl App {
 
     fn cmd_map(&mut self, a: &str) {
         if a.is_empty() {
-            return self.log("Warning", "Usage: map <mapname>, or in a game: map <mapname> with <kit>");
+            return self.log(
+                "Warning",
+                "Usage: map <mapname>, or in a game: map <mapname> with <kit>",
+            );
         }
         match self.guest(a) {
             Some(Ok(source)) => return self.map_found(source),
@@ -596,7 +599,11 @@ impl App {
         let source = match self.find_map(&format!("maps/{name}")) {
             Source::File(p) if p == path => Source::File(path.clone()),
             other => {
-                let next = if self.map_command { self.still_guest(other) } else { other };
+                let next = if self.map_command {
+                    self.still_guest(other)
+                } else {
+                    other
+                };
                 return self.map_found(next);
             }
         };
@@ -607,7 +614,11 @@ impl App {
         if !inside {
             return self.log("Error", format!("map: '{name}' not found"));
         }
-        let next = if self.map_command { self.still_guest(source) } else { source };
+        let next = if self.map_command {
+            self.still_guest(source)
+        } else {
+            source
+        };
         self.map_found(next);
     }
 

@@ -1362,7 +1362,7 @@ follows its entity by UUID through Stop.
   plain flyer in blue. **Rust only** as well: a walking player or monster can
   have a flyer's trail (`trail`), a picture above its head (`above`) and shoot
   faster (`fire_scale`; `firing`). Monsters and players are lit where they
-  stand, each pixel by itself, unless a monster's `lit_by_world` is false
+  stand, each pixel by itself and by the walls' own rule (dark is dark), unless a monster's `lit_by_world` is false
   (owner; 3.6 draws them bright). What dies sinks into its remains, and an
   Angel goes in on itself and leaves none (`Sinking`, `Imploding`: looks
   only, the body is there at once). A pickup can be of the type `event`,

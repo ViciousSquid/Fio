@@ -555,10 +555,8 @@ fn water_light(wp: vec3<f32>, across: vec2<f32>, fine: bool) -> vec3<f32> {
 }
 // The light on a body: a monster or a player. Each pixel is lit where it is
 // in the world, so that the shadow of a beam runs over whoever walks under
-// it. A picture has its own shading and no depth: it is taken as rounded,
-// and a light is only half as strong from behind it as from the front.
-// Never quite dark, so that nobody is lost in a shadow.
-const BODY_LEAST: f32 = 0.09;
+// it. It gets what a wall there would get and no more: whoever stands in the
+// dark is hidden. A picture has no depth: it is taken as rounded.
 fn body_normal(i: SO) -> vec3<f32> {
     let up = u.up.xyz;
     var front = cross(i.right, up);
@@ -566,12 +564,7 @@ fn body_normal(i: SO) -> vec3<f32> {
     if (dot(front, u.cam.xyz - i.wp) < 0.0) { front = -front; }
     return normalize(front + i.right * (i.local.x * 1.8) + up * 0.45);
 }
-// (A lamp behind it or overhead lights the floor there next to nothing: it
-// must not make a body shine in the dark.)
-fn body_turned(n: vec3<f32>, l: vec3<f32>) -> f32 {
-    let t = 0.6 + 0.4 * dot(n, l);
-    return t * sqrt(t);
-}
+fn body_turned(n: vec3<f32>, l: vec3<f32>) -> f32 { return max(dot(n, l), 0.0); }
 // How much of volume `k` there is at `wp` (`model_lamps`), its last part to
 // the power `p`.
 fn body_volume(k: i32, wp: vec3<f32>, p: f32) -> f32 {
@@ -601,7 +594,7 @@ fn body_light(i: SO, n: vec3<f32>, px: f32) -> vec3<f32> {
             let d = length(to);
             var c = lights.l[6 * k + 1].rgb * lights.l[6 * k].w * cookie_tint(k, i.wp, px) * source_fade(k, to);
             if (lights.l[6 * k + 3].w > 0.0) {
-                sum += c * body_volume(k, i.wp, 2.0);
+                sum += c * body_volume(k, i.wp, 2.0) * body_turned(n, to / max(d, 1e-6));
                 continue;
             }
             let far = lights.l[6 * k + 1].w;
@@ -612,7 +605,7 @@ fn body_light(i: SO, n: vec3<f32>, px: f32) -> vec3<f32> {
             sum += c;
         }
     }
-    return max(sum, vec3<f32>(BODY_LEAST));
+    return sum;
 }
 //#advanced
 // ... as scene light.
@@ -637,7 +630,7 @@ fn body_light_hd(i: SO, n: vec3<f32>, px: f32) -> vec3<f32> {
             let to = light_from(k, i.wp);
             let lin = lights.l[6 * k + 5].rgb;
             if (lights.l[6 * k + 3].w > 0.0) {
-                sum += lin * body_volume(k, i.wp, 4.4) * pow(source_fade(k, to), 2.2);
+                sum += lin * body_volume(k, i.wp, 4.4) * pow(source_fade(k, to), 2.2) * body_turned(n, to / max(length(to), 1e-6));
                 continue;
             }
             let d = length(to);
@@ -651,7 +644,7 @@ fn body_light_hd(i: SO, n: vec3<f32>, px: f32) -> vec3<f32> {
             sum += c;
         }
     }
-    return max(sum, to_lin(vec3<f32>(BODY_LEAST)));
+    return sum;
 }
 //#both
 // `sprite.frag` for an ordinary sprite; `PICKUP_FRAGMENT` for a pickup:
