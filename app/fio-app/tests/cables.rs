@@ -318,3 +318,39 @@ fn the_tables_do_not_grow_with_it() {
         s.pools.tris.data.len()
     );
 }
+
+/// A cable that sways turns in Play about its two ends, and no other does;
+/// nothing is made again for it, and with Play over all hang as they did.
+#[test]
+fn a_cable_sways_in_play_and_is_never_made_again() {
+    let mut ed = editor(MAP);
+    set(&mut ed, "p0", "cable_tension", Value::Float(0.4));
+    set(&mut ed, "p0", "cable_sway", Value::Float(0.5));
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    let made = s.cables_made;
+    assert!(!s.sway_cables(None), "it hangs still while editing");
+    let at = |s: &Scene| -> Vec<[u32; 3]> {
+        let t = s.triangles();
+        t.iter().flatten().map(|v| [v[0], v[1], v[2]].map(f32::to_bits)).collect()
+    };
+    let still = at(&s);
+    let was = s.generation;
+    assert!(s.sway_cables(Some(1.0)));
+    assert!(s.generation > was);
+    let one = at(&s);
+    assert!(s.sway_cables(Some(1.4)));
+    let two = at(&s);
+    let moved = |a: &[[u32; 3]], b: &[[u32; 3]]| a.iter().zip(b).filter(|(a, b)| a != b).count();
+    let of = |id: &str| {
+        let h = handle(&ed.world, id);
+        3 * s.cables_drawn().find(|c| c.0 == h.slot).unwrap().2
+    };
+    for (a, b) in [(&still, &one), (&one, &two)] {
+        let n = moved(a, b);
+        assert!(n > of("p0") / 2 && n <= of("p0"), "{n} of {}", of("p0"));
+    }
+    assert_eq!(s.cables_made, made);
+    assert!(s.sway_cables(None));
+    assert!(at(&s) == still && !s.sway_cables(None));
+}
