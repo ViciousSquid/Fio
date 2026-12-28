@@ -8,7 +8,7 @@
 
 use crate::nav_bar::{Button, BUTTON, DIM, EDGE, NOTE_GROUND, ON};
 use crate::nav_draw::Space;
-use crate::procedural_ui::{drawing, id};
+use crate::procedural_ui::{drawing, hue, id};
 use crate::{qt, App};
 use egui::{pos2, vec2, Align2, Color32, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke, Ui};
 use fio_app::arena_gen::{self, Arena, Fit, BLOCK, PREFABS, STOREY};
@@ -153,6 +153,30 @@ impl App {
             library: self.ui.sections3.library,
             ..Default::default()
         };
+    }
+
+    /// The whole arena in the 3D view, from outside and above, where its
+    /// sections can be told apart and taken hold of.
+    pub(crate) fn see_sections(&mut self) {
+        let Some(a) = &self.ui.sections3.arena else {
+            return;
+        };
+        let all = a.sections().into_iter().filter_map(|i| a.bounds(i));
+        let Some((lo, hi)) = all.reduce(|a, b| {
+            (
+                [0, 1, 2].map(|k| a.0[k].min(b.0[k])),
+                [0, 1, 2].map(|k| a.1[k].max(b.1[k])),
+            )
+        }) else {
+            return;
+        };
+        let mid = [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5);
+        let far = (hi[0] - lo[0]).max(hi[2] - lo[2]) * 0.78;
+        let off = [far * 0.62, far * 1.05, far * 0.62];
+        self.cam.pos = [0, 1, 2].map(|k| (mid[k] + off[k]) as f32);
+        self.cam.yaw = (-off[2]).atan2(-off[0]) as f32;
+        self.cam.pitch = (-off[1]).atan2(off[0].hypot(off[2])) as f32;
+        self.request_redraw();
     }
 
     /// Undo and redo take the sections along.
@@ -623,7 +647,16 @@ impl App {
                 fill(&p, space, b, faint(ON, 0.10));
                 edges(&p, space, b, Stroke::new(2.2, ON));
             } else {
-                edges(&p, space, b, Stroke::new(1.0, faint(QUIET, 0.55)));
+                // In the picture's colours, to tell them apart.
+                let [r, g, b2] = hue(a.areas[i].kind).map(|v| v as u8);
+                let c = Color32::from_rgb(r, g, b2);
+                fill(
+                    &p,
+                    space,
+                    b,
+                    faint(c, if space.is_3d() { 0.10 } else { 0.07 }),
+                );
+                edges(&p, space, b, Stroke::new(1.0, faint(c, 0.75)));
             }
         }
         if let Some(t) = s

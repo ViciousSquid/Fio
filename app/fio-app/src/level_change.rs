@@ -237,6 +237,7 @@ impl App {
                 self.ui.generated = Some(self.ed.undo_serial());
                 if let Some((arena, params)) = self.ui.sections3.coming.take() {
                     self.keep_sections(arena, params);
+                    self.see_sections();
                 }
                 self.say(ToastLevel::Success, "Generated map loaded (not saved yet)".into());
             }

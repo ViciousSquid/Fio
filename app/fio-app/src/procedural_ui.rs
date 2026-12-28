@@ -128,6 +128,17 @@ impl Flow {
 
 /// The arena from a corner above it, a block's floor over the next: within
 /// (0, 0) to (1, 1).
+/// What colour a kind of area has, in the picture and in the views.
+pub(crate) fn hue(kind: Kind) -> [f32; 3] {
+    match kind {
+        Kind::Atrium => [236.0, 150.0, 62.0],
+        Kind::Hall => [132.0, 158.0, 196.0],
+        Kind::Vault => [150.0, 142.0, 190.0],
+        Kind::Corridor => [110.0, 176.0, 164.0],
+        Kind::Stairs => [150.0, 196.0, 132.0],
+    }
+}
+
 pub(crate) fn drawing(arena: &Arena, marks: &[(Mark, (i32, i32, i32))]) -> Picture {
     let flat = |x: f32, y: f32, z: f32| pos2((x - z) * 0.866, (x + z) * 0.5 - y);
     let high = |s: i32, h: i32| (s as f32 * 1.25 + h as f32 / STOREY as f32) * 1.7;
@@ -141,13 +152,7 @@ pub(crate) fn drawing(arena: &Arena, marks: &[(Mark, (i32, i32, i32))]) -> Pictu
     let mut picture: Vec<([Pos2; 4], Color32)> = Vec::new();
     for (&at, &(area, cell)) in order {
         let (x, z) = (at.0 as f32, at.2 as f32);
-        let hue = match arena.areas[area].kind {
-            Kind::Atrium => [236.0, 150.0, 62.0],
-            Kind::Hall => [132.0, 158.0, 196.0],
-            Kind::Vault => [150.0, 142.0, 190.0],
-            Kind::Corridor => [110.0, 176.0, 164.0],
-            Kind::Stairs => [150.0, 196.0, 132.0],
-        };
+        let hue = hue(arena.areas[area].kind);
         let by = 0.62 + 0.38 * at.1 as f32 / top.max(1) as f32;
         let corners = |low: [f32; 4]| {
             let [a, b, c, d] = low;
@@ -605,12 +610,14 @@ impl App {
             return;
         }
         let at = pos2(view.max.x - CARD.x - 12.0, under + 12.0);
+        // (All of it is in the view, though the picture be smaller.)
+        let high = (view.max.y - 12.0 - at.y).clamp(190.0, CARD.y);
         let (mut accept, mut again) = (false, false);
         egui::Area::new(id("card"))
             .order(egui::Order::Middle)
             .fixed_pos(at)
             .show(ctx, |ui| {
-                let (r, _) = ui.allocate_exact_size(CARD, Sense::click_and_drag());
+                let (r, _) = ui.allocate_exact_size(vec2(CARD.x, high), Sense::click_and_drag());
                 let Some(rolled) = &self.ui.procedural.rolled else {
                     return;
                 };
@@ -623,7 +630,8 @@ impl App {
                     egui::StrokeKind::Inside,
                 );
                 let side = CARD.x - 24.0;
-                let picture = Rect::from_min_size(r.min + vec2(12.0, 10.0), vec2(side, 258.0));
+                let picture =
+                    Rect::from_min_size(r.min + vec2(12.0, 10.0), vec2(side, high - 86.0));
                 rolled.picture.paint(&p, picture);
                 p.text(
                     pos2(r.center().x, picture.max.y + 12.0),
