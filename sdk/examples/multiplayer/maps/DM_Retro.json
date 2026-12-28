@@ -248398,7 +248398,8 @@
      0.0,
      200.0,
      0.0
-    ]
+    ],
+    "stops_music": true
    },
    "io_connections": []
   },

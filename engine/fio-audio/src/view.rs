@@ -249,6 +249,11 @@ impl AudioView {
         self.tracked.len()
     }
 
+    /// Whether the owner's loop goes on.
+    pub fn plays(&self, owner: u64) -> bool {
+        self.tracked.contains_key(&owner)
+    }
+
     /// `begin_level(things)`: the level's speaker files, loaded now.
     pub fn begin_level<'a>(&mut self, sound_files: impl IntoIterator<Item = &'a str>) -> usize {
         self.library.begin_level(sound_files)

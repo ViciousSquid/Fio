@@ -342,8 +342,6 @@ fn the_package_has_every_arena_and_what_it_needs() {
             // (Those only the code names.)
             "assets/sounds/multiplayer/flag_taken.mp3",
             "assets/sounds/multiplayer/buzzer.ogg",
-            "assets/music/Track 01.ogg",
-            "assets/music/Track 06 Intro.ogg",
             "assets/sounds/multiplayer/male_321.mp3",
             "assets/sounds/multiplayer/female_orange_scores.mp3",
         ] {

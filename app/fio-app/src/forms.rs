@@ -4912,9 +4912,17 @@ pub fn thing_before(kind: &str) -> &'static [Field] {
         Class::Light => LIGHT,
         Class::LightVolume => TEXTURE_ROWS,
         Class::Portal => PORTAL,
-        Class::Other if matches!(token(kind).as_str(), "decal" | "speaker") => {
-            &[Field::AttachMover]
-        }
+        Class::Other if token(kind) == "decal" => &[Field::AttachMover],
+        Class::Other if token(kind) == "speaker" => &[
+            Field::AttachMover,
+            Field::Check {
+                key: "stops_music",
+                label: "Stops other music",
+                default: false,
+                invert: false,
+                tip: "While you are near this Speaker, the music of the game comes to its end. It begins again as you leave.\nAttached to a lift, it does so for whoever stands in the lift. Needs Looping.\nExample: elevator music in a map with a song of its own.",
+            },
+        ],
         Class::Other if token(kind) == "effect" => EFFECT,
         _ => &[],
     }
