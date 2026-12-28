@@ -1,12 +1,12 @@
-//! Advanced, made when someone picks it and not before (owner: "Make Classic
-//! independent. Do not construct the Advanced pipeline unless it is selected
-//! and supported. A failure to initialise Advanced should never prevent
-//! Classic from starting.").
+//! Full lighting ("Advanced" here), made when it is asked for and not before,
+//! so that a card that is not up to it, or a driver that refuses a part of it,
+//! never keeps Fio from drawing.
 //!
-//! [`Gfx`] is Classic. All that is Advanced's alone is in [`Advanced`], in
+//! [`Gfx`] by itself lights simply ("Classic" here, from when these were two
+//! renderers). All that is full lighting's alone is in [`Advanced`], in
 //! the `Both`s of the passes, and in the shadow maps' `SunMap`; there is none
-//! of it until [`Gfx::set_renderer`] is asked for it on a card that meets its
-//! needs (`card::ADVANCED`). Then
+//! of it until [`Gfx::set_lighting`] is asked for it on a card that meets its
+//! needs (`card::FULL_LIGHTING`). Then
 //!
 //! 1. everything but its pipelines is made at once, and asked whether the
 //!    card took it (`later::asked`);
@@ -21,11 +21,11 @@
 //! what goes wrong is noted by the card's callbacks ([`Trouble`]), and the app
 //! makes the graphics again, with Classic (`App::graphics_again`).
 //!
-//! Advanced has no lesser forms and nothing in it to fall back on: Classic is
-//! what it falls back on.
+//! What it draws, and how finely, are the rows' (`graphics.rs`); simple
+//! lighting is what it falls back on.
 
 use super::*;
-use fio_app::renderers::Renderer;
+use fio_app::quality::Lighting;
 
 /// What there is of Advanced beside the passes' own.
 pub struct Advanced {
@@ -210,15 +210,15 @@ fn ground(name: &str) -> bool {
 }
 
 impl Gfx {
-    /// Draw the 3D view with `r`: Classic from the next frame on; Advanced
-    /// too if it is made, else once it is. ([`Gfx::renderer`]: what draws
+    /// Light the 3D view as `r`: Classic from the next frame on; Advanced
+    /// too if it is made, else once it is. ([`Gfx::lighting`]: what draws
     /// now.)
-    pub fn set_renderer(&mut self, r: Renderer) {
+    pub fn set_lighting(&mut self, r: Lighting) {
         if self.trouble.said().is_some() {
             return; // (nothing more is made on it)
         }
         self.wanted = r;
-        if r == Renderer::Classic {
+        if r == Lighting::Simple {
             return self.show(r);
         }
         if self.advanced.is_none() {
@@ -232,11 +232,12 @@ impl Gfx {
         }
     }
 
-    pub fn wanted(&self) -> Renderer {
+    pub fn wanted(&self) -> Lighting {
         self.wanted
     }
 
     /// Whether there is anything of Advanced's.
+    #[cfg(test)]
     pub fn has_advanced(&self) -> bool {
         self.advanced.is_some()
     }
@@ -244,21 +245,19 @@ impl Gfx {
     /// Whether Advanced is asked for and not all there yet: the frames go on
     /// till it is.
     pub fn settling(&self) -> bool {
-        self.wanted == Renderer::Advanced && self.advanced.as_ref().is_some_and(|a| !a.whole)
+        self.wanted == Lighting::Full && self.advanced.as_ref().is_some_and(|a| !a.whole)
     }
 
-    fn show(&mut self, r: Renderer) {
-        let advanced = r == Renderer::Advanced;
+    fn show(&mut self, r: Lighting) {
+        let advanced = r == Lighting::Full;
         // (After a trouble all that follows is noted: `Trouble::note`.)
         let lost = self.trouble.any.load(Ordering::Acquire);
         self.trouble
             .advanced
             .store(advanced || lost, Ordering::Release);
-        if self.renderer != r {
-            self.renderer = r;
+        if self.lighting != r {
+            self.lighting = r;
             self.free_antialias();
-            // Each renderer's own anisotropy (Classic 2x..4x, Advanced 8x..16x).
-            self.set_anisotropy(self.anisotropy_setting);
         }
     }
 
@@ -279,12 +278,12 @@ impl Gfx {
         }
         a.whole = a.later.ready(|_| true);
         let ready = a.whole || (!has_ground && a.later.ready(|name| !ground(name)));
-        if ready && self.renderer != Renderer::Advanced {
+        if ready && self.lighting != Lighting::Full {
             self.news = Some(Ok(()));
         }
         self.show(match ready {
-            true => Renderer::Advanced,
-            false => Renderer::Classic,
+            true => Lighting::Full,
+            false => Lighting::Simple,
         });
     }
 
@@ -293,7 +292,7 @@ impl Gfx {
     pub fn finish_advanced(&mut self, has_ground: bool) {
         while self.settling() {
             self.settle(has_ground);
-            if self.renderer == Renderer::Advanced && !self.hd_set.wait {
+            if self.lighting == Lighting::Full && !self.hd_set.wait {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -302,8 +301,8 @@ impl Gfx {
 
     /// Classic goes on, all of Advanced's goes, and the app is told why.
     fn advanced_failed(&mut self, why: &str) {
-        self.wanted = Renderer::Classic;
-        self.show(Renderer::Classic);
+        self.wanted = Lighting::Simple;
+        self.show(Lighting::Simple);
         self.let_go();
         let _ = self.device.poll(wgpu::PollType::Poll);
         if self.trouble.said().is_some() {
@@ -315,17 +314,17 @@ impl Gfx {
         // (What a card lacks is said as a whole sentence already.)
         let here = self
             .advanced_unmet()
-            .map(|why| fio_app::renderers::not_here(&why));
+            .map(|why| fio_app::quality::not_here(&why));
         // (What wgpu or the driver said is for the log.)
         let plain = match why == crate::later::FULL {
             true => why,
             false => "the graphics card or its driver refused a part of it",
         };
         if here.is_none() {
-            eprintln!("fio-app: Advanced was refused: {why}");
+            eprintln!("fio-app: full lighting was refused: {why}");
         }
         self.news = Some(Err(here.unwrap_or_else(|| {
-            format!("The Advanced renderer could not be started: {plain}. Classic is used.")
+            format!("Full lighting could not be started: {plain}. Simple lighting is used.")
         })));
     }
 
@@ -345,7 +344,7 @@ impl Gfx {
 
     /// What of Advanced's needs this card does not meet.
     fn advanced_unmet(&self) -> Option<String> {
-        fio_app::card::advanced_unmet(&self.adapter, &self.device.limits())
+        fio_app::card::full_unmet(&self.adapter, &self.device.limits())
     }
 
     /// Make all of it but the pipelines, and have threads make those.
@@ -372,7 +371,7 @@ impl Gfx {
         }
         let a = self.advanced.as_ref().expect("just made");
         crate::gfx_start::advanced(&a.later, |name| !ground(name));
-        crate::later::load_time("Advanced, but for its pipelines", began);
+        crate::later::load_time("full lighting, but for its pipelines", began);
         Ok(())
     }
 
@@ -395,7 +394,7 @@ impl Gfx {
             hd: true,
             format: HDR_FORMAT,
             depth_format: DEPTH_FORMAT,
-            card: fio_app::card::Classic::ALL,
+            card: fio_app::card::Fits::ALL,
         };
         if let Some(fault) = self.fault {
             fault.bring_about(&b);
@@ -519,7 +518,7 @@ impl Gfx {
     /// Whether Advanced's material maps are still arriving, or it is itself
     /// still being made.
     pub fn materials_loading(&self) -> bool {
-        let shown = self.renderer == Renderer::Advanced;
+        let shown = self.lighting == Lighting::Full;
         self.settling()
             || (shown
                 && self

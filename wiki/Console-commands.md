@@ -21,7 +21,7 @@ A command that changes a running Play takes effect between two ticks.
 
 A [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entity's `RunCommand` input queues a console command. Two rules apply to those:
 
-* These names are refused, since they are for a person only: `bind`, `botdebug`, `condump`, `monsterdebug`, `phys_mode`, `pick`, `play`, `quit`, `r_nativekiosk`, `r_renderer`, `r_vsync`, `stop`, `vsync`.
+* These names are refused, since they are for a person only: `bind`, `botdebug`, `condump`, `monsterdebug`, `phys_mode`, `pick`, `play`, `quit`, `r_nativekiosk`, `r_quality`, `r_renderer`, `r_vsync`, `stop`, `vsync`.
 * Commands that normally save a setting to `settings.ini` (`hudopacity`, `hudfade`, `fps`) apply it for the session only.
 
 ### Argument conventions
@@ -318,9 +318,10 @@ Saves live in `saves/` in Fio's folder (or your user folder, when that cannot be
 | --- | --- | --- | --- |
 | `r_list` | | none | Prints the active renderer and the current shadow, water, view distance, fog and ambient settings. |
 | `r_info` | | none | Identical to `r_list`. |
-| `r_renderer` | | `[name]` | With no argument lists the renderers and marks the active one. With a name switches to it at once: `Classic` or `Advanced`. `Advanced` is the renderer 3.6 called `HD_High`, and that name still works. User-only. **F11** steps through the renderers. See [HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer). |
-| `r_parallax` | | `[scale]` | *New in 4.0.* Advanced: the depth of parallax mapping, times each texture's own (`0` off, `1` the default, at most `4`). Saved as `[Renderer] parallax`. |
-| `r_lodbias` | `image_lodbias` | `[bias]` | *New in 4.0.* Advanced: texture sharpness, -16 to 16; negative is sharper, positive blurrier. Saved as `[Renderer] lodbias`. |
+| `r_quality` | | `[auto\|low\|medium\|high\|ultra]` | *New in 4.0.* How much is drawn. `low` is the least there is, for the weakest graphics; `auto` is what suits this computer. Saved as `[Renderer] quality`. With no argument tells the level. User-only. Example: `r_quality low`. |
+| `r_renderer` | | none | *4.0:* There is one renderer; how much it draws is `r_quality`. |
+| `r_parallax` | | `[scale]` | *New in 4.0.* Full lighting: the depth of parallax mapping, times each texture's own (`0` off, `1` the default, at most `4`). Saved as `[Renderer] parallax`. |
+| `r_lodbias` | `image_lodbias` | `[bias]` | *New in 4.0.* Full lighting: texture sharpness, -16 to 16; negative is sharper, positive blurrier. Saved as `[Renderer] lodbias`. |
 | `r_presentation` | | `[reset]` | Prints the frame timings of Fio's window. `reset` clears them. |
 | `r_nativekiosk` | | `[on\|off\|toggle]` | Keeps the `[Kiosk] native_surface` setting of 3.6 and changes nothing else: 4.0 always presents straight to its window. User-only. See [Native Kiosk Presentation](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation). |
 | `phys_mode` | | `[off\|soma]` | Physics for Play, from the next Play: the Settings window's **Physics**. No argument says which. User-only. |
@@ -355,7 +356,7 @@ How the fog band is worked out: an un-pinned start is 60% of the view distance a
 | `sg` | | none | Play only. Toggles the [spatial grid](https://github.com/ViciousSquid/Fio/wiki/Spatial-Grid) overlay. |
 | `showcollision` | `collisionvis`, `collision`, `collisions` | `[on\|all\|off\|mesh\|aabb\|toggle]` | Draws the models' and entities' collision: `on` or `all` shows both kinds, `mesh` shows mesh collision triangles, `aabb` shows AABB boxes, `off` hides them. `toggle` or no argument cycles `off → all → mesh → aabb`. AABB boxes are yellow and mesh triangles cyan. Works in the editor and in Play. |
 | `hitboxes` | | `[on\|off\|toggle]` | Play only. Outlines every shootable monster's actual hit sphere (what player shots and melee test) in pink. |
-| `reflections` | | `[on\|off\|toggle]` | Turns every screen-space reflection (water, wet [decals](https://github.com/ViciousSquid/Fio/wiki/Decals), *in 4.0* also Advanced's surfaces) on or off. On, they still fade with distance. Works in the editor and in Play. |
+| `reflections` | | `[on\|off\|toggle]` | Turns every screen-space reflection (water, wet [decals](https://github.com/ViciousSquid/Fio/wiki/Decals), *in 4.0* also every shiny surface in full lighting) on or off. On, they still fade with distance. Works in the editor and in Play. |
 | `playershadows` | | `[on\|off\|toggle]` | *New in 4.0.* Players and monsters throw their own shape as a shadow, away from each lamp near them. Off by default. Works in the editor and in Play, and is saved: `playershadows = True` under `[Renderer]` in `settings.ini`. Example: `playershadows` switches it. |
 | `decalfade` | | `[distance]` | How far from the camera wet decals reflect: fully to two thirds of the distance, fading to none at it. `0` turns decal reflections off. Default 1536. No argument prints the current value. |
 | `missing` | | `[clear]` | Lists every file asked for this session and not found: kind, path, what wanted it and how often. `missing clear` forgets them, so each is reported again. See [Missing Files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files). |

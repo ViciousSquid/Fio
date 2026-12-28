@@ -9,10 +9,10 @@
 //! platform difference allowed); elsewhere it is drawn in the window.
 
 use super::*;
-use crate::ui::{CAMERA_TIP, RENDERER_TIP};
+use crate::ui::{CAMERA_TIP, QUALITY_TIP};
 use fio_app::brush_shapes::Display;
 use fio_app::native_menu::{tidy, Node};
-use fio_app::renderers::{Renderer, RENDERERS};
+use fio_app::quality::{Quality, LEVELS};
 use fio_sim::play_camera::CameraMode;
 
 /// What an item does. `Todo` items are shown disabled.
@@ -66,8 +66,8 @@ pub(super) enum A {
     /// The Surface Inspector (`toggle_surface_inspector`).
     SurfaceInspector,
     Autocaulk,
-    /// View > Renderer.
-    Renderer(Renderer),
+    /// View > Quality; None: Automatic.
+    Quality(Option<Quality>),
     /// View > Display.
     Display(Display),
     /// View > Camera: Play's.
@@ -264,10 +264,17 @@ const THUMBNAILS: &[Item] = &[
     check("Smallest", "", A::Thumb(2), ""),
 ];
 
-const fn renderer(r: Renderer) -> Item {
-    check(r.name(), "", A::Renderer(r), RENDERER_TIP)
+const fn quality(q: Quality) -> Item {
+    check(q.name(), "", A::Quality(Some(q)), QUALITY_TIP)
 }
-const RENDERER: &[Item] = &[renderer(RENDERERS[0]), renderer(RENDERERS[1])];
+const QUALITY: &[Item] = &[
+    check("Automatic", "", A::Quality(None), QUALITY_TIP),
+    Item::Sep,
+    quality(LEVELS[0]),
+    quality(LEVELS[1]),
+    quality(LEVELS[2]),
+    quality(LEVELS[3]),
+];
 
 const fn display(d: Display) -> Item {
     check(d.name(), "", A::Display(d), "")
@@ -303,7 +310,7 @@ const EDITOR_STREAMING: &[Item] = &[
 ];
 
 const VIEW: &[Item] = &[
-    Item::Sub("Renderer", RENDERER),
+    Item::Sub("Quality", QUALITY),
     Item::Sub("Display", DISPLAY),
     Item::Sub("Camera", CAMERA),
     Item::Sep,
@@ -313,7 +320,7 @@ const VIEW: &[Item] = &[
         "HD preview",
         "",
         A::HdPreview,
-        "With the Advanced renderer: draw the editor's 3D view with it too. Play always is.",
+        "With full lighting: the editor's 3D view has it too. Play always has.",
     ),
     Item::Sep,
     check("Asset Browser", "", A::AssetBrowser, "Toggle Asset Browser"),
@@ -800,13 +807,14 @@ impl App {
                         } else {
                             resp
                         };
-                        let resp =
-                            if matches!(act, A::Renderer(_) | A::Camera(_) | A::EditorStreaming(_))
-                            {
-                                resp.on_hover_text(*tip)
-                            } else {
-                                resp
-                            };
+                        let resp = if matches!(
+                            act,
+                            A::Quality(_) | A::Camera(_) | A::EditorStreaming(_)
+                        ) {
+                            resp.on_hover_text(*tip)
+                        } else {
+                            resp
+                        };
                         if resp.clicked() {
                             self.run(*act);
                             ui.close();
@@ -818,6 +826,17 @@ impl App {
                         b = b.shortcut_text(fio_app::platform::shown_keys(key));
                     }
                     let resp = ui.add_enabled(enabled, b);
+                    if *act == A::Settings {
+                        // (After the name, so that the names stay in line.)
+                        let name = crate::qt::text_width(
+                            ui,
+                            "Settings...",
+                            &egui::TextStyle::Button.resolve(ui.style()),
+                        );
+                        let x = resp.rect.min.x + ui.spacing().button_padding.x + name + 13.0;
+                        let colour = ui.style().interact(&resp).text_color();
+                        crate::qt::cog(ui.painter(), egui::pos2(x, resp.rect.center().y), colour);
+                    }
                     let resp = if *act == A::Todo {
                         resp.on_disabled_hover_text(NOT_YET)
                     } else if tip.is_empty() {
@@ -849,16 +868,12 @@ impl App {
             // (A map with no Big World Settings has none, and in Play it is
             // Play that streams.)
             A::EditorStreaming(_) => !playing && self.editor_stream.available(),
-            A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced,
-            // (Offered where the card can run it.)
-            A::Renderer(fio_app::renderers::Renderer::Advanced) => {
-                fio_app::renderers::advanced_here().is_ok()
-            }
+            A::HdPreview => self.lighting == fio_app::quality::Lighting::Full,
             A::SysMon
             | A::Dice
             | A::Networking
             | A::ConnectionLinks
-            | A::Renderer(_)
+            | A::Quality(_)
             | A::Display(_)
             | A::Camera(_) => true,
             A::Undo => !playing && self.ed.history.can_undo(),
@@ -886,10 +901,8 @@ impl App {
         match a {
             A::Component(m) => self.ed.manip.mode == m,
             A::EditorStreaming(on) => self.editor_stream.on() == on,
-            A::HdPreview => {
-                self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview
-            }
-            A::Renderer(r) => self.renderer == r,
+            A::HdPreview => self.lighting == fio_app::quality::Lighting::Full && self.ui.hd_preview,
+            A::Quality(q) => self.ui.settings.quality == q,
             A::Display(d) => self.ui.display == d,
             A::Camera(m) => self.ui.camera_mode == m,
             A::ConnectionLinks => self.ui.settings.prefs.show_connections,
@@ -953,8 +966,8 @@ impl App {
         }
         self.stop_cutscene_preview();
         match a {
-            A::Renderer(r) if r == self.renderer => {}
-            A::Renderer(r) => self.choose_renderer(r),
+            A::Quality(q) if q == self.ui.settings.quality => {}
+            A::Quality(q) => self.choose_quality(q),
             A::Display(d) => self.ui.display = d,
             A::Camera(m) => self.set_camera_mode(m),
             A::HdPreview => self.ui.hd_preview = !self.ui.hd_preview,
@@ -1508,16 +1521,16 @@ mod tests {
         assert_eq!(choose("View", "Opaque Triggers"), (true, Some(false)));
         assert_eq!(choose("View", "Properties/Console"), (true, Some(true)));
         assert_eq!(choose("View", "Properties/Console"), (true, Some(false)));
-        // The renderers, first of all, the one in use ticked.
+        // The levels of quality, first of all, the one chosen ticked.
         assert!(
             matches!(&at(&menus, "View")[..4], [Node::Sub(t, sub), Node::Sub(d, modes), Node::Sub(c, cams), Node::Sep]
-            if t == "Renderer" && sub.len() == RENDERERS.len() && d == "Display" && modes.len() == Display::ALL.len()
+            if t == "Quality" && sub.len() == LEVELS.len() + 2 && d == "Display" && modes.len() == Display::ALL.len()
                 && c == "Camera" && cams.len() == CameraMode::ALL.len() + 2)
         );
-        assert_eq!(choose("View", "Classic"), (true, Some(true)));
-        assert_eq!(choose("View", "Advanced"), (true, Some(false)));
-        assert_eq!(choose("View", "Advanced"), (true, Some(true)));
-        assert_eq!(choose("View", "Classic"), (true, Some(false)));
+        assert_eq!(choose("View", "Automatic"), (true, Some(true)));
+        assert_eq!(choose("View", "Low"), (true, Some(false)));
+        assert_eq!(choose("View", "Low"), (true, Some(true)));
+        assert_eq!(choose("View", "Automatic"), (true, Some(false)));
         assert_eq!(choose("Edit", "Undo"), (false, None));
         // Fio has no plugins (owner).
         assert!(!MENUS.iter().any(|(t, _)| *t == "Plugins"));

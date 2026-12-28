@@ -145,7 +145,7 @@ The same menu's **Tag** submenu marks objects with a colour (None, Red, Orange, 
 | Entry | Effect |
 |---|---|
 | Dock toggles | Show or hide the Scene Hierarchy, 3D View, 2D Views and Properties/Console docks (`P` toggles Properties/Console) |
-| HD preview | Checkable; draws the editor's 3D view with the Advanced renderer, as Play is. Enabled only with it ([HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)) |
+| HD preview | Checkable; draws the editor's 3D view with full lighting, as Play is. Enabled only with it ([HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)) |
 | Asset Browser, *Thumbnail Size* | Asset browser visibility and thumbnail size (Medium, Small, Smallest) |
 | Surface Inspector (T) | Show or hide the [Surface Inspector](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing) |
 | Visgroups / Cordon | Checkable; shows or hides the Visgroups & Cordon window |

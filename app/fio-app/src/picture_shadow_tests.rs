@@ -60,12 +60,12 @@ fn app_in(advanced: bool, picture: &str) -> Option<crate::App> {
     let mut g = open(None)?;
     g.wait_for_materials();
     if advanced {
-        g.set_renderer(Renderer::Advanced);
+        g.set_lighting(Lighting::Full);
         g.finish_advanced(true);
     }
     let mut a = app(picture, &format!("{picture}.png"), g);
     if advanced {
-        a.renderer = Renderer::Advanced;
+        a.lighting = Lighting::Full;
     }
     Some(a)
 }

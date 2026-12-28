@@ -558,7 +558,7 @@ const SHADER: &str = r#"
 
 const PICTURE_SHADER: &str = r#"
 @vertex fn sun_picture_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) tex: u32) -> Picture {
-    return Picture(m * vec4<f32>(p, 1.0), p, uv, tex_map[tex]);
+    return Picture(m * vec4<f32>(p, 1.0), p, uv, tex_slot(tex));
 }
 @fragment fn sun_picture_fs(i: Picture) {
     if (is_hole(i.uv, i.tex_id)) { discard; }

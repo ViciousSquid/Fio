@@ -1,12 +1,12 @@
 //! `[Renderer] antialiasing`, and what the console's `antialiasing X` (`aa`)
 //! takes (Rust only): none, the edge filter (FXAA) or that many samples a
-//! pixel, in both renderers. Until someone chooses, each renderer has its
-//! own as it always had: Advanced the filter, Classic nothing.
+//! pixel, however the view is lit. Until someone chooses, the level of
+//! quality has its own (`graphics.rs`).
 
 /// What was chosen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Antialias {
-    /// Fio's own look: Advanced 1, Classic 0.
+    /// The level of quality's own: at Low 0, at Ultra 4, else 1.
     #[default]
     Default,
     Off,
@@ -43,7 +43,7 @@ impl Antialias {
     /// As the console says it.
     pub fn describe(self) -> String {
         match self {
-            Antialias::Default => "default (Advanced 1, Classic 0)".into(),
+            Antialias::Default => "default (it goes by the quality)".into(),
             Antialias::Off => "0 (off)".into(),
             Antialias::Filter => "1 (edge filter)".into(),
             Antialias::Samples(n) => format!("{n} ({n} samples a pixel)"),
@@ -61,11 +61,20 @@ impl Antialias {
     }
 
     /// Whether the edge filter ends a frame; `own`: whether it does until
-    /// someone chooses (Advanced's preset; never Classic's).
+    /// someone chooses.
     pub fn filters(self, own: bool) -> bool {
         match self {
             Antialias::Default => own,
             other => other == Antialias::Filter,
+        }
+    }
+
+    /// This one, or the level's own (`row`: what `Knob::Antialiasing` came
+    /// to) until someone chooses. (The filter is `own`: [`Antialias::filters`].)
+    pub fn or_row(self, row: f32) -> Antialias {
+        match self {
+            Antialias::Default if row >= 2.0 => Antialias::Samples(row as u32),
+            other => other,
         }
     }
 

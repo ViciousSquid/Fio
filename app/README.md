@@ -15,7 +15,7 @@ The program itself: what opens when Fio is started. It puts a window, panels, a 
 |---|---|---|
 | Start-up and frames | Opens the window, loads the map, runs each frame. | `main.rs`, `loading.rs` |
 | Editor panels | Menus, toolbars, property pages, dialogs. | `ui.rs`, `props_ui.rs` |
-| 3D view | Draws the world with Classic, for low-power graphics, or Advanced, for stronger cards. | `gfx.rs`, `scene.rs`, `passes.rs` |
+| 3D view | Draws the world with one renderer that scales from low-power graphics to strong cards. | `gfx.rs`, `scene.rs`, `passes.rs` |
 | 2D views | Top, front and side, with their handles and marks. | `view2d.rs`, `view2d_tools.rs` |
 | Play | Pause menu, display, saves, sound, gamepad. | `play_ui.rs`, `hud.rs` |
 | Console and System Monitor | Typed commands, and figures of how fast Fio runs. | `console_cmds.rs`, `sysmon.rs` |

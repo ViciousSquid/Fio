@@ -79,8 +79,13 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
 @group(1) @binding(5) var tex2048: texture_2d_array<f32>;
 @group(1) @binding(8) var samp: sampler;
 // Texture id -> the layer drawn for it (`texture_id(bucket, layer)`): the
-// white layer until the texture's pixels are uploaded (textures.rs `map`).
-@group(1) @binding(9) var<storage, read> tex_map: array<u32>;
+// white layer until the texture's pixels are uploaded (textures.rs `map`);
+// and how far it has scrolled (`Textures::scrolled`). A texture, not a
+// buffer: a card may bind no more than four of those at once (card.rs).
+@group(1) @binding(9) var tex_map: texture_2d<u32>;
+fn tex_row(id: u32) -> vec4<u32> { return textureLoad(tex_map, vec2<u32>(id & 255u, id >> 8u), 0); }
+fn tex_slot(id: u32) -> u32 { return tex_row(id).x; }
+fn tex_scroll(id: u32) -> vec2<f32> { return bitcast<vec2<f32>>(tex_row(id).yz); }
 // Six rows a light (`gpu_light_row`): the four of `scene::LightRow`, then
 // derived once when the lights change: the box's half size floored at 1
 // and the radius squared; Advanced's radiance factor and whether it is
@@ -529,8 +534,9 @@ fn half(h: u32) -> f32 {
 fn clip_of(p: vec3<f32>) -> vec4<f32> { return u.vp * vec4<f32>(p - u.cam.xyz, 1.0); }
 fn vs_common(at: Placed, uv: vec2<f32>) -> VO {
     var o: VO;
-    o.pos = clip_of(at.p); o.n = at.n; o.c = at.c; o.uv = uv; o.wp = at.p;
-    o.tex_id = tex_map[at.layer];
+    o.pos = clip_of(at.p); o.n = at.n; o.c = at.c; o.wp = at.p;
+    o.uv = uv + tex_scroll(at.layer);
+    o.tex_id = tex_slot(at.layer);
     // 2: neon (FACE_NEON), lit by no lamp.
     o.unlit = select(select(0u, 1u, at.bits == 2u || at.bits == 3u), 2u, at.bits == 5u);
     // Hidden; a nodraw face (FACE_NODRAW) where those are not drawn; an
@@ -1019,13 +1025,13 @@ const TINT_SHADER: &str = r#"
 /// without, its own cell's.
 /// Advanced's has its own part, and its material maps and clouds; Classic's
 /// binds nothing it does not use (`passes::wgsl_for`).
-/// (`sun`: Classic's with a sun of its own, [`fio_app::card::Classic::sun`].)
+/// (`sun`: Classic's with a sun of its own, [`fio_app::card::Fits::sun`].)
 pub(crate) fn shader_3d(subgroups: bool, advanced: bool, sun: bool, rows: u32) -> String {
     whole_shader(SHADER, subgroups, advanced, sun, rows)
 }
 
 /// The sun's shadow map, compared through `shadow_cmp`: Advanced's, and
-/// Classic's on a card with room for it ([`fio_app::card::Classic::sun`]).
+/// Classic's on a card with room for it ([`fio_app::card::Fits::sun`]).
 const SUN_WGSL: &str = r#"
 @group(2) @binding(13) var sun_map: texture_depth_2d;
 // fioSunShadow: 1 lit .. 0 shadowed, a 5x5 tent filter in nine bilinear
@@ -1674,9 +1680,9 @@ pub struct Gfx {
     pipeline: Sampled,
     /// All that is Advanced's, once someone picks it (advanced.rs).
     advanced: Option<Box<advanced::Advanced>>,
-    /// The renderer asked for, which [`Gfx::renderer`] is once it is made;
+    /// The lighting asked for, which [`Gfx::lighting`] is once it is made;
     /// and what came of making it, for the app to tell.
-    wanted: fio_app::renderers::Renderer,
+    wanted: fio_app::quality::Lighting,
     pub news: Option<Result<(), String>>,
     /// Advanced's settings, kept for when it is made.
     hd_set: advanced::Set,
@@ -1704,6 +1710,9 @@ pub struct Gfx {
     graphics: Graphics,
     /// The console's `antialiasing`, and Classic's filter while it is on.
     antialias: fio_app::antialias::Antialias,
+    /// Whether simple lighting's picture ends with the edge filter until
+    /// someone chooses (`Knob::Antialiasing`; full lighting's preset has its).
+    edge_filter_own: bool,
     edge_filter: Option<crate::hd_post::EdgeFilter>,
     /// Classic's and Advanced's while it is samples.
     resolvers: [Option<Resolver>; 2],
@@ -1717,8 +1726,8 @@ pub struct Gfx {
     /// the main thread: a scripted run's frame clock, `fio_app::clock`).
     started: std::time::Instant,
     clock: f64,
-    /// The renderer the 3D view draws with (View > Renderer).
-    renderer: fio_app::renderers::Renderer,
+    /// How the 3D view is lit.
+    lighting: fio_app::quality::Lighting,
     /// Advanced's exposure: the base (`hd_graphics.base_exposure`, indoor,
     /// worked out when the lights change) times `2 ** EV` of the look.
     hd_exposure: f64,
@@ -1749,8 +1758,6 @@ pub struct Gfx {
     clouds: wgpu::TextureView,
     /// Classic's sky-cycle tint pass.
     tint_pipe: crate::later::RenderPipeline,
-    /// `[Renderer] anisotropy` as set (0: the renderer's default).
-    anisotropy_setting: u16,
     fill_pipe: crate::later::RenderPipeline,
     seg_pipe: crate::later::RenderPipeline,
     grid_pipe: crate::later::RenderPipeline,
@@ -1862,7 +1869,7 @@ pub struct Gfx {
     light_rows: Vec<f32>,
     lamps: Vec<bool>,
     /// What Classic has of the card.
-    card: fio_app::card::Classic,
+    card: fio_app::card::Fits,
     /// Rows of 128 lights the shaders take on this card ([`light_rows`]).
     lights_taken: u32,
     /// How much graphics memory is in use.
@@ -2088,11 +2095,13 @@ impl Cull {
 /// the texture table adds them, and their CPU copies dropped.
 pub struct TexArray {
     buckets: Arrays,
-    /// The texture table's `map` on the GPU, its capacity in entries, and
-    /// the `map_version` it holds.
-    map_buf: wgpu::Buffer,
+    /// The texture table's `map` on the GPU with how far each has scrolled
+    /// ([`MAP_WIDTH`] to a row), its capacity in entries, and the
+    /// `map_version` and the scrolls it holds.
+    map: wgpu::Texture,
     map_cap: usize,
     pub map_seen: Option<u64>,
+    scrolls_seen: u64,
     placeholder: wgpu::TextureView,
     sampler: wgpu::Sampler,
     anisotropy: u16,
@@ -2123,10 +2132,10 @@ impl TexArray {
         entries.push(wgpu::BindGroupLayoutEntry {
             binding: MAP_BINDING,
             visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only: true },
-                has_dynamic_offset: false,
-                min_binding_size: None,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Uint,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
             },
             count: None,
         });
@@ -2136,8 +2145,7 @@ impl TexArray {
         })
     }
 
-    /// Repeat, trilinear, and `anisotropy` anisotropic filtering (Classic's
-    /// `surface_anisotropy`; 1 for none).
+    /// Repeat, trilinear, and `anisotropy` anisotropic filtering (1 for none).
     fn sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::Sampler {
         device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("brush textures"),
@@ -2152,25 +2160,19 @@ impl TexArray {
     }
 
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> TexArray {
-        let anisotropy = fio_app::settings::classic_anisotropy(0);
+        let anisotropy = fio_app::settings::surface_anisotropy(0);
         let sampler = Self::sampler(device, anisotropy);
         let buckets = Arrays::new("brush textures", TEXTURE_FORMAT);
         let placeholder = buckets.array(device, 1, 1, 1).expect("a texel").view;
-        let map_cap = 256;
-        let map_buf = Self::map_buffer(device, map_cap);
-        let bind = Self::bind_group(
-            device,
-            layout,
-            &buckets.of,
-            &placeholder,
-            &sampler,
-            &map_buf,
-        );
+        let map_cap = MAP_WIDTH as usize;
+        let map = Self::map_texture(device, map_cap);
+        let bind = Self::bind_group(device, layout, &buckets.of, &placeholder, &sampler, &map);
         TexArray {
             buckets,
-            map_buf,
+            map,
             map_cap,
             map_seen: None,
+            scrolls_seen: 0,
             placeholder,
             sampler,
             bind,
@@ -2178,13 +2180,53 @@ impl TexArray {
         }
     }
 
-    fn map_buffer(device: &wgpu::Device, entries: usize) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
+    fn map_texture(device: &wgpu::Device, entries: usize) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
             label: Some("texture map"),
-            size: (entries * 4) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+            size: wgpu::Extent3d {
+                width: MAP_WIDTH,
+                height: (entries as u32).div_ceil(MAP_WIDTH),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
         })
+    }
+
+    /// Write `rows` of the map from `at` on: whole lines, or one entry.
+    /// Returns the bytes written.
+    fn write_map(&self, queue: &crate::uploads::Queue, at: u32, rows: &[[u32; 4]]) -> usize {
+        let width = (rows.len() as u32).min(MAP_WIDTH);
+        let size = wgpu::Extent3d {
+            width,
+            height: (rows.len() as u32).div_ceil(MAP_WIDTH),
+            depth_or_array_layers: 1,
+        };
+        let line = width * std::mem::size_of::<[u32; 4]>() as u32;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.map,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: at % MAP_WIDTH,
+                    y: at / MAP_WIDTH,
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(rows),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(line),
+                rows_per_image: None,
+            },
+            size,
+        );
+        std::mem::size_of_val(rows)
     }
 
     fn bind_group(
@@ -2193,7 +2235,7 @@ impl TexArray {
         buckets: &[Option<Array>],
         placeholder: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
-        map: &wgpu::Buffer,
+        map: &wgpu::Texture,
     ) -> wgpu::BindGroup {
         let mut entries: Vec<wgpu::BindGroupEntry> = buckets
             .iter()
@@ -2209,9 +2251,10 @@ impl TexArray {
             binding: SAMPLER_BINDING,
             resource: wgpu::BindingResource::Sampler(sampler),
         });
+        let map = map.create_view(&Default::default());
         entries.push(wgpu::BindGroupEntry {
             binding: MAP_BINDING,
-            resource: map.as_entire_binding(),
+            resource: wgpu::BindingResource::TextureView(&map),
         });
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("textures"),
@@ -2267,12 +2310,23 @@ impl TexArray {
             self.map_seen = Some(t.map_version);
             if t.map.len() > self.map_cap {
                 self.map_cap = t.map.len().next_power_of_two();
-                self.map_buf = Self::map_buffer(device, self.map_cap);
+                self.map = Self::map_texture(device, self.map_cap);
                 rebound = true;
             }
-            queue.write_buffer(&self.map_buf, 0, bytemuck::cast_slice(&t.map));
-            bytes += t.map.len() * 4;
+            let mut rows: Vec<[u32; 4]> = t.map.iter().map(|&slot| [slot, 0, 0, 0]).collect();
+            for &(id, [x, y]) in t.scrolled() {
+                rows[id as usize][1..3].copy_from_slice(&[x.to_bits(), y.to_bits()]);
+            }
+            // (Whole lines.)
+            rows.resize(rows.len().next_multiple_of(MAP_WIDTH as usize), [0; 4]);
+            bytes += self.write_map(queue, 0, &rows);
+        } else if self.scrolls_seen != t.scrolls_version {
+            for &(id, [x, y]) in t.scrolled() {
+                let row = [t.map[id as usize], x.to_bits(), y.to_bits(), 0];
+                bytes += self.write_map(queue, id, &[row]);
+            }
         }
+        self.scrolls_seen = t.scrolls_version;
         if rebound {
             self.bind = Self::bind_group(
                 device,
@@ -2280,7 +2334,7 @@ impl TexArray {
                 &self.buckets.of,
                 &self.placeholder,
                 &self.sampler,
-                &self.map_buf,
+                &self.map,
             );
         }
         bytes
@@ -2313,6 +2367,8 @@ impl TexArray {
 
 const SAMPLER_BINDING: u32 = 8;
 const MAP_BINDING: u32 = 9;
+/// Texture ids to a line of the map (the shaders' `tex_row`).
+const MAP_WIDTH: u32 = 256;
 
 fn make_tex(
     device: &wgpu::Device,
@@ -2761,7 +2817,7 @@ impl Card {
         let limits = fio_app::card::asked(&as_if.map_or(adapter.limits(), |l| {
             l.clone().or_worse_values_from(&adapter.limits())
         }));
-        if let Some(why) = fio_app::card::unmet(&fio_app::card::CLASSIC, &limits) {
+        if let Some(why) = fio_app::card::unmet(&fio_app::card::LEAST, &limits) {
             return Err(format!(
                 "The graphics card {} is too small for Fio: {why}",
                 adapter.get_info().name
@@ -2800,16 +2856,13 @@ impl Card {
                 said => format!("{LOST} ({said})"),
             });
         });
-        let card = fio_app::card::Classic::on(&device.limits());
+        let card = fio_app::card::Fits::on(&device.limits());
         if let Some(less) = card.told() {
             eprintln!("fio-app: {less}");
         }
         // (A test's smaller card is not this computer's.)
         if as_if.is_none() {
-            fio_app::renderers::set_advanced_here(fio_app::card::advanced_unmet(
-                &adapter,
-                &device.limits(),
-            ));
+            fio_app::quality::set_full_here(fio_app::card::full_unmet(&adapter, &device.limits()));
         }
         Ok(Card {
             instance,
@@ -2955,7 +3008,7 @@ impl Gfx {
             (lights_taken as usize * 128 * 96) as u64,
             wgpu::BufferUsages::UNIFORM,
         );
-        let card = fio_app::card::Classic::on(&device.limits());
+        let card = fio_app::card::Fits::on(&device.limits());
         let light_layout = light_layout(&device, false, card.sun);
         let cluster_buf = buffer(&device, 64, wgpu::BufferUsages::STORAGE);
         let cookies = crate::cookies::Cookies::new(&device);
@@ -3179,13 +3232,14 @@ impl Gfx {
             preset_asked: Default::default(),
             graphics: Default::default(),
             antialias: Default::default(),
+            edge_filter_own: false,
             edge_filter: None,
             resolvers: [None, None],
             no_reflections: false,
             presented: None,
             started: std::time::Instant::now(),
             clock: 0.0,
-            renderer: Default::default(),
+            lighting: Default::default(),
             hd_exposure: fio_app::hd::classic_exposure(),
             hd_base_exposure: fio_app::hd::classic_exposure(),
             view_base_exposure: fio_app::hd::classic_exposure(),
@@ -3201,7 +3255,6 @@ impl Gfx {
             look_seen: None,
             clouds,
             tint_pipe,
-            anisotropy_setting: 0,
             fill_pipe,
             seg_pipe,
             grid_pipe,
@@ -3450,7 +3503,7 @@ impl Gfx {
         }
         scene.sync_caustics();
         self.sky_time = scene.sky_time;
-        scene.want_clouds(self.wanted == fio_app::renderers::Renderer::Advanced);
+        scene.want_clouds(self.wanted == fio_app::quality::Lighting::Full);
         if let Some(noise) = scene.sky.noise.take(scene.sky.panoramas.wait) {
             self.clouds = crate::hd_env::cloud_noise(&self.device, &self.queue, &noise);
             if let Some(a) = &mut self.advanced {
@@ -3476,7 +3529,7 @@ impl Gfx {
         if let Some(t) = scene.textures.as_mut() {
             // Pixels decoded in the background since the last frame.
             t.poll();
-            if self.renderer == fio_app::renderers::Renderer::Advanced {
+            if self.lighting == fio_app::quality::Lighting::Full {
                 match self.graphics.on(Knob::MaterialMaps) {
                     true => t.share_with_maps(),
                     false => t.maps_use = (0, 0),
@@ -3488,7 +3541,7 @@ impl Gfx {
             if let Some(a) = self
                 .advanced
                 .as_mut()
-                .filter(|_| self.renderer == fio_app::renderers::Renderer::Advanced)
+                .filter(|_| self.lighting == fio_app::quality::Lighting::Full)
             {
                 n += match self.graphics.on(Knob::MaterialMaps) {
                     true => a.materials.sync(d, q, t),
@@ -3517,7 +3570,8 @@ impl Gfx {
             + scene.muzzle_lights.rows.len();
         let eyes = [self.last_cam, scene.eye2.unwrap_or(self.last_cam)];
         let look = self.last_look.filter(|_| scene.eye2.is_none());
-        let most = self.lights_taken as usize * 128;
+        let asked = self.graphics.get(Knob::LightsAtOnce) as usize;
+        let most = (self.lights_taken as usize * 128).min(asked);
         if (scene.lights).choose(eyes, look, most - others.min(most / 4)) {
             scene.lights_version += 1;
         }
@@ -3689,7 +3743,7 @@ impl Gfx {
         }
         self.probes.ready = !scene.arriving();
         // (Five views and a picture each: in Classic only water shows them.)
-        self.probes.wanted = self.renderer == fio_app::renderers::Renderer::Advanced
+        self.probes.wanted = self.lighting == fio_app::quality::Lighting::Full
             || !scene.see_through.water.is_empty();
         let probes = if self.graphics.on(Knob::Probes) {
             &scene.probes[..]
@@ -3698,7 +3752,7 @@ impl Gfx {
         };
         self.probes.sync(d, probes, self.playing, scene.epoch);
         n += self.marks.sync(d, q, &mut scene.marks);
-        let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
+        let advanced = self.lighting == fio_app::quality::Lighting::Full;
         let mut s = crate::passes::Sync {
             device: d,
             queue: q,
@@ -3755,7 +3809,7 @@ impl Gfx {
         if cookies_grown || grown {
             self.rebind_lights();
         }
-        if self.renderer == fio_app::renderers::Renderer::Advanced {
+        if self.lighting == fio_app::quality::Lighting::Full {
             self.sync_env(scene);
         }
         self.figures.before_view(drawn::now().since(before));
@@ -3907,7 +3961,7 @@ impl Gfx {
     /// Whether the 3D view is Advanced's: its Wireframe, Solid Lit and
     /// Overlay are Classic's (`render_scene`: `environment and not look`).
     fn shows_hd(&self) -> bool {
-        self.renderer == fio_app::renderers::Renderer::Advanced && self.display == Display::Textured
+        self.lighting == fio_app::quality::Lighting::Full && self.display == Display::Textured
     }
 
     /// Whether Advanced's frame is still changing on its own (the exposure
@@ -3917,7 +3971,7 @@ impl Gfx {
             .advanced
             .as_ref()
             .map(|a| &a.env)
-            .filter(|_| self.renderer == fio_app::renderers::Renderer::Advanced);
+            .filter(|_| self.lighting == fio_app::quality::Lighting::Full);
         self.shadows.pending()
             || env.is_some_and(|e| e.easing() || e.pending || e.window_moved(self.last_cam))
     }
@@ -3979,8 +4033,6 @@ impl Gfx {
         id
     }
 
-    /// Settings > Advanced > Anisotropy (`[Renderer] anisotropy`, 0 for
-    /// Default), as Classic bounds it: a new sampler only on a change.
     /// `[Renderer] shadows_enabled` and Shadow quality (`Knob::ShadowSize`).
     pub fn set_shadows(&mut self, enabled: bool, size: u32) {
         self.shadows.set_settings(enabled, size);
@@ -3996,12 +4048,10 @@ impl Gfx {
         self.shadows.set_settings(enabled, size);
     }
 
+    /// The surfaces' anisotropy ([`fio_app::settings::surface_anisotropy`]):
+    /// a new sampler only on a change.
     pub fn set_anisotropy(&mut self, setting: u16) {
-        self.anisotropy_setting = setting;
-        let a = match self.renderer {
-            fio_app::renderers::Renderer::Classic => fio_app::settings::classic_anisotropy(setting),
-            fio_app::renderers::Renderer::Advanced => fio_app::settings::hd_anisotropy(setting),
-        };
+        let a = fio_app::settings::surface_anisotropy(setting);
         let t = &mut self.textures;
         if t.anisotropy != a {
             t.anisotropy = a;
@@ -4012,15 +4062,15 @@ impl Gfx {
                 &t.buckets.of,
                 &t.placeholder,
                 &t.sampler,
-                &t.map_buf,
+                &t.map,
             );
             // The 3D view is drawn again with it.
             self.draw_again();
         }
     }
 
-    pub fn renderer(&self) -> fio_app::renderers::Renderer {
-        self.renderer
+    pub fn lighting(&self) -> fio_app::quality::Lighting {
+        self.lighting
     }
 
     /// Bytes allocated for the brush textures and for their material maps.
@@ -4051,6 +4101,12 @@ impl Gfx {
     /// Settings > Advanced's rows, when they were read or changed: what is
     /// off gives back what it held, and all is drawn again.
     pub fn set_graphics(&mut self, g: Graphics) {
+        let own = g.get(Knob::Antialiasing) == 1.0;
+        if self.edge_filter_own != own {
+            self.edge_filter_own = own;
+            self.free_antialias();
+            self.draw_again();
+        }
         let was = std::mem::replace(&mut self.graphics, g);
         if was == g {
             return;
@@ -4074,6 +4130,7 @@ impl Gfx {
         if !g.on(Knob::LensWater) {
             self.lens = None;
         }
+        self.probes.set_face_size(g.get(Knob::ProbeSize) as u32);
         // (The lamps' patterns are in their rows.)
         self.lights_seen = None;
         self.rebind_lights();
@@ -4311,7 +4368,7 @@ impl Gfx {
             while let Some(i) = self.probes.next() {
                 self.take_probe(enc, i, cam);
             }
-            if self.renderer == fio_app::renderers::Renderer::Advanced {
+            if self.lighting == fio_app::quality::Lighting::Full {
                 self.view_exposure(cam.pos.map(f64::from));
                 let probe = self.probes.nearest(cam.pos).map(|h| (&h.view, h.probe.pos));
                 if let Some(a) = self.advanced.as_mut() {
@@ -4347,13 +4404,14 @@ impl Gfx {
                 self.lights_seen,
                 self.fx_lights_seen,
                 self.look_seen,
-                self.renderer,
+                self.lighting,
             )
                 .hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) | ViewJob::Second(cam) => {
                     (
                         self.textures.map_seen,
+                        self.textures.scrolls_seen,
                         self.gui.version,
                         self.advanced.as_ref().map(|a| a.materials.version),
                     )
@@ -4595,9 +4653,10 @@ impl Gfx {
         self.shadows.through.extend(through.map(|v| v.eye));
         let hd = self.shows_hd();
         let f32v = |v: [f64; 3]| v.map(|x| x as f32);
+        let inner = self.graphics.inner_size(size);
         for (i, v) in views.iter().enumerate() {
             let slot = PORTAL_SLOT + i;
-            self.portal_target(slot, size);
+            self.portal_target(slot, inner);
             if v.dazzles() {
                 continue;
             }
@@ -4614,7 +4673,7 @@ impl Gfx {
                 clip: Some(v.clip.map(|x| x as f32)),
                 ..*cam
             };
-            self.draw_inner_view(enc, slot, &vcam, size, clear, hd);
+            self.draw_inner_view(enc, slot, &vcam, inner, clear, hd);
         }
         // (With its occlusion and reflections: the other side is to look the
         // same through the portal as from behind it.)
@@ -4641,6 +4700,7 @@ impl Gfx {
             &views,
             &pictures,
             self.clock,
+            size,
             |c| {
                 if hd {
                     fio_app::hd::display_to_scene(c.map(f64::from), e).map(|v| v as f32)
@@ -4726,6 +4786,7 @@ impl Gfx {
         // (Each comes after the one it is seen in: the first ones need no other.)
         shown.truncate(self.graphics.get(Knob::Mirrors) as usize);
         let hd = self.shows_hd();
+        let size = self.graphics.inner_size(size);
         // Every view comes after those it is seen in: backwards, before them.
         let mut slot_of = [0; MAX_MIRRORS];
         let mut free: Vec<usize> = (0..MAX_MIRRORS).rev().collect();
@@ -4795,7 +4856,7 @@ impl Gfx {
     /// it as Classic draws it in Play, whatever the renderer and display.
     fn take_probe(&mut self, enc: &mut wgpu::CommandEncoder, i: usize, cam: &Camera) {
         fio_prof::scope!("reflection probe");
-        let size = [crate::probe_gfx::FACE; 2];
+        let size = [self.probes.face_size(); 2];
         self.portal_target(PROBE_SLOT, size);
         let was = (self.playing, self.display, self.hide_nodraw);
         (self.playing, self.display, self.hide_nodraw) = (true, Display::Textured, true);
@@ -4919,7 +4980,7 @@ impl Gfx {
         let drawn = self
             .look
             .clouds
-            .filter(|c| c.set || self.renderer == fio_app::renderers::Renderer::Advanced);
+            .filter(|c| c.set || self.lighting == fio_app::quality::Lighting::Full);
         let clouds = crate::passes::atmosphere::cloud_rows(
             drawn.as_ref(),
             self.hd_preset.cloud_shadows,
@@ -5002,7 +5063,7 @@ impl Gfx {
         }
         // Classic's edge filter reads the finished frame from a target of
         // its own. (Advanced's is the end of its post passes.)
-        if !hd && is_3d(slot) && self.antialias.filters(false) {
+        if !hd && is_3d(slot) && self.antialias.filters(self.edge_filter_own) {
             let filter = self
                 .edge_filter
                 .get_or_insert_with(|| crate::hd_post::EdgeFilter::new(&self.device, SCENE_FORMAT));
@@ -5298,7 +5359,7 @@ impl Gfx {
         let env = &self
             .advanced
             .as_ref()
-            .expect("Advanced draws only once it is made")
+            .expect("full lighting draws only once it is made")
             .env;
         let t = self.targets[slot].as_ref().expect("target");
         let aspect = t.size[0] as f32 / t.size[1] as f32;

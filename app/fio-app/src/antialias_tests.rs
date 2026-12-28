@@ -22,7 +22,7 @@ fn the_command_takes_its_words_answers_and_is_saved() {
         ),
         (
             "antialiasing default",
-            "default (Advanced 1, Classic 0)",
+            "default (it goes by the quality)",
             Antialias::Default,
         ),
     ] {

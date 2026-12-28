@@ -417,7 +417,7 @@ impl App {
         if is(&keys.play_mode) {
             self.toggle_play();
         } else if is(&keys.cycle_renderer) {
-            self.cycle_renderer();
+            self.cycle_quality();
         } else if is(&keys.toggle_wireframe) {
             self.cmd_wireframe("");
         } else if is(&keys.sysmon) {
@@ -709,15 +709,13 @@ impl App {
         self.request_redraw();
     }
 
-    /// `playershadows [1|0]`: in both renderers, kept in settings.ini.
+    /// `playershadows [1|0]`: kept in settings.ini.
     pub(crate) fn cmd_player_shadows(&mut self, a: &str) {
         use fio_app::graphics::Knob;
         let Some(on) = switched(a, self.scene.graphics.on(Knob::PlayerShadows)) else {
             return self.log("Error", "Usage: playershadows [1|0]");
         };
-        for g in &mut self.ui.settings.graphics {
-            g.set(Knob::PlayerShadows, f32::from(on));
-        }
+        (self.ui.settings.graphics).set(Knob::PlayerShadows, f32::from(on));
         self.apply_graphics();
         self.ui.status = format!("Player shadows: {}", on_off(on));
         self.log("Info", format!("Player shadows set to {}", on_off(on)));
@@ -731,7 +729,7 @@ impl App {
     /// `radiosity [1|0]` (`fio_app::radiosity`): alone it is on; never saved.
     /// Where it does not show, it says so.
     pub(crate) fn cmd_radiosity(&mut self, a: &str) {
-        use fio_app::{hd::Sky, renderers::Renderer};
+        use fio_app::{hd::Sky, quality::Lighting};
         let on = match a.trim().to_lowercase().as_str() {
             "" | "1" | "on" => true,
             "0" | "off" => false,
@@ -739,11 +737,11 @@ impl App {
         };
         self.scene.set_radiosity(on);
         let now = format!("Radiosity: {}", if on { "on" } else { "off" });
-        let shows = self.renderer == Renderer::Advanced && self.scene.look.sky != Sky::None;
+        let shows = self.lighting == Lighting::Full && self.scene.look.sky != Sky::None;
         let only = if shows {
             ""
         } else {
-            " (it shows only in the Advanced renderer, under a sky)"
+            " (it shows only with full lighting, under a sky)"
         };
         self.log("Info", format!("{now}{only}"));
         self.ui.status = now;

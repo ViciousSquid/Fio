@@ -134,7 +134,7 @@ impl App {
             ),
         ]);
         Extras {
-            renderer: self.renderer.name().to_string(),
+            renderer: format!("{}, {} lighting", self.quality_name(), self.lighting.name()),
             draw_calls: drawn.map(|d| d.draws.into()),
             visible_triangles: drawn.map(|d| d.tris),
             timings: vec![

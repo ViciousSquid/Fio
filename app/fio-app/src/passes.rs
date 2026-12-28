@@ -137,7 +137,7 @@ impl<T> Both<T> {
     /// Advanced's (`hd`), or Classic's.
     pub fn of(&self, hd: bool) -> &T {
         match hd {
-            true => (self.advanced.as_ref()).expect("Advanced draws only once it is made"),
+            true => (self.advanced.as_ref()).expect("full lighting draws only once it is made"),
             false => &self.classic,
         }
     }
@@ -429,7 +429,7 @@ pub struct Build<'a> {
     pub format: wgpu::TextureFormat,
     pub depth_format: wgpu::TextureFormat,
     /// What Classic makes do with on this card (Advanced asks for all).
-    pub card: fio_app::card::Classic,
+    pub card: fio_app::card::Fits,
 }
 
 impl Build<'_> {

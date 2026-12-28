@@ -2,10 +2,10 @@
 //! what is beside it is not.
 
 use crate::no_window::Shot;
-use fio_app::renderers::Renderer;
+use fio_app::quality::Lighting;
 
 /// Upright bars of light and dark, and a pane before the left half of them.
-fn picture(renderer: Renderer, roughness: f64) -> image::RgbImage {
+fn picture(renderer: Lighting, roughness: f64) -> image::RgbImage {
     let mut brushes = vec![
         r#"{"id":"panel","pos":[-120,60,-30],"size":[40,40,4],"textures":{"north":"tools/gui.png","south":"tools/gui.png"},"gui_faces":{"north":{"size":[64,64],"background_colour":[255,0,0]},"south":{"size":[64,64],"background_colour":[255,0,0]}}}"#.to_string(),
         r#"{"id":"lit","pos":[0,0,-60],"size":[640,400,8],"tint":[0.05,0.05,0.05]}"#.to_string(),
@@ -36,7 +36,7 @@ fn picture(renderer: Renderer, roughness: f64) -> image::RgbImage {
     a.root.clone_from(&root);
     a.scene.textures = Some(fio_app::textures::Textures::new(&root));
     a.opts.max_frames = Some(2);
-    a.opts.renderer = Some(renderer);
+    a.start_lit(renderer);
     let file = dir.join("glass.png");
     let shot = Shot::read(&format!("0,0,200,-90,0={}", file.display())).unwrap();
     a.run_unseen(&[shot], [240, 160]).unwrap();
@@ -61,7 +61,7 @@ fn frosted_glass_smears_the_picture_behind_it_and_nothing_else() {
         eprintln!("no adapter, skipped");
         return;
     }
-    for renderer in [Renderer::Classic, Renderer::Advanced] {
+    for renderer in [Lighting::Simple, Lighting::Full] {
         let of = |r: f64| {
             let i = picture(renderer, r);
             // (The lit panel is drawn after the glass.)

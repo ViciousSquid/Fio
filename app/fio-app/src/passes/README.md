@@ -6,7 +6,7 @@ scene, and draws at its own stage of the frame. The list and what a step must of
 ## Modules
 
 - `aids.rs`: the editor's grid, outlines and link lines.
-- `atmosphere.rs`: the Advanced renderer's sky with its sun, and the clouds of every sky.
+- `atmosphere.rs`: full lighting's sky with its sun, and the clouds of every sky.
 - `collision.rs`: the collision shapes of models, as lines.
 - `debug_draw.rs`: the console's debug drawing.
 - `effects.rs`: fires, explosions, particles, heat haze and scorch marks.

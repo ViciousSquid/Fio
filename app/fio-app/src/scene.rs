@@ -1426,6 +1426,7 @@ impl Scene {
         self.look_key = None;
         self.sky.cube_size = g.get(Knob::SkySize) as u32;
         self.terrain.less_grass = 1.0 - g.get(Knob::Grass) / 100.0;
+        self.terrain.ground.less_detail = 1.0 - f64::from(g.get(Knob::TerrainDetail)) / 100.0;
     }
 
     /// The lights of the water shown now; called before the lights are

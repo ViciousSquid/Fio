@@ -106,7 +106,7 @@ pub mod procedural;
 pub mod props;
 pub mod quake_map;
 pub mod radiosity;
-pub mod renderers;
+pub mod quality;
 pub mod resample;
 pub mod scene;
 pub mod sections;

@@ -27,6 +27,22 @@ use super::{Both, Build, EffectShare, Read, Reads, ScenePass, Sides, SkyShare, S
 
 /// The surface grid's cells a side (`_create_water_surface_vao`).
 const GRID: u32 = 64;
+/// ... of which every one is a corner of its triangles, every second or every
+/// fourth (`Knob::WaterGrid`): one after the other in the index buffer.
+const GRID_STEPS: [u32; 3] = [1, 2, 4];
+
+/// The indices of the surface with `cells` to a side.
+fn grid_of(cells: u32) -> Range<u32> {
+    let mut first = 0;
+    for step in GRID_STEPS {
+        let n = (GRID / step).pow(2) * 6;
+        if GRID / step <= cells {
+            return first..first + n;
+        }
+        first += n;
+    }
+    0..GRID * GRID * 6
+}
 /// Floats a vertex: position, normal, texture coordinates.
 const VERTEX: usize = 8;
 /// Floats a water's record (`WaterB`).
@@ -63,10 +79,10 @@ pub struct Water {
     /// The cube, then the surface grid.
     geometry: wgpu::Buffer,
     grid_index: wgpu::Buffer,
+    grid: Range<u32>,
     own_layout: wgpu::BindGroupLayout,
     normal_map: wgpu::TextureView,
-    /// Classic's and Advanced's: each its renderer's surface anisotropy
-    /// (`load_texture` `apply_surface_anisotropy`).
+    /// Simple lighting's and full's ([`normal_sampler`]).
     normal_samp: Both<wgpu::Sampler>,
     pano_samp: wgpu::Sampler,
     /// A 1x1 stand-in while the map has no panorama.
@@ -256,12 +272,9 @@ fn shader(fires: bool) -> String {
     format!("{before}{after}")
 }
 
-/// `water_normal.png`'s sampler, with a renderer's surface anisotropy.
+/// `water_normal.png`'s sampler: less of a slant's sharpness where the view is
+/// lit simply.
 fn normal_sampler(d: &wgpu::Device, hd: bool) -> wgpu::Sampler {
-    let anisotropy = match hd {
-        false => fio_app::settings::classic_anisotropy(0),
-        true => fio_app::settings::hd_anisotropy(0),
-    };
     d.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("water normal"),
         address_mode_u: wgpu::AddressMode::Repeat,
@@ -269,7 +282,7 @@ fn normal_sampler(d: &wgpu::Device, hd: bool) -> wgpu::Sampler {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
         mipmap_filter: wgpu::MipmapFilterMode::Linear,
-        anisotropy_clamp: anisotropy.clamp(1, 16),
+        anisotropy_clamp: if hd { 8 } else { 2 },
         ..Default::default()
     })
 }
@@ -381,13 +394,14 @@ impl Water {
                 ]);
             }
         }
-        let mut idx: Vec<u32> = Vec::with_capacity((n * n * 6) as usize);
-        for j in 0..n {
-            let row = j * (n + 1);
-            for i in 0..n {
-                let a = row + i;
-                let c = a + n + 1;
-                idx.extend([a, c, a + 1, a + 1, c, c + 1]);
+        let mut idx: Vec<u32> = Vec::with_capacity((n * n * 8) as usize);
+        for s in GRID_STEPS {
+            for j in (0..n).step_by(s as usize) {
+                for i in (0..n).step_by(s as usize) {
+                    let a = j * (n + 1) + i;
+                    let c = a + s * (n + 1);
+                    idx.extend([a, c, a + s, a + s, c, c + s]);
+                }
             }
         }
         let geometry = d.create_buffer(&wgpu::BufferDescriptor {
@@ -431,6 +445,7 @@ impl Water {
             fires,
             geometry,
             grid_index,
+            grid: grid_of(GRID),
             own_layout,
             normal_map,
             normal_samp: Both::new(normal_sampler(d, false)),
@@ -797,6 +812,7 @@ impl ScenePass for Water {
             let share = self.sky.lock().expect("sky share");
             (share.pano.clone(), share.version)
         };
+        self.grid = grid_of(s.scene.graphics.get(Knob::WaterGrid) as u32);
         let detail = s.scene.graphics.get(Knob::Water);
         let (cheap, plain) = (s.scene.water_cheap || detail < 2.0, detail < 1.0);
         self.plain = plain;
@@ -1068,7 +1084,7 @@ impl ScenePass for Water {
         let order = self.order.of(view.cam.pos, self.made);
         drawn::brushes(self.brushes);
         pass.set_pipeline(self.pipe.of(view.hd));
-        let grid: Range<u32> = 0..GRID * GRID * 6;
+        let grid = self.grid.clone();
         // Which buffers are bound: the unit box's, or the mesh's.
         let mut own = None;
         // The sky, or which probe's picture. (A probe's own view: the sky.)

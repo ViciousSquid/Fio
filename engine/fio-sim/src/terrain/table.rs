@@ -229,6 +229,9 @@ pub struct Ground {
     next_id: u64,
     /// Moves whenever what would be drawn does.
     pub version: u64,
+    /// By how much nearer the ground gets coarser than it is made to: 0.5 at
+    /// half the distance, under 0 farther off.
+    pub less_detail: f64,
 }
 
 impl Ground {
@@ -366,6 +369,7 @@ impl Ground {
             return Vec::new();
         };
         let mut due: Vec<(DueKey, Job)> = Vec::new();
+        let detail = (1.0 - self.less_detail).max(0.0);
         for (i, (t, table)) in src.set.terrains.iter().zip(&mut self.tables).enumerate() {
             if !t.enabled {
                 if !table.chunks.is_empty() {
@@ -378,8 +382,8 @@ impl Ground {
                 self.version += 1;
             }
             let near = match stream {
-                Some(r) if r > 0.0 => NEAR_DETAIL_RADIUS.min(r),
-                _ => NEAR_DETAIL_RADIUS,
+                Some(r) if r > 0.0 => (NEAR_DETAIL_RADIUS * detail).min(r),
+                _ => NEAR_DETAIL_RADIUS * detail,
             };
             table.schedule(
                 i,
@@ -387,7 +391,7 @@ impl Ground {
                 &src.frames[i],
                 !src.awaited,
                 cam,
-                near,
+                [near, detail],
                 planes,
                 &mut due,
             );
@@ -598,7 +602,7 @@ impl Table {
         frame: &Frame,
         grass_ready: bool,
         cam: [f64; 2],
-        near: f64,
+        [near, detail]: [f64; 2],
         planes: Option<&[[f64; 4]; 6]>,
         due: &mut Vec<(DueKey, Job)>,
     ) {
@@ -615,7 +619,8 @@ impl Table {
             let target = if blocks || protected {
                 LOD_RESOLUTIONS[0]
             } else {
-                let band = LOD_DISTANCES.iter().filter(|d| *d * *d <= dist).count();
+                let band = LOD_DISTANCES.map(|d| d * detail);
+                let band = band.iter().filter(|d| *d * *d <= dist).count();
                 LOD_RESOLUTIONS[band.min(LOD_RESOLUTIONS.len() - 1)]
             };
             let dirty = c.built_at.is_some_and(|at| at != c.edits);

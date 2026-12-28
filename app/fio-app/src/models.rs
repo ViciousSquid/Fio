@@ -113,6 +113,9 @@ pub struct Run {
 pub struct Kind {
     pub model: u32,
     pub monster: bool,
+    /// Seen from as far as the view goes, however small and whatever the
+    /// quality: someone to meet, or something to take.
+    pub keep: bool,
 }
 
 impl Kind {
@@ -120,6 +123,7 @@ impl Kind {
         Kind {
             model,
             monster: table.class_bits(row) & ENT_MONSTER != 0,
+            keep: table.class_bits(row) & ENT_MONSTER != 0 || table.to_take(row),
         }
     }
 }

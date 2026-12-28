@@ -10,6 +10,7 @@
 //! The graphics are known only once they are open ([`opened`]). What must be
 //! decided sooner goes by the processor and waits for nothing.
 
+use crate::quality::Quality;
 use crate::texture_budget::{system_memory, Card};
 use std::sync::OnceLock;
 
@@ -73,16 +74,23 @@ const GRAPHICS: &[Row] = &[
 /// 12 GB.
 const LITTLE: u64 = 12 << 30;
 
-/// Low power or not, and why.
+/// Low power or not, how much of the picture suits it, and why.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Answer {
     pub low_power: bool,
+    /// What Automatic comes to (`quality.rs`).
+    pub suits: Quality,
     pub reason: String,
 }
 
 fn answer(low_power: bool, reason: impl Into<String>) -> Answer {
     Answer {
         low_power,
+        suits: if low_power {
+            Quality::Low
+        } else {
+            Quality::High
+        },
         reason: reason.into(),
     }
 }
@@ -139,13 +147,21 @@ pub fn judge(
         let how = if low { "low-power" } else { "high-performance" };
         answer(low, format!("{}, {how} {what}", plain(name)))
     };
+    // (The processor draws: that says nothing of the machine, but it is slow.)
+    if graphics.is_some_and(|g| g.1 == Card::Software) {
+        let machine = judge("", arm, processor, None, memory);
+        return Answer {
+            suits: Quality::Low,
+            reason: format!("no graphics card, the processor draws; {}", machine.reason),
+            ..machine
+        };
+    }
     if arm {
         if let Some(l) = low(PROCESSORS, processor) {
             return of(processor, l, "processor");
         }
     }
-    // (The processor draws: that says nothing of the machine.)
-    let graphics = graphics.filter(|g| g.1 != Card::Software && !g.0.trim().is_empty());
+    let graphics = graphics.filter(|g| !g.0.trim().is_empty());
     if let Some((name, kind)) = graphics {
         if kind == Card::Dedicated {
             return answer(false, format!("{}, a separate graphics card", plain(name)));
@@ -158,10 +174,15 @@ pub fn judge(
         if !arm {
             let little = memory.is_some_and(|m| m < LITTLE);
             let how = if little { "under" } else { "at least" };
-            return answer(
+            let known = answer(
                 little,
                 format!("{} not known; built in, {how} 12 GB memory", plain(name)),
             );
+            // (Built in and in no row: the whole picture is a lot to ask.)
+            return Answer {
+                suits: known.suits.min(Quality::Medium),
+                ..known
+            };
         }
     }
     if arm {
@@ -211,10 +232,10 @@ fn line(a: &Answer, processor: &str, graphics: &str) -> String {
         n if n.is_empty() => "processor not known".to_string(),
         n => n,
     };
-    let low = if a.low_power { "" } else { "not " };
     format!(
-        "{name}, {cores} cores, {}: {low}low power ({})",
+        "{name}, {cores} cores, {}: {} quality suits it ({})",
         plain(graphics),
+        a.suits.name(),
         a.reason
     )
 }
@@ -351,6 +372,8 @@ mod tests {
                 let a = x86(name, Integrated, gb);
                 assert_eq!(a.low_power, low, "{name}");
                 assert!(a.reason.contains("not known"), "{a:?}");
+                let suits = [Quality::Medium, Quality::Low][usize::from(low)];
+                assert_eq!(a.suits, suits, "{name}");
             }
         }
     }
@@ -362,7 +385,11 @@ mod tests {
         let detected = answer(false, "x64/x86 processor detected");
         let llvmpipe = "llvmpipe (LLVM 20.1.2, 256 bits)";
         assert_eq!(judge("", false, "", None, None), detected);
-        assert_eq!(x86(llvmpipe, Software, 4), detected);
+        // (The machine is what it was; but what the processor draws, it draws
+        // slowly.)
+        let drawn = x86(llvmpipe, Software, 4);
+        assert_eq!((drawn.low_power, drawn.suits), (false, Quality::Low));
+        assert!(drawn.reason.starts_with("no graphics card"), "{drawn:?}");
         let on_arm = |cpu| judge("", true, cpu, Some((llvmpipe, Software)), None);
         assert!(on_arm("0x41 0xd08").low_power && !on_arm("Neoverse-N1").low_power);
         let forced = |v: &str, card| judge(v, false, "", Some((card, Dedicated)), None);
@@ -382,7 +409,7 @@ mod tests {
         assert!(l.starts_with("Microsoft SQ3, "), "{l}");
         assert!(
             l.ends_with(
-                "Qualcomm Adreno 8cx Gen 3: low power (Microsoft SQ3, low-power processor)"
+                "Qualcomm Adreno 8cx Gen 3: Low quality suits it (Microsoft SQ3, low-power processor)"
             ),
             "{l}"
         );

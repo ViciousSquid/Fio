@@ -1,103 +1,122 @@
-# Graphics features, what they cost, and who sets them
+# Graphics settings, what they cost, and who sets them
 
-Every feature and cost knob of the two renderers, and the rows of
-Settings > Advanced (`fio-app/src/graphics.rs`, the table `ROWS`).
+Fio has one renderer. How much it draws, and how finely, is one table of 49
+rows (`fio-app/src/graphics.rs`, `ROWS`), and four levels of quality that fill
+it in (`quality.rs`): Low, Medium, High and Ultra. High is what the renderer
+drew before there was a choice, bit for bit. Low is the least each row can be.
 
-* **Who sets it today** names every place a value comes from, the strongest
-  first. *Row* is a row of Settings > Advanced, kept as `[Renderer] key` in
-  settings.ini; the other names are the map's own settings, console commands
-  and constants in the code.
-* **Live**: whether it can change while Fio runs. Every row can: none needs a
-  restart.
+* **Who sets it** names what else has a say. *Row* is a slider of Settings >
+  Advanced, kept as `[Renderer] key` in settings.ini; the other names are the
+  map's own settings, console commands and constants in the code.
+* **Live**: every row changes while Fio runs; none needs a restart.
 * **Cost** is measured where the tables below have it, else reasoned (*r*).
-* C is Classic, A is Advanced.
 
 ## The tab
 
-1. **The renderer**, in a dark banner over the pane's whole width. Where the card cannot run Advanced
-   (`renderers::advanced_here`) the banner says so and it cannot be picked.
-2. What the tab had before the table: Texture Filtering, V-Sync, Window Mode, Renderer Performance.
-3. **Quality**: drop-downs, two to a row. Closed, a box shows the value in effect alone; its list begins with "Automatic". Texture memory is the first of them, with a line of what the
-   open map uses (`texture_budget.rs`; DATA_LAYOUT.md, "The textures' memory").
-4. **Features**: checkboxes, three to a row, ticked as things are, whoever chose it.
-5. **Reset All**: every row, shown or not, those of the file alone, Anisotropy, texture memory and Low-power Mode; and
-   shadows on. The renderer stays as it is.
+Settings > Advanced (`settings_advanced.rs`).
 
-A row the renderer in the banner does not have is not shown, and what was set for it is kept.
+1. **A banner that never scrolls away**: the level of quality as a slider,
+   **Detect**, **Reset**, and what Fio takes this computer for, and why
+   (`machine.rs`). Where the card cannot draw full lighting the banner says so.
+2. **Window mode**, and the window's size.
+3. **Every row as a slider**, in six boxes (`Place`, `PLACES`), with texture
+   memory, Dynamic shadows and V-Sync among them. The right end is always the
+   most work (`Row::work`). An on/off row is a slider of two stops. Under the
+   textures and the lights a line tells what the open map uses.
+
+* A slider shows the value in effect, whoever chose it. Moved, it is the user's; a double click on it or its name gives it back
+  to the level. A number of the file's own between two stops is shown between them, and kept.
+* **Detect** sets the level to what suits this computer and gives every row back to it. **Reset** gives every row back and leaves
+  the level. Both have shadows on, and neither saves before OK.
+* What only full lighting has is dimmed while the view is lit simply. It can still be set.
 
 ## How a row works
 
-* It stands at **Automatic** (no key, or `auto`) or at what the user picked.
-* Automatic is Advanced's full quality on every machine. In Classic it is less on a low-power one. Full is always what Fio drew
-  before there was a choice, bit for bit.
-* What is picked by hand counts on every machine, in both directions.
+* It stands at **Automatic** (no key, or `auto`), which is what the level has, or at what the user picked, which counts at every
+  level.
+* **The level** is `[Renderer] quality` = `auto`, `low`, `medium`, `high` or `ultra`; also View > Quality, `r_quality`, `--quality`
+  for one run, and a game's menu. `auto` is what suits the machine: Low for low-power graphics (Intel's HD and UHD, small boards, no
+  graphics card), Medium for built-in graphics Fio does not know, High for the rest. Ultra is never chosen by Fio.
+* Of older files `lowpower_mode = True` is Low, and `renderer` is not read any more. `--renderer Classic` and `--renderer Advanced`
+  still work for a run: they are `--lighting simple` and `--lighting full`.
+* **Low is the least there is** (owner, 2026-12-28: "as low as possible, no hyperbole"). A test holds every row to its slider's left
+  end there. It is also the least of the texture memory, 256 MB.
+* **Fio switches shadows off nowhere.** Low has them hard-edged, 256 pixels wide, from the nearest lamp and not from the sun.
+* **What a player needs is never left out** by distance or size: monsters, and what can be taken or carried (`Kind::keep`).
+* **Lighting** is a row like the others: Simple (what was the renderer Classic) or Full (what was Advanced). Where the card cannot
+  draw Full it is Simple, whatever stands there. How the two share the code: ARCHITECTURE.md.
 * A row takes away or limits. A map's own strength of bloom, fog, grain or occlusion is never replaced, and a map without clouds
   gets none.
-* A checkbox stands for a row that may have steps between (fog volumes: flat, half the steps, full): ticked by hand is the full
-  value, unticked is 0, and the steps may be written in the file.
-* Low-power Mode shows what `machine::low_power()` says until it is clicked. It chooses Classic's second column of Automatics,
-  nothing else.
-* Fio switches shadows off nowhere. No Automatic comes to "no shadow", and low power takes shadows from no lamp: its maps are
-  smaller, its edges cheaper.
-* The rows are read when the settings are read or saved (`Graphics::read`), into one array of numbers for each renderer. No frame
-  reads settings; a switch of the renderer takes the other array.
+* The rows are read when the settings are read or saved, into one array of numbers (`Graphics`). No frame reads settings.
 * What is off is given back at once: its textures are freed, its passes not recorded, its pipelines left out of those made ahead of
   need (`Row::shaders`, `gfx_start.rs`). One that is switched on later is made when first drawn with.
 
 **To add a row**, add one entry to `rows!` in `graphics.rs` and read `graphics.get(Knob::Name)` where the feature is drawn. The
-window, the file, the reset button, `--bench-rows` and the tests take it from there. (A checkbox: also a line in `LESS`,
+window, the file, Reset, Detect, `--bench-rows` and the tests take it from there. (An on/off row: also a line in `LESS`,
 `tests/bench/graphics_rows/measure.py`.)
 
 ## The rows
 
-| Row | Key | C | A | Automatic | Automatic, Classic on low power | Who sets it | Cost |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **Above the groups** | | | | | | | |
-| Anisotropy | `anisotropy` | to 4x | to 16x | 2x / 8x | 2x | row | texture reads at a slant |
-| Enable Dynamic Shadows | `shadows_enabled` | yes | yes | on | on | the user's checkbox; `r_shadows` for the session, a map's command for its Play | all of the shadows' |
-| **Quality** | | | | | | | |
-| Texture memory | `texture_memory` | yes | yes | by the machine | at most 4 GB | row, in MB | the largest use of memory |
-| Smallest texture | `texture_smallest` | yes | yes | 256 px | 256 px | row | what shrinking stops at |
-| Render scale | `render_scale` | yes | yes | 100% | 75% | row | every pixel's work, by the square |
-| Shadow quality | `shadow_map_size` | yes | yes | High (1024) | Medium (512) | light's own `shadow_map_size`; row (256 to 2048) | 24 n x n bytes a lamp; six faces when it moves |
-| Shadowed lights | `shadow_lamps` | yes | yes | 8 | 8 | row; the nearest first | as above, a lamp |
-| Water quality | `water_detail` | yes | yes | High | Medium | row; console `waterquality`; brush `water_high_quality` | a copy of the picture; a march a pixel |
-| Reflections | `reflections` | - | yes | High (32 steps) | | row | steps a shiny pixel |
-| Sky quality | `sky_cubemap_size` | yes | yes | High (384) | Medium (256) | row (64 to 2048 in the file) | memory: 6 x n x n x 4 bytes |
-| Object distance | `model_distance` | yes | yes | 100% | 75% | row; of `r_viewdistance` | triangles |
-| Frame rate limit | `frame_limit` | yes | yes | none | none | row; V-Sync beside it | none; saves power |
-| Antialiasing | `antialiasing` | yes | yes | Off / edge filter | Off | row; console `antialiasing` (the same key); a map's command for its Play | the filter: one pass; samples: the opaque world's targets that many times (PARITY.md); not in the counts below |
-| **Features** | | | | | | | |
-| Ambient occlusion | `ambient_occlusion` | - | yes | 12 taps | | row; map `hd_ao` | 2 half-size passes |
-| Bloom | `bloom` | - | yes | on | | row off; map `hd_bloom` | 9 small passes |
-| Sun shafts | `sun_shafts` | - | yes | on | | row off; the sun on screen | 1 half-size pass |
-| Sun shadows | `sun_shadows` | where the map's `hd_sun_classic` is above 0; off, no sun | yes | on | | row off; map `hd_shadow_strength` | 16 MB; the casters once when one moves |
-| Screen reflections | `screen_reflections` | water, wet decals | also floors | on | off | row off; console `reflections`, map command | a chain of small copies; steps a shiny pixel |
-| Reflection probes | `reflection_probes` | water | water, shiny things | on | on | row off; the map's probes | 0.5 MB each; six views, once |
-| Mirrors | `mirrors` | yes | yes | 8 at once | 2 | row; brush's own Fade Distance | the world once more, each |
-| Surface depth | `parallax` | - | yes | 1 | | row; `r_parallax` (0 to 4); a map's command for its Play | up to 20 reads a near pixel |
-| Light cookies | `light_cookies` | yes | yes | on | on | row off; light's own `cookie_texture` | 1.3 MB a picture; one read a pixel |
-| Fog volumes | `fog_volumes` | yes | yes | full | half the steps | row; brush `fog_style` | 32 to 56 steps a pixel; 2 small 3D textures |
-| Heat haze, and the air flyers bend behind them | `heat_haze` | yes | yes | on | off | row off; effect's own `heat_haze` | a copy of the picture; all flyers' trails are one draw call, and those too far off to be seen none |
-| Muzzle light: a shot lights what is near for 0.07 s where it is dark | `muzzle_light` | yes | yes | on | on | row off; nobody shoots; the place is lit already (by a lamp, or the sun shines near it) | up to three more lights without shadows while they shine; a look at the lamps and, once a place, for the sun per shot |
-| Clouds | `clouds` | yes | yes | on | on | row off; map `hd_clouds`, `hd_cloud_*` | one read a pixel of sky; 1.4 MB |
-| Water caustics | `water_caustics` | yes | yes | on | off | row off; brush `water_caustics` | one lamp a water, its pattern worked out a pixel |
-| Water ripples | `water_ripples` | yes | yes | on | on | row off | 3 reads a pixel of water; its picture |
-| Water on the lens | `lens_water` | yes | yes | on | off | row off; Play | a pass and a copy while wet |
-| Particles | `particles` | yes | yes | all 48 an emitter | 24 | row; effect's own rate | overdraw |
-| Film grain | `film_grain` | - | yes | on | | row off; map `hd_grain` | one read a pixel (*r*) |
-| Vignette | `vignette` | - | yes | on | | row off; map `hd_vignette` | arithmetic in the last pass (*r*) |
-| Radiosity | `radiosity` | - | yes | as the map or the console has it | | row, over the map's; console `radiosity`; the primary PlayerStart's `radiosity` | a thread's work when what stands still changes; one small texture, a read or more a pixel (*r*); not in the counts below |
-| **In the file alone** | | | | | | | |
-| Lamps' own shadow sizes, at most | `shadow_map_limit` | yes | yes | with Shadow quality | | file | the largest is every lamp's layer size |
-| Shadow edges | `shadow_edges` | 20 taps | 9 taps | with Shadow quality | | file; softness: light's own `shadow_softness` | taps a pixel a lamp |
-| Sun shadow size | `sun_shadow_size` | yes | yes | with Shadow quality | | file | 4 n x n bytes |
-| Cloud shadows | `cloud_shadows` | - | yes | on | | file; map `hd_cloud_shadows` | 2 reads a sunlit pixel (*r*) |
-| Surface relief | `material_maps` | - | yes | on | | file; textures' own maps, else generated | as much again as twice the textures |
-| Texture sharpness | `lodbias` | - | yes | 0 | | file; `r_lodbias` (-16 to 16) | memory read |
-| Grass | `grass` | yes | yes | all | near half | file; the terrain's own | blades; a view that never rests |
-| Decals | `decals` | yes | yes | on | on | file; the map's | their pixels; their pictures' memory |
-| Player shadows | `playershadows` | yes | yes | off | off | file; console `playershadows` | a box of pixels round each player or monster, every lamp near it |
+| Setting | Key | Low | Medium | High | Ultra | Full lighting only | Who sets it | Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Picture** | | | | | | | | |
+| Lighting | `lighting` | Simple | Full | Full | Full |  | row; `--lighting` | the largest step of all but the render scale |
+| Render scale | `render_scale` | 50% | 75% | 100% | 100% |  | row | every pixel's work, by the square |
+| Sky quality | `sky_cubemap_size` | Lowest | Medium | High | Ultra |  | row (64 to 2048 in the file) | memory: 6 x n x n x 4 bytes |
+| Frame rate limit | `frame_limit` | None | None | None | None |  | row; V-Sync beside it | none; saves power |
+| Antialiasing | `antialiasing` | Off | Edge filter | Edge filter | 4 samples |  | row; console `antialiasing` (the same key); a map's command for its Play | the filter: one pass; samples: the opaque world's targets that many times (PARITY.md); not in the counts below |
+| V-Sync | `[Display] vsync` | the user's | " | " | " | | the user alone; `r_vsync` | waits for the screen |
+| **Shadows** | | | | | | | | |
+| Dynamic shadows | `shadows_enabled` | On | On | On | On | | the user alone; `r_shadows` for the session, a map's command for its Play | all of the shadows' |
+| Shadow quality | `shadow_map_size` | Low | Medium | High | Very High |  | light's own `shadow_map_size`; row (256 to 2048) | 24 n x n bytes a lamp; six faces when it moves |
+| Shadowed lights | `shadow_lamps` | 1 | 8 | 8 | 8 |  | row; the nearest first | as above, a lamp |
+| Sun shadows | `sun_shadows` | Off | On | On | On |  | row off; map `hd_shadow_strength` | 16 MB; the casters once when one moves |
+| Largest lamp shadow | `shadow_map_limit` | with Shadow quality | " | " | " |  | row | the largest is every lamp's layer size |
+| Shadow edges | `shadow_edges` | with Shadow quality | " | " | " |  | row; softness: light's own `shadow_softness` | taps a pixel a lamp |
+| Sun shadow size | `sun_shadow_size` | with Shadow quality | " | " | " |  | row | 4 n x n bytes |
+| Cloud shadows | `cloud_shadows` | Off | On | On | On | yes | row; map `hd_cloud_shadows` | 2 reads a sunlit pixel (*r*) |
+| Player shadows | `playershadows` | Off | Off | Off | Off |  | row; console `playershadows` | a box of pixels round each player or monster, every lamp near it |
+| **Textures and surfaces** | | | | | | | | |
+| Texture memory | `texture_memory` | 256 MB | by the machine | by the machine | by the machine | | row, in MB (DATA_LAYOUT.md, "The textures' memory") | the largest use of memory |
+| Smallest texture | `texture_smallest` | 64 px | 256 px | 256 px | 256 px |  | row | what shrinking stops at |
+| Anisotropy | `anisotropy` | 2x | 4x | 8x | 16x |  | row | texture reads at a slant |
+| Surface depth | `parallax` | Off | Normal | Normal | Normal | yes | row; `r_parallax` (0 to 4); a map's command for its Play | up to 20 reads a near pixel |
+| Surface relief | `material_maps` | Off | On | On | On | yes | row; textures' own maps, else generated | as much again as twice the textures |
+| Texture sharpness | `lodbias` | Softest | Normal | Normal | Normal | yes | row; `r_lodbias` (-16 to 16) | memory read |
+| **Distance and detail** | | | | | | | | |
+| Object distance | `model_distance` | 25% | 100% | 100% | 100% |  | row; of `r_viewdistance` | triangles |
+| Object detail | `model_detail` | 25% | 75% | 100% | 200% |  | row; the models' own coarser shapes (`passes/models.rs`) | triangles |
+| Smallest object | `smallest_object` | 16 px | 1 px | All drawn | All drawn |  | row | triangles and draws of what is far off |
+| Terrain detail | `terrain_detail` | 25% | 75% | 100% | 150% |  | row (`fio-sim` `Ground.less_detail`) | triangles |
+| Screens drawn from | `gui_draw_distance` | 256 | 1024 | 1024 | 2048 |  | row | a baked picture a screen |
+| Lights at once | `lights_at_once` | 32 | 512 | 512 | 512 |  | row; the nearest first; the card's own limit | a pixel pays only for lamps whose cell it is in |
+| Grass | `grass` | Off | The near half | All | All |  | row; the terrain's own | blades; a view that never rests |
+| Decals | `decals` | Off | On | On | On |  | row; the map's | their pixels; their pictures' memory |
+| **Water, mirrors and reflections** | | | | | | | | |
+| Water quality | `water_detail` | Low | Medium | High | High |  | row; console `waterquality`; brush `water_high_quality` | a copy of the picture; a march a pixel |
+| Reflections | `reflections` | Low | Medium | High | Very High | yes | row | steps a shiny pixel |
+| Mirror and portal size | `inner_view_scale` | 25% | 75% | 100% | 100% |  | row | every pixel of a mirror's or portal's view, by the square |
+| Screen reflections | `screen_reflections` | Off | Off | On | On |  | row off; console `reflections`, map command | a chain of small copies; steps a shiny pixel |
+| Reflection probes | `reflection_probes` | Off | On | On | On |  | row off; the map's probes | 0.5 MB each; six views, once |
+| Mirrors | `mirrors` | Off | 4 | 8 | 8 |  | row; brush's own Fade Distance | the world once more, each |
+| Water caustics | `water_caustics` | Off | On | On | On |  | row off; brush `water_caustics` | one lamp a water, its pattern worked out a pixel |
+| Water ripples | `water_ripples` | Off | On | On | On |  | row off | 3 reads a pixel of water; its picture |
+| Water on the lens | `lens_water` | Off | On | On | On |  | row off; Play | a pass and a copy while wet |
+| Reflection probe size | `probe_size` | 32 | 128 | 128 | 256 |  | row | memory: 0.5 MB a probe at 128 |
+| Water surface | `water_grid` | Coarse | Full | Full | Full |  | row | 8,192 triangles a water at 64 |
+| **Light and effects** | | | | | | | | |
+| Ambient occlusion | `ambient_occlusion` | Off | Coarse | Normal | Fine | yes | row; map `hd_ao` | 2 half-size passes |
+| Bloom | `bloom` | Off | On | On | On | yes | row off; map `hd_bloom` | 9 small passes |
+| Sun shafts | `sun_shafts` | Off | On | On | On | yes | row off; the sun on screen | 1 half-size pass |
+| Light cookies | `light_cookies` | Off | On | On | On |  | row off; light's own `cookie_texture` | 1.3 MB a picture; one read a pixel |
+| Fog volumes | `fog_volumes` | Off | Half the steps | Full | Full |  | row | 32 to 56 steps a pixel; 2 small 3D textures |
+| Heat haze | `heat_haze` | Off | On | On | On |  | row off; effect's own `heat_haze` | a copy of the picture; all flyers' trails are one draw call, and those too far off to be seen none |
+| Muzzle light | `muzzle_light` | Off | On | On | On |  | row off; nobody shoots; the place is lit already (by a lamp, or the sun shines near it) | up to three more lights without shadows while they shine; a look at the lamps and, once a place, for the sun per shot |
+| Clouds | `clouds` | Off | On | On | On |  | row off; map `hd_clouds`, `hd_cloud_*` | one read a pixel of sky; 1.4 MB |
+| Particles | `particles` | Off | All | All | All |  | row; effect's own rate | overdraw |
+| Film grain | `film_grain` | Off | On | On | On | yes | row off; map `hd_grain` | one read a pixel (*r*) |
+| Vignette | `vignette` | Off | On | On | On | yes | row off; map `hd_vignette` | arithmetic in the last pass (*r*) |
+| Radiosity | `radiosity` | Off | as the map has it | as the map has it | as the map has it | yes | row, over the map's; console `radiosity`; the primary PlayerStart's `radiosity` | a thread's work when what stands still changes; one small texture, a read or more a pixel (*r*); not in the counts below |
 
 What goes with Shadow quality, unless the file says otherwise:
 
@@ -108,28 +127,26 @@ What goes with Shadow quality, unless the file says otherwise:
 | High | 1024 | as the map says | soft | 2048 |
 | Very High | 2048 | as the map says | soft | 4096 |
 
-"Half the steps" and "24 an emitter" thin what is drawn; Medium water and "flat" fog use the look the map could have chosen for that
-brush.
+Medium water and "flat" fog use the look the map could have chosen for that brush.
 
 ## Features without a row
 
-| Feature | C | A | Who sets it | Cost | Live | Why no row |
+| Feature | Simple | Full | Who sets it | Cost | Live | Why no row |
 | --- | --- | --- | --- | --- | --- | --- |
 | View distance and distance fog | yes | yes | map, `r_viewdistance`, `r_fog*` | everything drawn (*r*) | yes | the author's look; Object distance is the user's part |
 | Haze (aerial) | - | yes | map `hd_haze` | arithmetic a pixel (*r*) | yes | the author's look, no pass of its own |
 | Exposure, tint, contrast | - | yes | map `hd_*` | arithmetic in the last pass (*r*) | yes | the author's look, nothing to gain |
 | Sky light volume, openness | - | yes | constant (`skylight.rs`) | a thread's work when what stands still changes; one read a pixel (*r*) | - | without it rooms are lit as the open |
-| Lamps drawn at once | 128 | 128 | constant (`gfx::MAX_LIGHTS`) | a pixel pays only for lamps whose cell it is in | no | the grid already bounds it |
 | Shadow faces a frame | yes | yes | only faces something moved in (`Drawn::follow`) | the casters in reach | yes | putting faces off would show stale shadows |
 | Portal views | yes | yes | `portal_views::MAX_PORTALS`, one deep | the world once more, each | no | a game's rooms are seen through them |
 | Glass | yes | yes | the brush | a copy of the picture | yes | without it one cannot see that there is a pane |
 | Fires, explosions | yes | yes | the effect | overdraw | yes | the player must see them |
-| Model detail (coarser far models) | - | - | no code | - | - | nothing to switch |
-| Terrain detail | yes | yes | constants (`terrain/table.rs`, 48 to 8 across) | triangles | no | its bands also decide how the chunks' edges join |
 | Chunk culling | yes | yes | always on | one compute pass | - | off only costs (`occlusion_culling` in older files is Python's and is not read) |
-| V-Sync, window mode, size | yes | yes | Settings > Advanced, above the groups; `r_vsync` | V-Sync waits for the screen | yes | already there |
 
 ## Counts: what is off costs nothing
+
+These counts and the times after them were taken on 2026-12-22 to 24, when the two ways of lighting were still two renderers with
+an Automatic each. "Automatic" in them is what High has now, with the lighting named.
 
 Read from outside Fio, by a Vulkan layer (`tests/bench/graphics_rows/count_layer.c`), on a map with something of
 everything (`make_map.py`): passes and copies of one picture, images alive and their memory, pipelines made by
@@ -137,7 +154,7 @@ then. In brackets, against all Automatic. `python3 tests/bench/graphics_rows/mea
 checkbox of Features that is off leaves behind what it should not (`LESS`), or adds anything. Water ripples are counted by their picture; the vignette
 has nothing to count: off, the last pass does not work it out.
 
-**Classic**
+**Simple lighting**
 
 | Setting | passes | copies | images | image MB | pipelines |
 | --- | --- | --- | --- | --- | --- |
@@ -163,7 +180,7 @@ has nothing to count: off, the last pass does not work it out.
 
 No change in number: `anisotropy 16`, `anisotropy 2`, `shadow_edges 0`, `water_detail 1`, `water_caustics False`, `lens_water False`, `fog_volumes 2`, `model_distance 25`. (Those are work in each pixel, nothing in a picture like this one, or sizes the map outbids; the times below have them.)
 
-**Advanced**
+**Full lighting**
 
 | Setting | passes | copies | images | image MB | pipelines |
 | --- | --- | --- | --- | --- | --- |
@@ -202,11 +219,11 @@ laid out again: `reflections Off` is Screen reflections, `sun_shadow_size` Off i
 **Measured on a software driver (Mesa llvmpipe, four processor cores), not on a real
 graphics card** (for an Apple M5's figures see PERFORMANCE.md, "On a real graphics card"): there, what is work in each pixel weighs less and what is memory or passes weighs more. Differences under
 about 10 % are noise here (single pictures of one value were up to 19 % apart); the frame rate limit's rows, which draw the same,
-came out at up to 6 %, and Classic's bloom, which it does not have, at 9 %.
+came out at up to 6 %, and simple lighting's bloom, which it does not have, at 9 %.
 
 **From the player's start**
 
-| Row | Value | Classic | Advanced |
+| Row | Value | Simple lighting | Full lighting |
 | --- | --- | --- | --- |
 | Automatic |  | 49.2 ms | 80.5 ms |
 | render_scale | 50% | 16.6 ms (-66 %) | 28.4 ms (-65 %) |
@@ -225,13 +242,13 @@ came out at up to 6 %, and Classic's bloom, which it does not have, at 9 %.
 | material_maps | Off | 46.7 ms (-5 %) | 62.9 ms (-22 %) |
 | decals | Off | 44.4 ms (-10 %) | 81.2 ms (+1 %) |
 | shadows_enabled | Off | 21.2 ms (-57 %) | 75.0 ms (-7 %) |
-| lowpower_mode | On | 15.2 ms (-69 %) | 23.3 ms (-71 %) |
+| lowpower_mode (what Low was then) | On | 15.2 ms (-69 %) | 23.3 ms (-71 %) |
 
 Within the noise from there: `frame_limit`, `anisotropy`, `sky_cubemap_size`, `film_grain`, `shadow_map_size`, `shadow_map_limit`, `sun_shadow_size`, `light_cookies`, `reflection_probes`, `ambient_occlusion`, `sun_shafts`, `clouds`, `cloud_shadows`, `water_caustics`, `fog_volumes`, `heat_haze`, `lens_water`, `parallax`, `lodbias`, `model_distance`, `grass`, `particles`; and the values of the rows above that are not listed.
 
 **Looking through a volumetric fog**
 
-| Row | Value | Classic | Advanced |
+| Row | Value | Simple lighting | Full lighting |
 | --- | --- | --- | --- |
 | Automatic |  | 84.7 ms | 135.6 ms |
 | fog_volumes | Half the steps | 60.5 ms (-29 %) | 102.8 ms (-24 %) |
@@ -240,7 +257,7 @@ Within the noise from there: `frame_limit`, `anisotropy`, `sky_cubemap_size`, `f
 
 **Looking down on water**
 
-| Row | Value | Classic | Advanced |
+| Row | Value | Simple lighting | Full lighting |
 | --- | --- | --- | --- |
 | Automatic |  | 48.9 ms | 86.6 ms |
 | reflections | Off | 44.6 ms (-9 %) | 61.6 ms (-29 %) |
@@ -252,7 +269,7 @@ Within the noise from there: `frame_limit`, `anisotropy`, `sky_cubemap_size`, `f
 
 **Before a mirror**
 
-| Row | Value | Classic | Advanced |
+| Row | Value | Simple lighting | Full lighting |
 | --- | --- | --- | --- |
 | Automatic |  | 53.1 ms | 84.1 ms |
 | mirrors | Off | 45.8 ms (-14 %) | 77.6 ms (-8 %) |
@@ -262,7 +279,7 @@ Within the noise from there: `frame_limit`, `anisotropy`, `sky_cubemap_size`, `f
 
 **Before a fire**
 
-| Row | Value | Classic | Advanced |
+| Row | Value | Simple lighting | Full lighting |
 | --- | --- | --- | --- |
 | Automatic |  | 50.1 ms | 80.9 ms |
 | heat_haze | Off | 50.6 ms (+1 %) | 81.0 ms (+0 %) |

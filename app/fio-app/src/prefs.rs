@@ -37,7 +37,7 @@ pub const SHORTCUTS: [(&str, &str, &str); 6] = [
     ("key_toggle_wireframe", "Toggle wireframe", "F2"),
     ("key_sysmon", "System monitor", "F3"),
     ("key_play_mode", "Play / Stop", "F5"),
-    ("key_cycle_renderer", "Next renderer", "F11"),
+    ("key_cycle_renderer", "Next level of quality", "F11"),
     ("key_console", "Console, in Play", "`"),
 ];
 
@@ -163,9 +163,6 @@ pub struct Prefs {
     /// and models are loaded. Off, it opens at once and they load as it is
     /// used.
     pub preload_assets: bool,
-    /// `[Renderer] gui_draw_distance`: how far a GUI screen is drawn; 0 or
-    /// less: however far.
-    pub gui_draw_distance: f64,
     pub keys: Keys,
     /// `[Controls]`: Save, Restore and Reset Layout's keys.
     pub layout_keys: [&'static str; 3],
@@ -175,7 +172,6 @@ impl Prefs {
     pub fn load(text: &str) -> Prefs {
         let mid = flag(text, "Controls", "MiddleClickDrag", true);
         let mb = number(text, "Editor", "cache_limit_mb").unwrap_or(1024.0);
-        let distance = number(text, "Renderer", "gui_draw_distance").unwrap_or(crate::gui_screens::GUI_DRAW_DISTANCE);
         Prefs {
             sync_selection: flag(text, "Display", "sync_selection", true),
             click_select_3d: flag(text, "Display", "click_select_3d", true),
@@ -198,7 +194,6 @@ impl Prefs {
             editor_tooltips: flag(text, "Editor", "property_editor_tooltips", true),
             toolbar_tooltips: flag(text, "Editor", "toolbar_tooltips", true),
             cache_limit: (mb.clamp(32.0, 65536.0) as u64) << 20,
-            gui_draw_distance: if distance > 0.0 { distance } else { f64::INFINITY },
             keys: Keys::load(text),
             layout_keys: layout_keys(text),
         }
@@ -229,13 +224,12 @@ mod tests {
         let p = Prefs::load(
             "[Settings]\nphysics = False\nphysics_mode = soma\ngore = on\n[Display]\nui_scale = 300%\nhigh_dpi_scaling = no\nToolOpacity = 140\n\
              [Controls]\nmiddleclickdrag = false\n[Shortcuts]\nkey_show_connections = F1\nkey_play_mode = ctrl+p\nkey_sysmon = nonsense key\n\
-             [Renderer]\ngui_draw_distance = 0\n[Editor]\ncache_limit_mb = 1\n",
+             [Editor]\ncache_limit_mb = 1\n",
         );
         assert!(!p.physics && !p.middle_click_drag);
         assert_eq!((p.gore, p.ui_scale, p.cache_limit), (1, Some(200), 32 << 20));
         assert_eq!(p.zoom(2.0), 1.0);
         assert_eq!((p.keys.show_connections.as_str(), p.keys.play_mode.as_str(), p.keys.sysmon.as_str()), ("F12", "Ctrl+P", "F3"));
-        assert!(p.gui_draw_distance.is_infinite());
         assert_eq!(gore_level("[Settings]\ngore = 9\n"), 3);
         assert_eq!(parse_ui_scale("auto"), None);
     }

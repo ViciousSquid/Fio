@@ -15,7 +15,7 @@
 
 use crate::gfx::{Capture, ViewJob};
 use crate::{gfx_start, App};
-use fio_app::graphics::{Graphics, Knob};
+use fio_app::graphics::Knob;
 use fio_app::texture_budget::Budget;
 use std::path::{Path, PathBuf};
 
@@ -69,12 +69,12 @@ impl App {
     /// The renderer with no window to draw to, set as `resumed` sets one.
     fn graphics_unseen(&mut self) -> Result<(), String> {
         let mut gfx = gfx_start::finish_unseen(self.start.take())?;
-        let text = self.ui.settings.read_text();
+        let text = self.ui.settings.drawn_text();
         println!("fio-app: {}", fio_app::machine::opened(&gfx.adapter_info));
-        self.ui.settings.graphics = Graphics::read(&text);
-        let renderer = self.opts.renderer.unwrap_or(self.ui.settings.renderer);
-        let wanted = self.ui.settings.antialias;
-        let antialias = self.fit_gfx(&mut gfx, renderer);
+        self.ui.settings.read_graphics();
+        let lighting = fio_app::quality::possible(self.ui.settings.graphics.lighting());
+        let wanted = self.ui.settings.edges();
+        let antialias = self.fit_gfx(&mut gfx, lighting);
         if antialias != wanted {
             self.log("Warning", antialias.instead_of(wanted));
         }
@@ -161,6 +161,11 @@ impl App {
                 "fio-app: 3D view written to {name} ({}x{})",
                 c.width, c.height
             );
+        }
+        // `--bench N --bench-rows ...`: what they cost from the last picture's
+        // place.
+        if let (Some((n, w, h)), Some(keys)) = (self.opts.bench, self.opts.bench_rows.take()) {
+            self.run_bench_rows(&keys, n, [w, h]);
         }
         println!("fio-app: rendered {} frames, exiting", self.frames);
         Ok(())

@@ -1,12 +1,12 @@
 //! `--no-window`: pictures with no display. On whatever adapter there is.
 
 use crate::no_window::Shot;
-use fio_app::renderers::Renderer;
+use fio_app::quality::Lighting;
 
 const FROM: [&str; 2] = ["0,150,400,-90,-10", "200,120,-200,120,5"];
 
 /// `shots` of dLight_Test in Edit (nothing in it moves with the clock).
-fn run(tag: &str, renderer: Renderer, shots: &[Shot]) {
+fn run(tag: &str, renderer: Lighting, shots: &[Shot]) {
     let root = fio_sim::assets::default_project_root();
     let ed = fio_editor::Editor::open(
         root.join("maps/dLight_Test.json"),
@@ -23,7 +23,7 @@ fn run(tag: &str, renderer: Renderer, shots: &[Shot]) {
     a.scene.terrain.wait = true;
     a.scene.sky.panoramas.set_root(&root);
     a.opts.max_frames = Some(3);
-    a.opts.renderer = Some(renderer);
+    a.start_lit(renderer);
     a.run_unseen(shots, [240, 160]).unwrap();
     assert!(a.window.is_none());
 }
@@ -35,10 +35,7 @@ fn many_pictures_of_one_run_are_those_of_runs_of_their_own() {
         return;
     }
     let dir = crate::console_tests::temp_root("no-window-pictures");
-    for (n, renderer) in [Renderer::Classic, Renderer::Advanced]
-        .into_iter()
-        .enumerate()
-    {
+    for (n, renderer) in [Lighting::Simple, Lighting::Full].into_iter().enumerate() {
         let shot = |at: &str, name: &str| {
             let file = dir.join(format!("{n}-{name}"));
             Shot::read(&format!("{at}={}", file.display())).unwrap()
@@ -60,7 +57,7 @@ fn many_pictures_of_one_run_are_those_of_runs_of_their_own() {
             .zip(alone.iter())
             .map(|(x, y)| x.abs_diff(*y))
             .max();
-        let most = if renderer == Renderer::Classic { 1 } else { 24 };
+        let most = if renderer == Lighting::Simple { 1 } else { 24 };
         println!(
             "{renderer:?}: {off:?}, means {} and {}",
             mean(&b),

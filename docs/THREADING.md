@@ -647,7 +647,9 @@ wgpu refuses, on a thread and where it is drawn with) and `gfx_start.rs`
 (every pipeline Fio has is made; the lists of names match the shaders).
 Figures: PERFORMANCE.md, "The renderer at start".
 
-### Advanced, when it is picked (2026-12-24)
+### Full lighting, when it is asked for (2026-12-24)
+
+(Advanced here is full lighting, Classic simple lighting: one renderer since 2026-12-28.)
 
 Of what is above, `Gfx::make` now makes Classic alone, and `later::Device` has
 Classic's pipelines alone. Advanced has a `later::Device` of its own

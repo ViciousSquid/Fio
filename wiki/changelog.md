@@ -5,6 +5,12 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **One renderer that scales.** Classic and Advanced are gone. Fio has one renderer with four levels of **Quality**: Low, Medium, High and Ultra. It starts at the one that suits your computer. Change it in **View > Quality**, in **Settings > Advanced** or with `r_quality`. Example: Intel UHD Graphics start at Low
+- **Low is as low as it goes**: half the pixels each way, simple lighting, hard shadows from the nearest lamp alone, and no decals, particles, fog brushes, mirrors or clouds. Monsters and what you can pick up are always drawn. Switch on what you miss
+- **Settings > Advanced has a slider for every graphics setting**, more to the right. **Detect** sets them all to what suits your computer, and **Reset** gives them back to the level of quality. A double click gives back one
+- **Settings has a tiny cog wheel** beside its name: in the **File** menu, and on a Mac in the **Fio** menu along the top of the screen
+- **More to scale:** how far off models and the ground keep their detail, the smallest thing that is drawn, the size of what you see in mirrors and through portals, how many lights shine at once, and more. Example: **Object detail** at 50% simplifies models at half the distance
+- **Textures can scroll**, on solid and on see-through surfaces. Put `"scroll": [right, down]` in the texture's `.mat.json`, in pictures a second. It moves in Play. Example: `"scroll": [0, 0.5]` runs a waterfall down once in two seconds
 - **CTF_Tunnel's north cave is new.** A low rock vault with a narrow hole full of blinding light, a shaft of sun that turns slowly, and hanging green. The crane and its tower are gone, and stones from the floor and the roof stand where the fence was: see and shoot between them, but not walk through. The boring machine is closed in by rock, every pickup has a lamp on the wall pointing at it, and one health and one ammo pickup float high up for flyers
 - Scouts go round solid curved surfaces, as players do. Before, a flying scout went straight through a curved ceiling
 - CTF_Tunnel: the invisible "Clip roof" brushes that hung far below the ceilings are gone, so flyers can use the whole height
@@ -55,7 +61,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **The shotgun and the rocket launcher fire faster**: 0.4 seconds from one shot to the next instead of 1 and 0.8.
 - **The shotgun spreads.** It fires 7 pellets of 11 damage in a cone, up to 5.6 degrees to each side, and no two shots make the same pattern. Close up all of them hit, 77 in all (it was 75); the farther away, the fewer. Monsters with a shotgun hurt less from afar in the same way.
 - **What you pick up goes into you.** A weapon, ammunition or health you take shrinks quickly into you, or into the monster that takes it.
-- **Portals without a seam.** No flash of sky as you step through one, and in Advanced the far side is as light or as dark before you step through as after.
+- **Portals without a seam.** No flash of sky as you step through one, and in full lighting the far side is as light or as dark before you step through as after.
 - **Cameras as views.** Place a LogicCamera and the map is seen from it before play begins, by whoever only watches, and when it ends. The arenas of Multiplayer have one each. [LogicCamera](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities#a-camera-that-stands-still)
 - **Aim a camera by hand.** Hold Shift and drag an arrow out of a LogicCamera, in a 2D view or the 3D view: it looks along the arrow. Its eye button shows in the 3D view what it sees.
 - **Heat maps.** Tick **Heat map** on a navigation mesh and Fio learns the busy ways of a map while it is played, by monsters and players. Busy links turn yellow, then red. [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState)
@@ -114,9 +120,9 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **A GUI on the player's screen**, for a timer, a scoreboard, an inventory or a conversation. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen)
 - **Dice.** LogicDice rolls dice, random numbers and odds for a map, and shows them tumbling: over the game, in the console, in a window or on a GUI. [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice)
 - **A sun that moves costs less.** Its shadows are drawn again once in six frames at most, however fast the day goes. A light that **Follows the sun** has its shadows drawn a few at a time, and in split screen in a very large map neither player's sun shadows are drawn again while the sun stands still.
-- **One sun, not two.** A light that **Follows the sun** is the sun for Classic. In Advanced it is now off while the map's own sun shines: both were added together before. If a map looks too dark or too bright after this, change the **Intensity** of the sun in the Player Start's **HD Sky**.
-- **A sun in Classic.** The Player Start's HD Sky has a new row, **Sun in Classic**: above 0, Classic has the map's sun with its shadows, in place of the big light that stood in for it, and draws faster than with that light. It is off unless you set it. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#sun-in-classic)
-- **The sun's shadows cost much less in a furnished map**, in Advanced too: small and distant things are drawn into them with simpler shapes. In the 1970s office that is 4 million triangles instead of 30.
+- **One sun, not two.** A light that **Follows the sun** is the sun for simple lighting. In full lighting it is now off while the map's own sun shines: both were added together before. If a map looks too dark or too bright after this, change the **Intensity** of the sun in the Player Start's **HD Sky**.
+- **A sun in simple lighting.** The Player Start's HD Sky has a new row, **Sun in simple lighting**: above 0, simple lighting has the map's sun with its shadows, in place of the big light that stood in for it, and draws faster than with that light. It is off unless you set it. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#sun-in-classic)
+- **The sun's shadows cost much less in a furnished map**, in full lighting too: small and distant things are drawn into them with simpler shapes. In the 1970s office that is 4 million triangles instead of 30.
 - **Bars** in the GUI Editor, for health or progress. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#bars)
 - **The death screen** can have your own words, or be turned off for one of your own. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#the-death-screen)
 - **Cutscenes show the player** when the camera looks at them. [Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes)
@@ -191,9 +197,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 ## CHANGED
 
 - Fio 4.0 is a clean break from 3.6: its tests compare it with nothing but itself. Old maps and save games still open.
-- The HD_High renderer is called **Advanced**. [Advanced Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)
-- **Keys:** `F1` is kiosk mode, `F6` model collision, `F11` the next renderer and `F12` the connection links. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
-- **Advanced:** a lamp behind a wall no longer draws thin bright lines along the grooves of its surface.
+- **Keys:** `F1` is kiosk mode, `F6` model collision, `F11` the next level of quality and `F12` the connection links. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
+- **Full lighting:** a lamp behind a wall no longer draws thin bright lines along the grooves of its surface.
 - The bottom bar's Fog box and `r_fogvolumetric` are gone: the look belongs to each fog brush.
 - Kiosk mode uses Fio's own window; `r_nativekiosk` has no effect.
 

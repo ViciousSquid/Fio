@@ -4096,3 +4096,21 @@ and in `multiplayer_tests.rs` the choosing for each player and the settings page
   `asset_archive` serves as it does `assets/`. A GUI's background `maps/<name>` shows it, cut to fit.
 
 Tests: `gui::tests`, `gui_on_screen::tests`, `multiplayer_tests::a_match_is_set_up_in_the_menu` and the settings page's.
+
+## One renderer, that scales (2026-12-28)
+
+- Owner: no more Classic and Advanced to choose between, but one renderer that finds out what the graphics can do and scales up or down.
+  `quality.rs` has the levels and what suits a machine, `graphics.rs` the table of all that scales. Both ways of lighting stay in the code;
+  they are the row Lighting. What was `renderers.rs` is gone.
+- New rows: Object detail and Smallest object (`passes/models.rs`), Terrain detail (`terrain/table.rs`), Mirror and portal size, Lights at
+  once, Reflection probe size, Water surface, Screens drawn from.
+- **Low is as low as it goes**: every row at its least. So Low has no fog volumes, decals, particles or sun, and one lamp with shadows. The
+  owner's earlier word that low power takes shadows from no lamp gave way to it; that shadows are never switched off stays.
+- The Advanced tab: every row a slider, Detect and Reset. Its rows come from the table, so a new one needs nothing there.
+- `"scroll": [right, down]` in a `.mat.json` has a texture go by in Play. Not for pictures inside a GLB, which have no such file; and the
+  shadow of a texture with holes stands still.
+- A terrain's shader reads four storage buffers, no more five: the least any card promises.
+- **Not built:** upscaling by motion (DLSS, FSR 2 and later) and frames made between frames. The renderer has no motion vectors and does not
+  jitter the camera, and wgpu offers neither.
+
+Tests: `quality::tests`, `graphics::tests`, `settings_ui_tests`, `scaling_tests`.

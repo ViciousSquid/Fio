@@ -302,7 +302,7 @@ impl App {
                 Value::Str(format!("{} ({:?})", info.name, info.backend)),
             );
         }
-        out.insert("renderer", Value::Str(self.renderer.name().into()));
+        out.insert("renderer", Value::Str(self.lighting.name().into()));
         out.insert("brushes", Value::Int(self.ed.world.brushes.len() as i64));
         out.insert("things", Value::Int(self.ed.world.things.len() as i64));
 
@@ -559,7 +559,7 @@ impl App {
         paints.sort_by(f64::total_cmp);
         let mut out = Map::new();
         out.insert("engine", Value::Str("rust".into()));
-        out.insert("renderer", Value::Str(self.renderer.name().into()));
+        out.insert("renderer", Value::Str(self.lighting.name().into()));
         out.insert(
             "map",
             Value::Str(

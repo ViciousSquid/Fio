@@ -14,6 +14,7 @@
 //! order of asking alone, so the order the files are decoded in does not
 //! matter, and only when a picture is added or the budget falls.
 
+use crate::quality::Quality;
 use crate::textures::{bucket_of, BUCKETS};
 
 pub const MB: u64 = 1 << 20;
@@ -23,7 +24,7 @@ const GB: u64 = 1 << 30;
 /// Advanced's material maps again.
 const PLENTY: u64 = 4 * GB;
 /// No machine is given less.
-const LEAST: u64 = 256 * MB;
+pub const LEAST: u64 = 256 * MB;
 /// Shared memory from which nothing is held back: 24 GB, less what the
 /// firmware and an integrated card keep of it.
 const PLENTY_SHARED: u64 = 22 * GB;
@@ -59,17 +60,16 @@ impl Card {
 }
 
 /// The table: what textures may take in all, and the memory that follows
-/// from, in words. `low`: a low-power machine (`machine.rs`). `system` is the computer's memory, `own` the card's, where known.
-pub fn automatic(card: Card, low: bool, system: Option<u64>, own: Option<u64>) -> (u64, String) {
+/// from, in words. `system` is the computer's memory, `own` the card's, where
+/// known. (At Low quality it is [`LEAST`].)
+pub fn automatic(card: Card, system: Option<u64>, own: Option<u64>) -> (u64, String) {
     let gb = |b: u64| format!("{:.0} GB", (b as f64 / GB as f64).max(1.0));
     let (all, known) = match system {
         Some(s) => (s, format!("{} memory", gb(s))),
         None => (8 * GB, "memory unknown".into()),
     };
     // Shared: the system, the map and the programs beside Fio live there too.
-    // (Weak graphics are no faster for having much of it.)
     let shared = match all >= PLENTY_SHARED {
-        true if low => PLENTY,
         true => 2 * PLENTY,
         false => all / 6,
     };
@@ -100,10 +100,11 @@ pub fn automatic(card: Card, low: bool, system: Option<u64>, own: Option<u64>) -
 pub struct Budget {
     /// In bytes: the map's textures and Advanced's material maps.
     pub total: u64,
-    /// What it is unless settings.ini says otherwise: while Classic draws,
-    /// and while Advanced does, which a low-power machine gives no less for
-    /// being one.
+    /// What it is unless settings.ini says otherwise: at Low, and at any
+    /// higher level of quality.
     pub auto: [u64; 2],
+    /// The level that suits this machine (`machine.rs`).
+    pub suits: Quality,
     /// The bucket a texture goes down to at the lowest.
     pub smallest: usize,
     /// What the machine has, in words.
@@ -126,6 +127,7 @@ impl Budget {
         Budget {
             total,
             auto: [total; 2],
+            suits: Quality::High,
             smallest: SMALLEST,
             found: String::new(),
             by_hand: false,
@@ -136,7 +138,7 @@ impl Budget {
     /// Before the card is opened (the map's textures are asked for then): no
     /// less than [`Budget::new`] will say.
     pub fn before_the_card(ini: &str) -> Budget {
-        Budget::from_settings(ini, Card::Unopened, false, system_memory(), None)
+        Budget::from_settings(ini, Card::Unopened, Quality::High, system_memory(), None)
     }
 
     /// This machine's.
@@ -145,8 +147,7 @@ impl Budget {
         let own = (kind == Card::Dedicated)
             .then(|| card_memory(card))
             .flatten();
-        let low = crate::machine::low_power().low_power;
-        Budget::from_settings(ini, kind, low, system_memory(), own)
+        Budget::from_settings(ini, kind, Quality::automatic(), system_memory(), own)
     }
 
     /// `[Renderer] texture_memory` (`auto`, or MB) and `texture_smallest`
@@ -154,29 +155,37 @@ impl Budget {
     pub fn from_settings(
         ini: &str,
         card: Card,
-        low: bool,
+        suits: Quality,
         system: Option<u64>,
         own: Option<u64>,
     ) -> Budget {
-        let (classic, found) = automatic(card, low, system, own);
-        let (advanced, _) = automatic(card, false, system, own);
+        let (total, found) = automatic(card, system, own);
+        let low = LEAST.min(total);
         Budget {
             found,
-            auto: [classic, advanced],
-            ..Budget::of(classic)
+            auto: [low, total],
+            suits,
+            ..Budget::of(total)
         }
         .chosen(ini)
+    }
+
+    /// What Automatic comes to at `level`.
+    pub fn auto_at(&self, level: Quality) -> u64 {
+        self.auto[usize::from(level != Quality::Low)]
     }
 
     /// The same machine with what settings.ini says now.
     pub fn chosen(&self, ini: &str) -> Budget {
         let get = |key: &str| crate::settings::get_ini(ini, "Renderer", key);
         let by_hand = get("texture_memory").as_deref().and_then(by_hand);
-        let smallest = get("texture_smallest")
+        let level = crate::quality::asked(ini).unwrap_or(self.suits);
+        let row = crate::graphics::row(crate::graphics::Knob::SmallestTexture);
+        let side = get("texture_smallest")
             .and_then(|v| v.trim().parse::<u32>().ok())
-            .map_or(SMALLEST, |side| bucket_of(side, side).min(4));
-        let renderer = crate::renderers::from_settings(ini);
-        let total = by_hand.unwrap_or(self.auto[renderer as usize]);
+            .unwrap_or(row.auto[level as usize] as u32);
+        let smallest = bucket_of(side, side).min(4);
+        let total = by_hand.unwrap_or(self.auto_at(level));
         Budget {
             // (What the driver refused it will refuse again.)
             total: if self.lowered {
@@ -185,6 +194,7 @@ impl Budget {
                 total
             },
             auto: self.auto,
+            suits: self.suits,
             smallest,
             found: self.found.clone(),
             by_hand: by_hand.is_some(),
@@ -604,7 +614,7 @@ mod tests {
 
     fn total(card: Card, system: f64, own: Option<f64>) -> u64 {
         let b = |gb: f64| (gb * GB as f64) as u64;
-        automatic(card, false, Some(b(system)), own.map(b)).0 / MB
+        automatic(card, Some(b(system)), own.map(b)).0 / MB
     }
 
     #[test]
@@ -658,13 +668,19 @@ mod tests {
         assert_eq!(total(Card::Dedicated, 4.0, Some(8.0)), 2048);
         assert_eq!(total(Card::Unknown, 32.0, None), 4096);
         assert_eq!(total(Card::Unknown, 8.0, None), 1366);
-        assert_eq!(automatic(Card::Integrated, false, None, None).0 / MB, 1366);
-        // Low-power graphics: a sixth, 4 GB at the most.
-        for (gb, mb) in [(8, 1366), (16, 2731), (24, 4096), (64, 4096)] {
-            let (total, _) = automatic(Card::Integrated, true, Some(gb * GB), None);
-            assert_eq!(total / MB, mb, "{gb} GB, low power");
+        assert_eq!(automatic(Card::Integrated, None, None).0 / MB, 1366);
+        // At Low, the least on any computer; elsewhere all it can give.
+        let at = |gb, level| {
+            let (own, system) = (Some(gb * GB), Some(32 * GB));
+            let b = Budget::from_settings("", Card::Dedicated, level, system, own);
+            (b.total / MB, b.smallest)
+        };
+        for gb in [1, 8, 24] {
+            assert_eq!(at(gb, Quality::Low), (256, 0), "{gb} GB");
         }
-        let said = |card, system: u64, own| automatic(card, false, Some(system * GB), own).1;
+        assert_eq!(at(8, Quality::Medium), at(8, Quality::Ultra));
+        assert_eq!(at(8, Quality::High), (5462, SMALLEST));
+        let said = |card, system: u64, own| automatic(card, Some(system * GB), own).1;
         assert_eq!(
             said(Card::Software, 8, None),
             "software graphics, 8 GB memory"
@@ -725,8 +741,9 @@ mod tests {
 
     #[test]
     fn settings_have_the_last_word() {
-        let of =
-            |ini: &str| Budget::from_settings(ini, Card::Integrated, false, Some(16 * GB), None);
+        let of = |ini: &str| {
+            Budget::from_settings(ini, Card::Integrated, Quality::High, Some(16 * GB), None)
+        };
         let auto = of("");
         assert_eq!(
             (auto.total / MB, auto.smallest, auto.by_hand),

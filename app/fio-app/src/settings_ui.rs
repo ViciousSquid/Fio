@@ -30,31 +30,6 @@ const CHECK_H: f32 = 22.0;
 const NOTE_H: f32 = 18.0;
 const CACHE_BORDER: Color32 = Color32::from_rgb(0xC8, 0x50, 0x3C);
 
-/// One change Auto-Detect suggests: `value` for `[Renderer] key`.
-#[derive(Clone)]
-struct Offer {
-    key: &'static str,
-    value: String,
-    name: &'static str,
-    /// Its value now, and the one suggested, in words.
-    now: String,
-    then: String,
-    why: &'static str,
-}
-
-enum Prompt {
-    /// Auto-Detect: one Yes/No per suggested change, as Python asks.
-    Offer {
-        offers: Vec<Offer>,
-        at: usize,
-        reason: String,
-    },
-    Info {
-        title: &'static str,
-        text: String,
-    },
-}
-
 pub(crate) struct SettingsWin {
     pub form: Form,
     pub tab: usize,
@@ -63,9 +38,10 @@ pub(crate) struct SettingsWin {
     /// characters, then three helmets, each with the look it shows.
     player: usize,
     looks: [Option<(Look, egui::TextureHandle)>; 7 + STEPS],
-    prompt: Option<Prompt>,
-    /// Whether this computer can run Advanced, or why not.
-    pub advanced: Result<(), String>,
+    /// Detect was pressed, and the level is still what it found.
+    detected: bool,
+    /// Whether this computer can draw full lighting, or why not.
+    pub full_here: Result<(), String>,
 }
 
 impl SettingsWin {
@@ -81,8 +57,8 @@ impl SettingsWin {
             cache_text: format!("On disk: {}", st::size_text(st::disk_cache_bytes())),
             player: 0,
             looks: Default::default(),
-            prompt: None,
-            advanced: fio_app::renderers::advanced_here(),
+            detected: false,
+            full_here: fio_app::quality::full_here(),
         }
     }
 }
@@ -306,10 +282,9 @@ impl App {
                     close = true;
                 }
             });
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && win.prompt.is_none() {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
-        self.settings_prompt(ctx, &mut win);
         if accept {
             self.accept_settings(&win.form);
             close = true;
@@ -349,8 +324,7 @@ impl App {
                 if self.ui.settings.layout != layout_was {
                     self.layout_changed();
                 }
-                // `apply_renderer_setting`, then the anisotropy.
-                self.set_renderer(self.ui.settings.renderer, Some(self.ui.settings.anisotropy));
+                self.apply_quality();
                 self.apply_audio_volumes();
                 self.apply_kiosk_window();
                 self.apply_vsync();
@@ -373,98 +347,7 @@ impl App {
     /// What textures may take, as settings.ini has it now.
     pub(crate) fn share_texture_memory(&mut self) {
         if let Some(t) = self.scene.textures.as_mut() {
-            t.set_budget(t.budget.chosen(&self.ui.settings.read_text()));
-        }
-    }
-
-    /// The window's message boxes.
-    fn settings_prompt(&mut self, ctx: &egui::Context, win: &mut SettingsWin) {
-        let Some(prompt) = win.prompt.take() else {
-            return;
-        };
-        let mut keep = true;
-        let (title, text) = match &prompt {
-            Prompt::Offer { offers, at, reason } => {
-                let Offer {
-                    name,
-                    now,
-                    then,
-                    why,
-                    ..
-                } = &offers[*at];
-                let ask = match offers[*at].key {
-                    "texture_memory" => format!("Set {name} to {then}?"),
-                    _ => format!("Turn {name} {then}?"),
-                };
-                (
-                    format!("Auto-Detect Best Settings ({} of {})", at + 1, offers.len()),
-                    format!("Detected: {reason}\n\nSuggested: {name} {then} (now {now})\nWhy: {why}.\n\n{ask}"),
-                )
-            }
-            Prompt::Info { title, text } => (title.to_string(), text.clone()),
-        };
-        egui::Window::new(title)
-            .id(sid("settings-prompt"))
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .frame(
-                egui::Frame::window(&ctx.global_style())
-                    .fill(qt::p().window)
-                    .corner_radius(0.0),
-            )
-            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            // Opened from the Settings window: a child dialog.
-            .show_child_dialog(ctx, |ui| {
-                ui.label(egui::RichText::new(&text).color(qt::p().text));
-                ui.add_space(10.0);
-                let labels: &[&str] = match prompt {
-                    Prompt::Offer { .. } => &["Yes", "No"],
-                    Prompt::Info { .. } => &["OK"],
-                };
-                let (row, _) = ui.allocate_exact_size(
-                    vec2(ui.available_width().max(90.0 * labels.len() as f32), 28.0),
-                    Sense::hover(),
-                );
-                let mut x = row.max.x;
-                let mut clicked = None;
-                for (i, l) in labels.iter().enumerate().rev() {
-                    let r = Rect::from_min_size(pos2(x - 82.0, row.min.y), vec2(82.0, 28.0));
-                    x -= 88.0;
-                    if qt::button(
-                        ui,
-                        r,
-                        sid(("prompt", i)),
-                        l,
-                        i + 1 == labels.len() && labels.len() > 1,
-                    )
-                    .clicked()
-                    {
-                        clicked = Some(i);
-                    }
-                }
-                if let Some(i) = clicked {
-                    keep = false;
-                    match &prompt {
-                        Prompt::Offer { offers, at, reason } => {
-                            if i == 0 {
-                                let offer = &offers[*at];
-                                win.form.set("Renderer", offer.key, offer.value.clone());
-                            }
-                            if at + 1 < offers.len() {
-                                win.prompt = Some(Prompt::Offer {
-                                    offers: offers.clone(),
-                                    at: at + 1,
-                                    reason: reason.clone(),
-                                });
-                            }
-                        }
-                        Prompt::Info { .. } => {}
-                    }
-                }
-            });
-        if keep {
-            win.prompt = Some(prompt);
+            t.set_budget(t.budget.chosen(&self.ui.settings.drawn_text()));
         }
     }
 

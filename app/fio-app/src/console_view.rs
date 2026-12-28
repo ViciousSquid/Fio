@@ -277,7 +277,8 @@ impl App {
         let mut lines = vec![
             "=== Current Render Settings ===".to_string(),
             String::new(),
-            format!("Renderer: {}", self.renderer.name()),
+            format!("Quality: {}", self.quality_name()),
+            format!("Lighting: {}", self.lighting.name()),
             "Display: Textured".into(),
             format!("Shadows: {}", if shadows { "ON" } else { "OFF" }),
             format!(

@@ -28,7 +28,7 @@ Grouped as the editor groups them.
 | [Light Volume](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies) | `light_volume` | Environment | A light that lights exactly a box, from a source anywhere. |
 | [Effect](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) | `effect` | Environment | FIRE, ORB, EXPLOSION, CUSTOM or PARTICLES effect with its own light and an optional particle emitter. Explodes on `Explode`. |
 | [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker) | `speaker` | Environment | Positional or global sound. |
-| [Reflection Probe](https://github.com/ViciousSquid/Fio/wiki/Reflection-Probe) | `reflection_probe` | Environment | Local reflections for water (and, under the Advanced renderer, for every surface). |
+| [Reflection Probe](https://github.com/ViciousSquid/Fio/wiki/Reflection-Probe) | `reflection_probe` | Environment | Local reflections for water (and, with full lighting, for every surface). |
 | [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) | `portal` | Environment | Walk-through window to another place. |
 | [Decal](https://github.com/ViciousSquid/Fio/wiki/Decals) | `decal` | Environment | An image, words or a wet patch painted onto surfaces. |
 | [Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker#shaker) | `shake` | Environment | Shakes the screen on its `Shake` input. Purely visual. |

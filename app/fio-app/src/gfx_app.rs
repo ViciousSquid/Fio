@@ -1,27 +1,28 @@
 //! The renderer as the app has it: made ready for its window, what became of
-//! Advanced told in one line, the graphics made again with Classic when the
-//! card gives up under Advanced, and the end when there are none at all.
+//! full lighting told in one line, the graphics made again with simple
+//! lighting when the card gives up under it, and the end when there are none
+//! at all.
 
 use fio_app::console::ToastLevel;
 use fio_app::graphics::Knob;
-use fio_app::renderers::Renderer;
+use fio_app::quality::Lighting;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::gfx::Gfx;
 use crate::App;
 
-/// How often the graphics are made again for Classic before Fio gives up: a
+/// How often the graphics are made again before Fio gives up: a
 /// card that is lost each time will be lost again.
 const TRIES: u32 = 3;
 
 impl App {
-    /// `gfx` as the settings and this run want it, `renderer` asked for.
+    /// `gfx` as the settings and this run want it, the view lit as `lighting`.
     /// Returns how it smooths edges, which is what the card can.
     pub(crate) fn fit_gfx(
         &mut self,
         gfx: &mut Gfx,
-        renderer: Renderer,
+        lighting: Lighting,
     ) -> fio_app::antialias::Antialias {
         let scripted = self.scripted();
         if scripted {
@@ -29,30 +30,25 @@ impl App {
             gfx.wait_for_materials();
         }
         gfx.set_hd_preset(self.opts.hd_preset);
-        let antialias = gfx.set_antialias(self.ui.settings.antialias);
+        let antialias = gfx.set_antialias(self.ui.settings.edges());
         gfx.set_parallax(self.opts.parallax.unwrap_or(self.ui.settings.parallax));
         gfx.set_lod_bias(self.opts.lod_bias.unwrap_or(self.ui.settings.lod_bias));
         // (Begun with it already, gfx_start.rs: what came of that stands.)
         if gfx.news.is_none() {
-            gfx.set_renderer(renderer);
+            gfx.set_lighting(lighting);
         }
         gfx.set_anisotropy(self.ui.settings.anisotropy);
-        let mut wanted = gfx.wanted();
-        self.rows_for(gfx, wanted);
+        self.rows_for(gfx);
         let ground = self.scene.terrain.enabled();
         if scripted || self.audit.is_some() {
             crate::gfx_start::all(gfx);
         } else {
             self.scene.sync_look(&self.ed.world, self.session.as_ref());
-            self.scene.want_clouds(gfx.wanted() == Renderer::Advanced);
+            self.scene.want_clouds(gfx.wanted() == Lighting::Full);
             let clouds = self.scene.look.clouds.is_some_and(|c| c.set);
             crate::gfx_start::for_map(gfx, ground, clouds);
         }
         gfx.finish_advanced(ground);
-        if gfx.wanted() != wanted {
-            wanted = gfx.wanted();
-            self.rows_for(gfx, wanted);
-        }
         let on = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
         gfx.toggle_shadows(on);
         gfx.set_vsync(self.ui.settings.vsync());
@@ -62,32 +58,28 @@ impl App {
         if let Some(Ok(())) = gfx.news {
             gfx.news = None;
         }
-        self.renderer = gfx.wanted();
+        self.lighting = gfx.wanted();
         self.sysmon.memory = gfx.memory.source();
         self.view_ids = gfx.view_ids();
         antialias
     }
 
-    /// Settings > Advanced's rows for `gfx` and the scene, as they stand while
-    /// `drawn` draws.
-    pub(crate) fn rows_for(&mut self, gfx: &mut Gfx, drawn: Renderer) {
-        let graphics = self.ui.settings.graphics[drawn as usize];
-        self.rows_of = drawn;
+    /// Settings > Advanced's rows for `gfx` and the scene.
+    pub(crate) fn rows_for(&mut self, gfx: &mut Gfx) {
+        let graphics = self.ui.settings.graphics;
         self.scene.set_graphics(graphics);
         gfx.set_graphics(graphics);
         gfx.set_shadows(gfx.shadows_enabled(), graphics.get(Knob::ShadowSize) as u32);
     }
 
-    /// The rows read again, for what draws now.
+    /// The rows as the settings now have them.
     pub(crate) fn apply_graphics(&mut self) {
         self.render_home();
         if let Some(mut g) = self.gfx.take() {
-            let drawn = g.renderer();
-            self.rows_for(&mut g, drawn);
+            self.rows_for(&mut g);
             self.gfx = Some(g);
         } else {
-            self.scene
-                .set_graphics(self.ui.settings.graphics[self.renderer as usize]);
+            self.scene.set_graphics(self.ui.settings.graphics);
         }
     }
 
@@ -96,15 +88,49 @@ impl App {
         self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some()
     }
 
-    /// Whether Advanced can be chosen; if not, its reason is told.
-    pub(crate) fn offers(&mut self, r: Renderer) -> bool {
-        match fio_app::renderers::advanced_here() {
-            Err(why) if r == Renderer::Advanced => {
-                self.tell_renderer(ToastLevel::Error, why);
-                false
+    /// Everything the renderer's settings say, in effect at once: the lighting,
+    /// the rows, the shadow switch, and what the console sets.
+    pub(crate) fn apply_quality(&mut self) {
+        let asked = self.ui.settings.graphics.lighting();
+        if asked == Lighting::Full {
+            // (Told where someone has just asked for it, not at each start.)
+            if let Err(why) = fio_app::quality::full_here() {
+                self.tell_renderer(ToastLevel::Warning, why);
             }
-            _ => true,
         }
+        self.lighting = fio_app::quality::possible(asked);
+        let lighting = self.lighting;
+        let s = &self.ui.settings;
+        let on = fio_app::shadow_maps::read_settings(&s.read_text());
+        let (anisotropy, edges) = (s.anisotropy, s.edges());
+        let (parallax, lod_bias) = (s.parallax, s.lod_bias);
+        if let Some(g) = self.gfx_home() {
+            g.set_lighting(lighting);
+            g.set_anisotropy(anisotropy);
+            g.set_antialias(edges);
+            g.toggle_shadows(on);
+            g.set_parallax(parallax);
+            g.set_lod_bias(lod_bias);
+        }
+        self.apply_graphics();
+    }
+
+    /// The tests': this run is lit so, at High unless the file has a level.
+    #[cfg(test)]
+    pub(crate) fn start_lit(&mut self, lighting: Lighting) {
+        let s = &mut self.ui.settings;
+        s.this_run = fio_app::quality::ThisRun {
+            quality: s.quality.or(Some(fio_app::quality::Quality::High)),
+            lighting: Some(lighting),
+        };
+        s.read_graphics();
+    }
+
+    /// ... and switched to it while it runs.
+    #[cfg(test)]
+    pub(crate) fn set_lighting(&mut self, lighting: Lighting) {
+        self.start_lit(lighting);
+        self.apply_quality();
     }
 
     pub(crate) fn tell_renderer(&mut self, level: ToastLevel, text: String) {
@@ -114,34 +140,34 @@ impl App {
         self.ui.console.toast(level, text, Some("Renderer"));
     }
 
-    /// What came of making Advanced: it draws from now on, or cannot, and
-    /// Classic goes on. (The saved setting is the user's: a failure does not
+    /// What came of making full lighting: the view is lit by it from now on, or
+    /// cannot be, and goes on as it is. (The saved setting is the user's: a failure does not
     /// write it.)
     pub(crate) fn hear_of_advanced(&mut self, news: Result<(), String>) {
         match news {
             Ok(()) => {
-                let text = format!("Renderer: {}", Renderer::Advanced.name());
+                let text = "Full lighting is ready".to_string();
                 self.tell_renderer(ToastLevel::Success, text);
             }
             Err(why) => {
-                self.renderer = Renderer::Classic;
+                self.lighting = Lighting::Simple;
                 self.tell_renderer(ToastLevel::Error, why);
             }
         }
     }
 
-    /// The graphics card gave up, or refused what Advanced asked of it while
+    /// The graphics card gave up, or refused what full lighting asked of it while
     /// it drew: everything on it made anew from the map and the files, as
-    /// when Fio starts, with Classic. The world, the editor and Play are not
+    /// when Fio starts, lit simply. The world, the editor and Play are not
     /// touched.
     pub(crate) fn graphics_again(&mut self, why: &str) {
         let Some(window) = self.window.clone() else {
             return;
         };
         // (Lost to it, or while it drew.)
-        let advanced = self.renderer == Renderer::Advanced
+        let advanced = self.lighting == Lighting::Full
             || self.gfx.as_ref().is_some_and(|g| g.lost_to_advanced);
-        // (Not by Classic: whoever picks Advanced again may have it stop again.)
+        // (Not by full lighting: whoever asks for it again may have it stop again.)
         self.graphics_lost += u32::from(!advanced);
         if self.graphics_lost > TRIES {
             return self.no_graphics(&format!("The graphics card failed again and again: {why}"));
@@ -153,7 +179,7 @@ impl App {
             Ok(gfx) => gfx,
             Err(e) => return self.no_graphics(&e),
         };
-        self.fit_gfx(&mut gfx, Renderer::Classic);
+        self.fit_gfx(&mut gfx, Lighting::Simple);
         for p in &self.panels {
             gfx.add_panel(p.id, p.window.clone());
         }
@@ -178,7 +204,7 @@ impl App {
         self.tell_renderer(
             ToastLevel::Error,
             match advanced {
-                true => format!("The Advanced renderer stopped: {why}. Classic is used."),
+                true => format!("Full lighting stopped: {why}. Simple lighting is used."),
                 false => format!("The graphics were started again: {why}."),
             },
         );

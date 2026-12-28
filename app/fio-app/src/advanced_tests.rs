@@ -6,6 +6,8 @@
 
 use super::*;
 use fio_app::console::Entry;
+use fio_app::graphics::Graphics;
+use fio_app::quality::Quality;
 
 /// The app with `map` open and `gfx` to draw it, as `resumed` leaves it.
 fn app(tag: &str, map: &str, gfx: Gfx) -> crate::App {
@@ -26,7 +28,10 @@ fn app(tag: &str, map: &str, gfx: Gfx) -> crate::App {
     a.scene.terrain.wait = true;
     a.scene.sky.panoramas.set_root(&root);
     a.scene.sky.panoramas.wait = true;
+    let lighting = gfx.lighting();
     a.gfx = Some(gfx);
+    // (With the settings' rows, as a switch leaves them.)
+    a.set_lighting(lighting);
     a
 }
 
@@ -70,7 +75,7 @@ pub(super) fn open(as_if: Option<&wgpu::Limits>) -> Option<Gfx> {
 /// A basic card's limits, with the one more buffer that Classic needs.
 fn basic() -> wgpu::Limits {
     wgpu::Limits {
-        max_storage_buffers_per_shader_stage: 5,
+        max_storage_buffers_per_shader_stage: 4,
         ..wgpu::Limits::downlevel_defaults()
     }
 }
@@ -114,11 +119,11 @@ fn nothing_of_advanced_is_made_before_it_is_picked() {
     let g = a.gfx.as_mut().unwrap();
     assert_eq!(held(g), classic);
     g.hd_set.wait = true;
-    g.set_renderer(Renderer::Advanced);
+    g.set_lighting(Lighting::Full);
     g.finish_advanced(true);
     assert_eq!(
-        (g.renderer(), g.news.take()),
-        (Renderer::Advanced, Some(Ok(())))
+        (g.lighting(), g.news.take()),
+        (Lighting::Full, Some(Ok(())))
     );
     let both = held(g);
     println!("modules, pipelines, layouts of pipelines and groups, groups, textures, samplers: Classic {classic:?}, with Advanced {both:?}");
@@ -139,9 +144,11 @@ fn nothing_of_advanced_is_made_before_it_is_picked() {
     }
     let hd = g.advanced.as_ref().unwrap().later.names();
     assert!(hd.is_empty(), "asked for: {hd:?}");
-    g.set_renderer(Renderer::Classic);
+    g.set_lighting(Lighting::Simple);
     g.let_go();
-    // (The pipelines that wireframes make when first drawn aside: none is.)
+    // (The edge filter, which each lighting makes as it first draws with it.)
+    picture(&mut a);
+    let g = a.gfx.as_mut().unwrap();
     assert_eq!(held(g), classic, "none of it is left");
 }
 
@@ -156,7 +163,7 @@ fn same(a: &[u8], b: &[u8], when: &str) {
 
 fn says(a: &crate::App) -> Vec<String> {
     let plain = a.ui.console.entries().iter().map(Entry::plain);
-    plain.filter(|t| t.contains("Advanced")).collect()
+    plain.filter(|t| t.contains("ull lighting")).collect()
 }
 
 fn g_news(a: &crate::App) -> bool {
@@ -170,7 +177,7 @@ fn classic_goes_on(fault: Fault, first: bool, says_so: &str) {
     let Some(g) = open(None) else { return };
     let tag = format!("adv-{fault:?}-{first}");
     let mut a = app(&tag, MAP, g);
-    let saved = a.ui.settings.save_renderer(Renderer::Advanced);
+    let saved = a.ui.settings.save_quality(Some(Quality::High));
     saved.expect("saved");
     let want = {
         let g = open(None).unwrap();
@@ -181,7 +188,7 @@ fn classic_goes_on(fault: Fault, first: bool, says_so: &str) {
     }
     let g = a.gfx.as_mut().unwrap();
     g.fail_with(Some(fault));
-    a.set_renderer(Renderer::Advanced, None);
+    a.set_lighting(Lighting::Full);
     for _ in 0..2000 {
         a.sync_scene();
         if !a.gfx.as_ref().unwrap().settling() {
@@ -191,8 +198,8 @@ fn classic_goes_on(fault: Fault, first: bool, says_so: &str) {
     }
     let g = a.gfx.as_ref().unwrap();
     assert_eq!(
-        (g.renderer(), g.has_advanced()),
-        (Renderer::Classic, false),
+        (g.lighting(), g.has_advanced()),
+        (Lighting::Simple, false),
         "{fault:?}"
     );
     assert!(g.shadows.sun.is_none());
@@ -216,12 +223,12 @@ fn classic_goes_on(fault: Fault, first: bool, says_so: &str) {
     assert_eq!(said.len(), 1, "{fault:?}: {said:?}");
     println!("{fault:?}: {}", said[0]);
     assert!(
-        said[0].contains("Classic is used") && said[0].contains(says_so),
+        said[0].contains("Simple lighting is used") && said[0].contains(says_so),
         "{fault:?}: {said:?}"
     );
-    assert_eq!(a.renderer, Renderer::Classic, "what the bar shows");
-    let kept = fio_app::renderers::from_settings(&a.ui.settings.read_text());
-    assert_eq!(kept, Renderer::Advanced, "the saved setting");
+    assert_eq!(a.lighting, Lighting::Simple, "what the bar shows");
+    let kept = Graphics::read(&a.ui.settings.read_text());
+    assert_eq!(kept.lighting(), Lighting::Full, "the saved setting");
 }
 
 #[test]
@@ -283,7 +290,7 @@ fn a_card_without_its_needs_is_not_given_advanced() {
         ),
     ] {
         let mut a = app("adv-small", MAP, open(Some(&limits)).unwrap());
-        a.set_renderer(Renderer::Advanced, None);
+        a.set_lighting(Lighting::Full);
         a.sync_scene();
         assert!(!a.gfx.as_ref().unwrap().has_advanced());
         let said = says(&a);
@@ -293,7 +300,7 @@ fn a_card_without_its_needs_is_not_given_advanced() {
     }
 }
 
-/// A card with exactly what Advanced needs draws with it (`card::ADVANCED`
+/// A card with exactly what Advanced needs draws with it (`card::FULL_LIGHTING`
 /// asks for no less than its shaders take), a terrain and water too.
 #[test]
 fn advanced_draws_on_a_card_that_just_meets_its_needs() {
@@ -303,35 +310,35 @@ fn advanced_draws_on_a_card_that_just_meets_its_needs() {
         ..basic()
     };
     assert_eq!(
-        fio_app::card::unmet(&fio_app::card::ADVANCED, &limits),
+        fio_app::card::unmet(&fio_app::card::FULL_LIGHTING, &limits),
         None
     );
     let Some(mut g) = open(Some(&limits)) else {
         return;
     };
     g.wait_for_materials();
-    g.set_renderer(Renderer::Advanced);
+    g.set_lighting(Lighting::Full);
     g.finish_advanced(true);
-    assert_eq!(g.renderer(), Renderer::Advanced, "{:?}", g.news);
+    assert_eq!(g.lighting(), Lighting::Full, "{:?}", g.news);
     let mut a = app("adv-least", "_SHOWCASE", g);
-    a.renderer = Renderer::Advanced;
+    a.lighting = Lighting::Full;
     picture(&mut a);
     let g = a.gfx.as_ref().unwrap();
-    assert_eq!(g.renderer(), Renderer::Advanced);
+    assert_eq!(g.lighting(), Lighting::Full);
     assert_eq!(g.trouble.said(), None);
 }
 
 /// Switched to while running, Advanced draws what it draws from the start,
-/// and Classic again what it drew before; the toast comes when it draws.
+/// and Classic again what it drew before; the toast comes when it is made.
 #[test]
 fn a_switch_draws_what_a_start_does() {
     let Some(mut g) = open(None) else { return };
     // (Every material map before the picture.)
     g.wait_for_materials();
-    g.set_renderer(Renderer::Advanced);
+    g.set_lighting(Lighting::Full);
     g.finish_advanced(true);
     let mut from_start = app("adv-start", MAP, g);
-    from_start.renderer = Renderer::Advanced;
+    from_start.lighting = Lighting::Full;
     let advanced = picture(&mut from_start);
     let mut g = open(None).unwrap();
     g.wait_for_materials();
@@ -339,20 +346,15 @@ fn a_switch_draws_what_a_start_does() {
     let classic = picture(&mut a);
     assert!(classic != advanced);
     for _ in 0..2 {
-        a.set_renderer(Renderer::Advanced, None);
+        a.set_lighting(Lighting::Full);
         a.gfx.as_mut().unwrap().finish_advanced(true);
         same(&picture(&mut a), &advanced, "switched to Advanced");
-        assert!(a.gfx.as_ref().unwrap().renderer() == Renderer::Advanced);
-        a.set_renderer(Renderer::Classic, None);
+        assert!(a.gfx.as_ref().unwrap().lighting() == Lighting::Full);
+        a.set_lighting(Lighting::Simple);
         same(&picture(&mut a), &classic, "back to Classic");
     }
-    let said = says(&a);
-    // (Two that come far apart, on a slow machine, are two lines.)
-    let together = said == ["Renderer: Advanced  \u{d7}2"];
-    assert!(
-        together || said == ["Renderer: Advanced"; 2],
-        "once a switch: {said:?}"
-    );
+    // (Once it is made a switch is at once, and nothing to tell.)
+    assert_eq!(says(&a), ["Full lighting is ready"]);
 }
 
 /// Cards of several sizes, down to the basic ones and below: Classic starts,
@@ -474,12 +476,12 @@ fn the_first_switch_to_advanced_timed() {
     };
     let before = middle((0..9).map(|_| frame(&mut a).1).collect());
     let t = std::time::Instant::now();
-    a.set_renderer(Renderer::Advanced, None);
+    a.set_lighting(Lighting::Full);
     let asked = ms(t);
     let mut meanwhile = Vec::new();
-    while a.gfx.as_ref().unwrap().renderer() == Renderer::Classic {
+    while a.gfx.as_ref().unwrap().lighting() == Lighting::Simple {
         let (synced, all) = frame(&mut a);
-        if a.gfx.as_ref().unwrap().renderer() == Renderer::Classic {
+        if a.gfx.as_ref().unwrap().lighting() == Lighting::Simple {
             meanwhile.push(all);
             continue;
         }
@@ -493,10 +495,10 @@ fn the_first_switch_to_advanced_timed() {
         next[0],
         middle(next[1..].to_vec())
     );
-    a.set_renderer(Renderer::Classic, None);
+    a.set_lighting(Lighting::Simple);
     frame(&mut a);
     let t = std::time::Instant::now();
-    a.set_renderer(Renderer::Advanced, None);
+    a.set_lighting(Lighting::Full);
     println!(
         "a second switch {:.0} ms, and its frame {:.0}",
         ms(t),
@@ -523,9 +525,9 @@ fn the_shadows_go_with_the_sun() {
     let mut a = app("adv-sun", MAP, g);
     let g = a.gfx.as_mut().unwrap();
     g.hd_set.wait = true;
-    g.set_renderer(Renderer::Advanced);
+    g.set_lighting(Lighting::Full);
     g.finish_advanced(true);
-    a.renderer = Renderer::Advanced;
+    a.lighting = Lighting::Full;
     // (Advanced's own settings are read with its first picture.)
     picture(&mut a);
     let at = |a: &mut crate::App, azimuth: f64| {
@@ -534,7 +536,7 @@ fn the_shadows_go_with_the_sun() {
         sun_from(a, azimuth);
         let p = picture_from(a, still);
         let g = a.gfx.as_ref().unwrap();
-        assert_eq!(g.renderer(), Renderer::Advanced);
+        assert_eq!(g.lighting(), Lighting::Full);
         let sun = g.shadows.sun.as_ref().unwrap();
         let (lo, hi) = sun.frame_box.unwrap();
         let (low, high) = (lo.map(|v| v - 64.0), hi.map(|v| v + 64.0));
@@ -564,7 +566,7 @@ fn the_shadows_go_with_the_sun() {
 /// [`MAP`] with `edit` made to it, being played, for `renderer`.
 fn played(
     tag: &str,
-    renderer: Renderer,
+    renderer: Lighting,
     edit: impl Fn(&mut Vec<fio_json::Value>, &mut Vec<fio_json::Value>),
 ) -> Option<crate::App> {
     played_on(open(None)?, tag, renderer, edit)
@@ -574,7 +576,7 @@ fn played(
 fn played_on(
     gfx: Gfx,
     tag: &str,
-    renderer: Renderer,
+    renderer: Lighting,
     edit: impl Fn(&mut Vec<fio_json::Value>, &mut Vec<fio_json::Value>),
 ) -> Option<crate::App> {
     use fio_json::Value;
@@ -596,11 +598,11 @@ fn played_on(
     let mut a = app(tag, file.with_extension("").to_str().unwrap(), gfx);
     let g = a.gfx.as_mut().unwrap();
     g.hd_set.wait = true;
-    g.set_renderer(renderer);
-    if renderer == Renderer::Advanced {
+    g.set_lighting(renderer);
+    if renderer == Lighting::Full {
         g.finish_advanced(true);
     }
-    a.renderer = renderer;
+    a.lighting = renderer;
     picture(&mut a);
     a.toggle_play();
     assert!(a.playing());
@@ -623,7 +625,7 @@ fn frame(a: &mut crate::App, views: &[ViewJob]) {
 #[test]
 fn a_moving_sun_is_drawn_by_the_pictures() {
     use crate::passes::sun_map::SUN_PICTURES;
-    let Some(mut a) = played("sun-pictures", Renderer::Advanced, |_, _| {}) else {
+    let Some(mut a) = played("sun-pictures", Lighting::Full, |_, _| {}) else {
         return;
     };
     let mut at = |azimuth: f64| {
@@ -673,7 +675,7 @@ fn two_views_of_a_wide_world_have_a_sun_map_each() {
         m.insert("id", "a8699259-69df-4a29-9ab2-dac3703377d0".into());
         brushes.push(far);
     };
-    let Some(mut a) = played("sun-two-views", Renderer::Advanced, wide) else {
+    let Some(mut a) = played("sun-two-views", Lighting::Full, wide) else {
         return;
     };
     sun_from(&mut a, 100.0);
@@ -734,7 +736,7 @@ fn a_suns_lamp_is_drawn_a_few_faces_a_picture() {
         }
     };
     let run = |tag: &str, follows: bool| {
-        let mut a = played(tag, Renderer::Classic, lamp(follows))?;
+        let mut a = played(tag, Lighting::Simple, lamp(follows))?;
         let row = (0..a.ed.world.things.len()).find(|&r| {
             let name = a.ed.world.things.props[r].get("name");
             name.and_then(fio_json::Value::as_str) == Some("Sun")
@@ -795,7 +797,7 @@ fn there_is_one_sun_not_two() {
             }
         };
         let mut a = played(tag, renderer, with)?;
-        if renderer == Renderer::Advanced {
+        if renderer == Lighting::Full {
             sun_from(&mut a, 100.0);
             let look = &mut a.scene.look;
             look.sun.as_mut().unwrap().rgb = [sun; 3];
@@ -811,18 +813,18 @@ fn there_is_one_sun_not_two() {
         let g = a.gfx.as_ref().unwrap();
         Some((g.read_target(0).unwrap().rgba, g.shadows.with_maps()))
     };
-    let Some(none) = shot("one-sun-0", Renderer::Advanced, None, 3.0) else {
+    let Some(none) = shot("one-sun-0", Lighting::Full, None, 3.0) else {
         return;
     };
-    let stands_in = shot("one-sun-1", Renderer::Advanced, Some(true), 3.0).unwrap();
+    let stands_in = shot("one-sun-1", Lighting::Full, Some(true), 3.0).unwrap();
     assert!(stands_in == none && none.1 == 0, "one sun");
-    let any = shot("one-sun-2", Renderer::Advanced, Some(false), 3.0).unwrap();
+    let any = shot("one-sun-2", Lighting::Full, Some(false), 3.0).unwrap();
     assert!(any.0 != none.0 && any.1 == 1, "any other lamp shines");
-    let alone = shot("one-sun-3", Renderer::Advanced, Some(true), 0.0).unwrap();
-    let other = shot("one-sun-4", Renderer::Advanced, Some(false), 0.0).unwrap();
+    let alone = shot("one-sun-3", Lighting::Full, Some(true), 0.0).unwrap();
+    let other = shot("one-sun-4", Lighting::Full, Some(false), 0.0).unwrap();
     assert!(alone == other && alone.1 == 1, "no sun: the lamp");
-    let classic = shot("one-sun-5", Renderer::Classic, Some(true), 0.0).unwrap();
-    let other = shot("one-sun-6", Renderer::Classic, Some(false), 0.0).unwrap();
+    let classic = shot("one-sun-5", Lighting::Simple, Some(true), 0.0).unwrap();
+    let other = shot("one-sun-6", Lighting::Simple, Some(false), 0.0).unwrap();
     assert!(classic == other && classic.1 == 1, "Classic has no other");
 }
 
@@ -848,7 +850,7 @@ fn classic_has_a_sun_where_the_map_asks() {
         let mut a = played_on(
             open(small.then_some(&limits))?,
             tag,
-            Renderer::Classic,
+            Lighting::Simple,
             with,
         )?;
         sun_from(&mut a, 100.0);
@@ -1050,7 +1052,7 @@ fn a_moving_sun_timed() {
             views[v].0
         );
     }
-    a.set_renderer(Renderer::Advanced, None);
+    a.set_lighting(Lighting::Full);
     a.gfx.as_ref().unwrap().later.make_all(2, |_| true);
     let mut az = 235.0;
     for (v, cam) in eyes.iter().enumerate() {

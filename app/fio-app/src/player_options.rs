@@ -66,7 +66,9 @@ impl App {
         let size = format!("{w} x {h}");
         let percent = |key| format!("{} %", s.audio_volume(key));
         let all: BTreeMap<&'static str, String> = [
-            ("renderer", self.renderer.name().to_string()),
+            ("quality", self.quality_name()),
+            // (Its name from when there were two to choose from.)
+            ("renderer", self.quality_name()),
             ("resolution", size),
             ("fullscreen", yes(full)),
             ("shadows", yes(s.dynamic_shadows())),
@@ -119,12 +121,14 @@ impl App {
                 self.net_wish(crate::net_ui::Wish::Host)
             }
             "join" => self.net_wish(crate::net_ui::Wish::Join),
-            "renderer" => {
-                use fio_app::renderers::Renderer;
-                self.choose_renderer(match self.renderer {
-                    Renderer::Classic => Renderer::Advanced,
-                    Renderer::Advanced => Renderer::Classic,
-                });
+            "quality" | "renderer" => {
+                let now = self.ui.settings.level();
+                // (`quality` alone, and the old `renderer`, go round.)
+                let next = match press.contains(' ') && what.eq_ignore_ascii_case("quality") {
+                    true => now.step(on),
+                    false => now.next(),
+                };
+                self.choose_quality(Some(next));
             }
             "resolution" => {
                 let text = self.ui.settings.read_text();
@@ -157,7 +161,7 @@ impl App {
                 saved = self.ui.settings.set_audio_volume(&key, to);
                 self.apply_audio_volumes();
             }
-            _ => self.log("Warning", format!("A GUI button's option is '{press}': renderer, resolution, fullscreen, shadows, sound or music, then less or more; or network, networking, host, join or pause")),
+            _ => self.log("Warning", format!("A GUI button's option is '{press}': quality, resolution, fullscreen, shadows, sound or music, then less or more; or network, networking, host, join or pause")),
         }
         if let Err(e) = saved {
             self.ui.status = format!("Could not save the settings: {e}");

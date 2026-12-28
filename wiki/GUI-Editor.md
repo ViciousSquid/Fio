@@ -171,7 +171,7 @@ A character that is moved to another button slides there and changes to its size
 | Player's option | Text | |
 | :--- | :--- | :--- |
 | `resolution less`, `resolution more` | `{options.resolution}` | The window's size, when Fullscreen is off |
-| `renderer more` | `{options.renderer}` | Classic or Advanced |
+| `quality less`, `quality more` | `{options.quality}` | Automatic, Low, Medium, High or Ultra |
 | `fullscreen more` | `{options.fullscreen}` | On or Off |
 | `shadows more` | `{options.shadows}` | Dynamic shadows |
 | `music less`, `music more` | `{options.music}` | In steps of 5 % |

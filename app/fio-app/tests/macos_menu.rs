@@ -42,6 +42,9 @@ fn main() {
         menu.performKeyEquivalent(&ev)
     };
 
+    let settings = menu(0).itemAtIndex(2).unwrap();
+    assert!(settings.tag() == 91 && settings.image().is_some(), "Settings has its cog wheel");
+
     // The window keeps its keys; the application menu has its own.
     let cmd = NSEventModifierFlags::Command;
     assert!(!press(&main, "z", cmd), "Cmd+Z is the window's");

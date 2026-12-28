@@ -111,7 +111,7 @@ pub(crate) struct UiState {
     /// What the last frame cost the render thread (recording, submission
     /// and the GPU wait), in ms.
     pub render_ms: f64,
-    /// When F11 last switched the renderer.
+    /// When F11 last changed the level of quality.
     pub renderer_cycled: Option<std::time::Instant>,
     pub dt: f32,
     pub flying: bool,
@@ -435,18 +435,18 @@ fades geometry out before the clip so there is no pop-out.\n\
 Updates live. Console: r_viewdistance / cullfogdist / \
 cullfogdistance / r_fogdistance / r_fogdensity / r_fogcolor.";
 
-/// The tooltip of View > Renderer's lines (`editor/ui.py`, its box).
 pub(crate) const CAMERA_TIP: &str =
     "Play's camera. First Person: through the player's eyes. Third Person: from behind\n\
 and above. Overhead: a top-down view (GTA 1 / Alien Swarm style). In Play, the\n\
 console's cam command switches it (cam 1, cam 2, cam 3).";
 
-pub(crate) const RENDERER_TIP: &str = "The renderer (also Settings > Advanced). Classic is Fio's \
-original renderer; Advanced is physically based (sun, sky, HDR);\n\
-any other renderer added to Fio is listed here too.\n\
-Changes at once; a renderer that cannot start or draw leaves the \
-current one drawing.\n\
-F11 switches to the next one.";
+/// The tooltip of View > Quality's lines.
+pub(crate) const QUALITY_TIP: &str = "How much the 3D view is drawn with, for this computer's \
+graphics (also Settings > Advanced, which has each of its parts).\n\
+Automatic goes by the graphics card and the processor. Low is for the weakest: simple lighting,\n\
+fewer pixels and smaller shadows. High is the whole picture, Ultra finer still.\n\
+What was set by hand in Settings > Advanced stays as it is at every level.\n\
+Changes at once; F11 goes to the next one.";
 
 pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
     match o {
@@ -576,10 +576,10 @@ impl App {
         self.autosave_frame(ui.ctx());
     }
 
-    /// F11 (`key_cycle_renderer`, `cycle_renderer`): the next renderer, in
-    /// the editor and in Play; presses closer than half a second apart are
+    /// F11 (`key_cycle_renderer`): the next level of quality, in the editor
+    /// and in Play; presses closer than half a second apart are
     /// ignored.
-    pub(crate) fn cycle_renderer(&mut self) {
+    pub(crate) fn cycle_quality(&mut self) {
         let now = std::time::Instant::now();
         if self
             .ui
@@ -587,8 +587,8 @@ impl App {
             .is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5)
         {
             self.ui.renderer_cycled = Some(now);
-            let next = self.renderer.next();
-            self.choose_renderer(next);
+            let next = self.ui.settings.level().next();
+            self.choose_quality(Some(next));
         }
     }
 
@@ -685,7 +685,7 @@ impl App {
             self.cmd_wireframe("");
         }
         if cycle {
-            self.cycle_renderer();
+            self.cycle_quality();
         }
         if self.playing() {
             return;
@@ -1068,23 +1068,30 @@ impl App {
         }
     }
 
-    /// Switch the 3D view to `r` now and save it as `[Renderer] renderer`
-    /// (View > Renderer, F11; what Settings > Display shows).
-    pub(crate) fn choose_renderer(&mut self, r: fio_app::renderers::Renderer) {
-        if !self.offers(r) {
-            return;
-        }
-        self.set_renderer(r, None);
-        let there = self.gfx.as_ref().is_none_or(|g| !g.settling());
-        match self.ui.settings.save_renderer(r) {
-            Ok(()) => {
-                self.ui.status = match there {
-                    true => format!("Renderer: {}", r.name()),
-                    false => format!("Starting the {} renderer", r.name()),
-                };
-                self.share_texture_memory();
-            }
-            Err(e) => self.ui.status = format!("Renderer setting not saved: {e}"),
+    /// Draw the 3D view at `asked` (None: Automatic) from now on, and save it
+    /// (View > Quality, F11, `r_quality`; Settings > Advanced has it too).
+    pub(crate) fn choose_quality(&mut self, asked: Option<fio_app::quality::Quality>) {
+        self.sim_home();
+        let saved = self.ui.settings.save_quality(asked);
+        self.apply_quality();
+        self.share_texture_memory();
+        // (A game's menu may show it.)
+        self.tell_options();
+        let now = self.quality_name();
+        self.ui.status = match saved {
+            Ok(()) => format!("Quality: {now}"),
+            Err(e) => format!("Quality setting not saved: {e}"),
+        };
+        self.tell_renderer(fio_app::console::ToastLevel::Success, format!("Quality: {now}"));
+        self.request_redraw();
+    }
+
+    /// `High`, or `Automatic (High)`.
+    pub(crate) fn quality_name(&self) -> String {
+        let s = &self.ui.settings;
+        match s.quality {
+            Some(q) => q.name().to_string(),
+            None => format!("Automatic ({})", s.level().name()),
         }
     }
 
@@ -2508,7 +2515,7 @@ mod failure_tests {
             "Saved maps/a.json",
             "Undo Move",
             "Copied 3",
-            "Renderer: Classic",
+            "Quality: Low",
             "Play stopped: the world is back as authored",
         ] {
             assert!(!is_failure(said), "{said}");

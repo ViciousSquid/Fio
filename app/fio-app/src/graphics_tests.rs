@@ -1,30 +1,26 @@
 use super::*;
+use crate::quality::{KEY, LOW_POWER_KEY};
 use crate::settings::{set_ini, Form};
 
-/// Not a low-power machine, and one.
-const DESKTOP: bool = false;
-const BOARD: bool = true;
+/// What suits a desktop, and a small board.
+const DESKTOP: Quality = Quality::High;
+const BOARD: Quality = Quality::Low;
 
-/// While Classic draws, whose Automatics are a low-power machine's on one.
-fn classic(text: &str, machine: bool) -> Graphics {
-    Graphics::read_on(text, machine)[0]
+fn read(text: &str, suits: Quality) -> Graphics {
+    Graphics::read_on(text, suits)
 }
 
 fn ini(key: &str, value: &str) -> String {
     format!("[Renderer]\n{key} = {value}\n")
 }
 
-/// What Fio drew before there was a choice, value for value.
+/// High is what Fio drew before there was a choice, value for value.
 #[test]
-fn all_automatic_is_as_it_always_was() {
-    let [g, advanced] = Graphics::read_on("", DESKTOP);
+fn high_is_as_it_always_was() {
+    let g = read("", DESKTOP);
     assert_eq!(g, Graphics::default());
-    // Both renderers, but for how each has always smoothed its edges.
-    let smooth = |g: Graphics| g.get(Knob::Antialiasing);
-    assert_eq!((smooth(g), smooth(advanced)), (0.0, 1.0));
-    let mut same = advanced;
-    same.set(Knob::Antialiasing, 0.0);
-    assert_eq!(same, g);
+    assert_eq!(g.lighting(), Lighting::Full);
+    assert_eq!(g.get(Knob::Antialiasing), 1.0);
     assert_eq!(g.limit(crate::hd::HD_HIGH), crate::hd::HD_HIGH);
     assert_eq!(
         g.get(Knob::ShadowSize),
@@ -44,17 +40,30 @@ fn all_automatic_is_as_it_always_was() {
     );
     assert_eq!(g.get(Knob::SkySize) as u32, crate::sky::CUBE_SIZE);
     assert_eq!(g.get(Knob::Parallax), crate::hd_material::PARALLAX_DEFAULT);
-    assert_eq!((g.get(Knob::LodBias), g.get(Knob::Anisotropy)), (0.0, 0.0));
+    let filter = g.get(Knob::Anisotropy) as u16;
+    assert_eq!(filter, crate::settings::surface_anisotropy(0));
+    assert_eq!(g.get(Knob::LodBias), 0.0);
     let look = crate::hd::Look::default();
     assert_eq!(g.look(look), look);
     assert_eq!(g.drawn_size([1283, 771]), [1283, 771]);
+    assert_eq!(g.inner_size([1283, 771]), [1283, 771]);
     assert_eq!(g.frame_time(), None);
-    let at_most: [(Knob, f32); 5] = [
+    let at_most: [(Knob, f32); 12] = [
         (Knob::ShadowEdges, 2.0),
         (Knob::Water, 2.0),
         (Knob::FogVolumes, 3.0),
         (Knob::ModelDistance, 100.0),
         (Knob::Grass, 100.0),
+        (Knob::ModelDetail, 100.0),
+        (Knob::SmallObjects, 0.0),
+        (Knob::TerrainDetail, 100.0),
+        (Knob::LightsAtOnce, crate::lightgrid::MASK_LIGHTS as f32),
+        (Knob::ProbeSize, 128.0),
+        (Knob::WaterGrid, 64.0),
+        (
+            Knob::GuiDistance,
+            crate::gui_screens::GUI_DRAW_DISTANCE as f32,
+        ),
     ];
     for (k, v) in at_most {
         assert_eq!(g.get(k), v, "{k:?}");
@@ -68,17 +77,33 @@ fn all_automatic_is_as_it_always_was() {
 fn every_row_is_whole() {
     for (i, r) in ROWS.iter().enumerate() {
         assert_eq!(r.knob as usize, i, "{}", r.key);
-        let combo = matches!(r.place, Place::Quality | Place::Own);
-        assert_eq!(r.label.ends_with(':'), combo, "{}", r.key);
-        assert!(r.tip.len() > 20 && !r.label.contains("auto"), "{}", r.key);
-        if r.place == Place::Feature {
-            // A checkbox's two words are its full value and none.
-            let follows = r.auto == [FOLLOWS; 3];
-            assert_eq!(follows, r.knob == Knob::Radiosity);
-            let full = if follows { 1.0 } else { r.auto[0] };
-            assert!(full > 0.0 && r.auto[2] == r.auto[0], "{}", r.key);
-            assert_eq!(r.value(r.switched(true), 0.0), full, "{}", r.key);
-            assert_eq!(r.value(r.switched(false), 1.0), 0.0, "{}", r.key);
+        assert!(
+            !r.label.contains(':') && !r.label.contains("auto"),
+            "{}",
+            r.key
+        );
+        assert!(r.tip.len() > 20 && r.tip.ends_with('.'), "{}", r.key);
+        let follows = r.auto[Quality::High as usize] == FOLLOWS;
+        assert_eq!(follows, r.knob == Knob::Radiosity);
+        // Its slider: the least work at the left end, the most at the right.
+        let stops = r.stops();
+        assert!(
+            stops.len() > 1 && stops.len() == r.choices.len(),
+            "{}",
+            r.key
+        );
+        for (k, c) in stops.iter().enumerate() {
+            assert!(
+                k == 0 || r.work(stops[k - 1].value) < r.work(c.value),
+                "{}",
+                r.key
+            );
+            assert_eq!(
+                r.along(c.value),
+                k as f32 / (stops.len() - 1) as f32,
+                "{}",
+                r.key
+            );
         }
         assert!(
             ROWS.iter().filter(|o| o.key == r.key).count() == 1,
@@ -111,7 +136,7 @@ fn every_row_is_whole() {
 #[test]
 fn every_row_goes_through_the_file_and_back() {
     let before = "; mine\n[Renderer]\nsomething_else = 7\n\n[Other]\nbloom = kept\n";
-    for r in ROWS.iter().filter(|r| r.place != Place::Own) {
+    for r in ROWS.iter() {
         for c in r.choices.iter().filter(|c| !c.stored.is_empty()) {
             let mut form = Form::load(before);
             assert_eq!(form.get(SECTION, r.key), AUTO);
@@ -119,16 +144,14 @@ fn every_row_goes_through_the_file_and_back() {
             let out = form.apply(before);
             assert_eq!(get_ini(&out, SECTION, r.key).as_deref(), Some(c.stored));
             assert_eq!(Form::load(&out), form, "{} {}", r.key, c.stored);
-            for machine in [DESKTOP, BOARD] {
-                let auto = Graphics::read_on(before, machine);
-                for (g, auto) in Graphics::read_on(&out, machine).into_iter().zip(auto) {
-                    assert_eq!(g.get(r.knob), c.value, "{} {} by hand", r.key, c.stored);
-                    // The other rows stay as they were (but for those that go
-                    // with Shadow quality).
-                    let goes = |o: &Row| r.knob == Knob::ShadowSize && o.with_shadows.is_some();
-                    for o in ROWS.iter().filter(|o| o.knob != r.knob && !goes(o)) {
-                        assert_eq!(g.get(o.knob), auto.get(o.knob), "{} moved {}", r.key, o.key);
-                    }
+            for level in LEVELS {
+                let (auto, g) = (read(before, level), read(&out, level));
+                assert_eq!(g.get(r.knob), c.value, "{} {} by hand", r.key, c.stored);
+                // The other rows stay as they were (but for those that go
+                // with Shadow quality).
+                let goes = |o: &Row| r.knob == Knob::ShadowSize && o.with_shadows.is_some();
+                for o in ROWS.iter().filter(|o| o.knob != r.knob && !goes(o)) {
+                    assert_eq!(g.get(o.knob), auto.get(o.knob), "{} moved {}", r.key, o.key);
                 }
             }
             for line in before.lines() {
@@ -138,10 +161,7 @@ fn every_row_goes_through_the_file_and_back() {
             form.all_automatic();
             let back = form.apply(&out);
             assert_eq!(get_ini(&back, SECTION, r.key).as_deref(), Some(AUTO));
-            assert_eq!(
-                Graphics::read_on(&back, BOARD),
-                Graphics::read_on("", BOARD)
-            );
+            assert_eq!(read(&back, BOARD), read("", BOARD));
         }
     }
 }
@@ -151,43 +171,76 @@ fn every_row_goes_through_the_file_and_back() {
 fn automatic_writes_nothing_new() {
     let out = Form::load("").apply("");
     let keys = ROWS.iter().map(|r| r.key);
-    for key in keys.chain(["texture_memory", LOW_POWER_KEY]) {
+    for key in keys.chain(["texture_memory", KEY, LOW_POWER_KEY]) {
         assert_eq!(get_ini(&out, SECTION, key), None, "{key}");
+    }
+}
+
+/// A slider's handle stands on its stop, or between two for a number of the
+/// file's own; "no limit" is the most.
+#[test]
+fn a_sliders_handle_is_where_the_value_is() {
+    assert_eq!(row(Knob::RenderScale).along(50.0), 0.0);
+    assert_eq!(row(Knob::ShadowSize).along(768.0), 1.5 / 3.0);
+    assert_eq!(row(Knob::SmallObjects).along(0.0), 1.0);
+    assert_eq!(row(Knob::LodBias).along(-9.0), 1.0);
+    for k in [Knob::FrameLimit, Knob::GuiDistance] {
+        assert_eq!(row(k).along(0.0), 1.0);
+    }
+    assert_eq!(
+        row(Knob::GuiDistance).along(9000.0),
+        4.0 / 5.0,
+        "short of any distance"
+    );
+    assert_eq!(along(&[1.0, 2.0], 9.0), 1.0);
+    // The file's 0, and what is less, is any distance, as it was.
+    for (v, want) in [
+        ("0", f64::INFINITY),
+        ("-5", f64::INFINITY),
+        ("3000", 3000.0),
+    ] {
+        assert_eq!(
+            read(&ini("gui_draw_distance", v), BOARD).gui_distance(),
+            want
+        );
     }
 }
 
 /// Files from before the table: Python's, and the console's numbers.
 #[test]
 fn what_older_files_say_still_counts() {
-    let read = |key: &str, v: &str| classic(&ini(key, v), BOARD);
+    let by_hand = |key: &str, v: &str| read(&ini(key, v), BOARD);
     assert_eq!(
-        read("shadow_map_size", "1024").get(Knob::ShadowSize),
+        by_hand("shadow_map_size", "1024").get(Knob::ShadowSize),
         1024.0
     );
-    assert_eq!(read("shadow_map_size", "700").get(Knob::ShadowSize), 700.0);
     assert_eq!(
-        read("shadow_map_size", "9000").get(Knob::ShadowSize),
+        by_hand("shadow_map_size", "700").get(Knob::ShadowSize),
+        700.0
+    );
+    assert_eq!(
+        by_hand("shadow_map_size", "9000").get(Knob::ShadowSize),
         2048.0
     );
-    assert_eq!(read("sky_cubemap_size", "10").get(Knob::SkySize), 64.0);
-    assert_eq!(read("parallax", "1.7").get(Knob::Parallax), 1.7);
+    assert_eq!(by_hand("sky_cubemap_size", "10").get(Knob::SkySize), 64.0);
+    assert_eq!(by_hand("parallax", "1.7").get(Knob::Parallax), 1.7);
     assert_eq!(
-        read("parallax", "99").get(Knob::Parallax),
+        by_hand("parallax", "99").get(Knob::Parallax),
         crate::hd_material::PARALLAX_MAX
     );
-    assert_eq!(read("lodbias", "-3").get(Knob::LodBias), -3.0);
+    assert_eq!(by_hand("lodbias", "-3").get(Knob::LodBias), -3.0);
     for (v, want) in [("1", 2.0), ("3", 2.0), ("7.9", 4.0), ("99", 16.0)] {
-        assert_eq!(read("anisotropy", v).get(Knob::Anisotropy), want, "{v}");
+        assert_eq!(by_hand("anisotropy", v).get(Knob::Anisotropy), want, "{v}");
     }
     // Its old "Default" is Automatic, as is what cannot be read.
-    let auto = classic("", BOARD);
+    let auto = read("", BOARD);
     for (key, v) in [
         ("anisotropy", "0"),
         ("parallax", "nan"),
         ("bloom", "maybe"),
         ("mirrors", "3"),
     ] {
-        assert_eq!(read(key, v), auto, "{key} = {v}");
+        assert_eq!(by_hand(key, v), auto, "{key} = {v}");
     }
     // A number of the console's own goes through the window unharmed.
     let text = ini("parallax", "1.7");
@@ -199,45 +252,81 @@ fn what_older_files_say_still_counts() {
         1
     );
     // configparser's other words for a switch.
-    assert!(!classic(&ini("bloom", "no"), DESKTOP).on(Knob::Bloom));
-    assert!(read("bloom", "ON").on(Knob::Bloom));
+    assert!(!read(&ini("bloom", "no"), DESKTOP).on(Knob::Bloom));
+    assert!(by_hand("bloom", "ON").on(Knob::Bloom));
 }
 
 #[test]
-fn low_power_is_the_users_word_or_the_machines() {
-    let haze = |text: &str, m: bool| classic(text, m).on(Knob::HeatHaze);
+fn the_level_is_the_users_word_or_the_machines() {
+    let haze = |text: &str, m: Quality| read(text, m).on(Knob::HeatHaze);
     assert!(haze("", DESKTOP) && !haze("", BOARD));
+    assert!(!haze(&ini(KEY, "low"), DESKTOP));
+    assert!(haze(&ini(KEY, "High"), BOARD));
+    assert!(!haze(&ini(KEY, "auto"), BOARD));
+    // What it was before there were levels.
     assert!(!haze(&ini(LOW_POWER_KEY, "True"), DESKTOP));
     assert!(haze(&ini(LOW_POWER_KEY, "False"), BOARD));
-    assert!(!haze(&ini(LOW_POWER_KEY, "auto"), BOARD));
     // By hand, both ways.
-    let forced = ini(LOW_POWER_KEY, "True") + "heat_haze = True\nrender_scale = 200\n";
+    let forced = ini(KEY, "low") + "heat_haze = True\nrender_scale = 200\n";
     assert!(haze(&forced, BOARD));
-    assert_eq!(classic(&forced, BOARD).drawn_size([100, 50]), [200, 100]);
+    assert_eq!(read(&forced, BOARD).drawn_size([100, 50]), [200, 100]);
     let spared = ini("heat_haze", "False");
     assert!(!haze(&spared, DESKTOP));
-    let form = Form::load(&ini(LOW_POWER_KEY, "yes"));
+    let form = Form::load(&ini(KEY, "low"));
+    assert_eq!((form.quality(), form.level()), (Some(BOARD), BOARD));
+}
+
+/// No level asks for more work than the one above it, in any row.
+#[test]
+fn every_level_does_at_least_what_the_one_below_does() {
+    for pair in LEVELS.windows(2) {
+        let [less, more] = [pair[0], pair[1]].map(Graphics::at);
+        for r in ROWS.iter().filter(|r| r.knob != Knob::Radiosity) {
+            let (a, b) = (less.get(r.knob), more.get(r.knob));
+            assert!(
+                r.work(a) <= r.work(b),
+                "{}: {a} at {pair:?}, {b} above",
+                r.key
+            );
+        }
+        assert_ne!(less, more, "{pair:?}");
+    }
+    // The lowest is what draws the weakest machines; any other is lit in full.
+    let lit = LEVELS.map(|q| Graphics::at(q).lighting());
     assert_eq!(
-        (form.get(SECTION, LOW_POWER_KEY), form.low_power()),
-        ("True", true)
+        (lit[0], &lit[1..]),
+        (Lighting::Simple, &[Lighting::Full; 3][..])
     );
 }
 
-/// Advanced's Automatic knows no low power, neither the machine's nor the
-/// user's, and what is set by hand counts in it too.
+/// Low is the least each row can be, by hand or not (owner, 2026-12-28: "as
+/// low as Classic could have possibly gone"). Only what is no quality has no
+/// part in it: the frame rate limit. Shadows as such are the user's alone.
 #[test]
-fn advanced_is_in_full_on_every_machine() {
-    let full = Graphics::read_on("", DESKTOP)[1];
-    for m in [DESKTOP, BOARD] {
-        for low in ["auto", "True", "False"] {
-            let g = Graphics::read_on(&ini(LOW_POWER_KEY, low), m)[1];
-            assert_eq!(g, full, "{m} {low}");
-            assert_eq!(g.limit(crate::hd::HD_HIGH), crate::hd::HD_HIGH);
+fn low_is_the_least_there_is() {
+    let low = Graphics::at(Quality::Low);
+    for r in ROWS.iter().filter(|r| r.knob != Knob::FrameLimit) {
+        assert_eq!(low.get(r.knob), r.stops()[0].value, "{}", r.key);
+        // Nor less in the file. (But for the ranges of older files' numbers,
+        // far past what is any use.)
+        let wide = matches!(r.knob, Knob::LodBias | Knob::GuiDistance);
+        if let Some((from, to)) = r.between.filter(|_| !wide) {
+            assert!(
+                r.work(low.get(r.knob)) <= r.work(from).min(r.work(to)),
+                "{}",
+                r.key
+            );
         }
     }
-    let less = Graphics::read_on(&ini("shadow_map_size", "256"), BOARD)[1];
-    let sun = less.limit(crate::hd::HD_HIGH).shadow_size;
-    assert_eq!((less.get(Knob::ShadowSize), sun), (256.0, 1024));
+    assert_eq!(low.get(Knob::FrameLimit), 0.0);
+}
+
+/// Mirrors and portals: a quarter of the pixels each way at Low, never none.
+#[test]
+fn inner_views_scale() {
+    let low = Graphics::at(Quality::Low);
+    assert_eq!(low.inner_size([1281, 720]), [321, 180]);
+    assert_eq!(low.inner_size([1, 1]), [1, 1]);
 }
 
 /// One drop-down for the shadows: what has no row of its own goes with it,
@@ -253,36 +342,32 @@ fn shadow_quality_brings_the_edges_and_the_suns_size() {
         ("1024", [4096.0, 2.0, 2048.0]),
         ("2048", [4096.0, 2.0, 4096.0]),
     ] {
-        let g = Graphics::read_on(&ini("shadow_map_size", size), BOARD);
-        assert_eq!(g.map(of), [want; 2], "{size}");
+        for level in LEVELS {
+            let g = read(&ini("shadow_map_size", size), level);
+            assert_eq!(of(g), want, "{size}");
+        }
     }
-    assert_eq!(of(classic("", BOARD)), [1024.0, 1.0, 1024.0]);
+    assert_eq!(of(read("", BOARD)), [512.0, 0.0, 1024.0]);
     let text = ini("shadow_map_size", "256") + "shadow_edges = 2\n";
-    assert_eq!(of(classic(&text, DESKTOP)), [512.0, 2.0, 1024.0]);
+    assert_eq!(of(read(&text, DESKTOP)), [512.0, 2.0, 1024.0]);
 }
 
 /// Fio never takes a map's shadows away: no Automatic comes to none, and the
 /// switch is on until the user turns it off.
 #[test]
 fn shadows_are_never_switched_off_by_fio() {
-    for m in [DESKTOP, BOARD] {
-        for low in ["auto", "True", "False"] {
-            for g in Graphics::read_on(&ini(LOW_POWER_KEY, low), m) {
-                for k in [
-                    Knob::ShadowSize,
-                    Knob::ShadowLimit,
-                    Knob::ShadowLamps,
-                    Knob::SunShadows,
-                    Knob::SunShadowSize,
-                ] {
-                    assert!(g.on(k), "{k:?}");
-                }
-                assert_eq!(g.get(Knob::ShadowLamps), 8.0, "nor from any one lamp");
-            }
+    for g in LEVELS.map(Graphics::at) {
+        for k in [Knob::ShadowSize, Knob::ShadowLimit, Knob::ShadowLamps] {
+            assert!(g.on(k), "{k:?}");
         }
     }
+    // Only Low, which is the least there is, has fewer of them.
+    for g in LEVELS[1..].iter().map(|q| Graphics::at(*q)) {
+        assert!(g.on(Knob::SunShadows));
+        assert_eq!(g.get(Knob::ShadowLamps), 8.0, "nor from any one lamp");
+    }
     let on = crate::shadow_maps::read_settings;
-    assert!(on("") && on(&ini(LOW_POWER_KEY, "True")) && !on(&ini("shadows_enabled", "False")));
+    assert!(on("") && on(&ini(KEY, "low")) && !on(&ini("shadows_enabled", "False")));
     let mut form = Form::load(&ini("shadows_enabled", "False"));
     form.all_automatic();
     assert_eq!(form.get(SECTION, "shadows_enabled"), "True");
@@ -363,6 +448,6 @@ fn the_render_scale_stays_within_what_a_card_takes() {
     assert_eq!(at(200.0, [5000, 100]), [8192, 164]);
     assert_eq!(at(50.0, [1, 1]), [1, 1]);
     let text = set_ini("", SECTION, "frame_limit", "60");
-    let t = classic(&text, DESKTOP).frame_time().unwrap();
+    let t = read(&text, DESKTOP).frame_time().unwrap();
     assert!((t.as_secs_f64() - 1.0 / 60.0).abs() < 1e-6);
 }

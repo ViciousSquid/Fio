@@ -1,23 +1,29 @@
-//! Settings > Advanced: the renderer in a banner over the whole pane; under it,
-//! scrolling, the rows the tab always had, then the graphics table's
-//! (`fio_app::graphics`) as "Quality" and "Features", and the button that
-//! resets them. A row the renderer in the banner does not have is not shown;
-//! what was set for it is kept.
+//! Settings > Advanced: every setting of the renderer as a slider, to the
+//! right always more. In a banner over the whole pane, always in view: the
+//! level of quality, Detect and Reset, and what Fio takes this computer for.
+//! Under it, scrolling, the window's own rows, then the graphics table's
+//! (`fio_app::graphics`) in their boxes.
+//!
+//! A slider shows the value in effect, whoever chose it; moved, it is the
+//! user's, and a double click gives it back to the level of quality. What only
+//! full lighting has is dimmed while the view is lit simply.
 
 use super::*;
-use fio_app::graphics::{column, shown, Pick, Place, Row, AUTO, FOLLOWS, LOW_POWER_KEY, SECTION};
-use fio_app::renderers::{Renderer, RENDERERS};
+use fio_app::graphics::{along, shown, Place, Row, AUTO, FOLLOWS, PLACES, SECTION};
+use fio_app::quality::{Lighting, Quality, KEY, LEVELS};
 use fio_app::texture_budget::{by_hand, size, Budget, MB};
 
-/// The first of a drop-down's list, which gives the choice back to Fio.
-const AUTOMATIC: &str = "Automatic";
 /// Between the boxes, and between a box's rows.
 const GAP: f32 = 8.0;
-const ROW_GAP: f32 = 6.0;
-/// The banner, and its line of why Advanced cannot run.
-const BANNER_H: f32 = 9.0 + COMBO_H + 9.0;
-const BUTTON_H: f32 = 29.0;
+const ROW_GAP: f32 = 4.0;
+/// A slider's row.
+const SLIDER_H: f32 = 22.0;
+const BUTTON_H: f32 = 28.0;
+/// The words at a slider's two ends.
+const LABEL_W: f32 = 158.0;
+const VALUE_W: f32 = 100.0;
 const WARNING: Color32 = Color32::from_rgb(0xFF, 0xA5, 0x00);
+const BACK: &str = "Double-click: as Quality has it.";
 
 /// What the Advanced tab tells of the lights: how many this graphics card
 /// takes at once (512, or 256 or 128 where it binds no more: `gfx::light_rows`),
@@ -80,8 +86,8 @@ impl TextureUse {
         }
         let get = |key| form.get(SECTION, key);
         let ini = format!(
-            "[Renderer]\nrenderer = {}\ntexture_memory = {}\ntexture_smallest = {}\n",
-            get("renderer"),
+            "[Renderer]\nquality = {}\ntexture_memory = {}\ntexture_smallest = {}\n",
+            get(KEY),
             get("texture_memory"),
             get("texture_smallest"),
         );
@@ -93,31 +99,51 @@ impl TextureUse {
 /// The sizes offered, in MB.
 const BUDGETS: [u64; 9] = [256, 512, 1024, 1536, 2048, 3072, 4096, 6144, 8192];
 
-/// The budget's choices, as stored and as listed: automatic, some sizes, and
-/// the one in the file if it is another.
-fn budgets(stored: &str) -> Vec<(String, String)> {
-    let mut sizes = BUDGETS.to_vec();
-    if let Some(bytes) = by_hand(stored) {
-        sizes.push(bytes / MB);
-        sizes.sort_unstable();
-        sizes.dedup();
+/// One line of the page.
+enum Line {
+    /// A row of the graphics table.
+    Table(&'static Row),
+    /// An on/off setting that is not in the table: its section and key.
+    Switch(&'static str, &'static str, &'static str),
+    TextureMemory,
+    Note(String, Color32),
+}
+
+/// The lines of the box `place`.
+fn lines(
+    place: Place,
+    win: &SettingsWin,
+    textures: Option<&TextureUse>,
+    lights: Option<&LightUse>,
+) -> Vec<Line> {
+    let mut lines = Vec::new();
+    match place {
+        Place::Shadows => lines.push(Line::Switch(
+            SECTION,
+            "shadows_enabled",
+            "All shadows of lamps and sun. Fio never switches them off by itself.",
+        )),
+        Place::Textures => lines.push(Line::TextureMemory),
+        _ => {}
     }
-    let sizes = sizes.into_iter().map(|mb| (mb.to_string(), size(mb * MB)));
-    std::iter::once((AUTO.to_string(), AUTOMATIC.to_string()))
-        .chain(sizes)
-        .collect()
-}
-
-/// The place in `choices` of the budget `stored`.
-fn budget_at(choices: &[(String, String)], stored: &str) -> usize {
-    let mb = by_hand(stored).map(|b| (b / MB).to_string());
-    let at = choices.iter().position(|(v, _)| Some(v) == mb.as_ref());
-    at.unwrap_or(0)
-}
-
-/// How high `n` rows of `h` are together.
-fn rows_h(n: usize, h: f32) -> f32 {
-    ((h + ROW_GAP) * n as f32 - ROW_GAP).max(0.0)
+    lines.extend(shown(place).map(Line::Table));
+    match place {
+        Place::Picture => lines.push(Line::Switch(
+            "Display",
+            "vsync",
+            "A new picture waits for the screen to have shown the last: no tearing, and no more pictures than the screen shows.",
+        )),
+        Place::Textures => {
+            lines.extend(textures.map(|t| Line::Note(t.line(), qt::p().text)));
+            if textures.is_some_and(|t| t.wants_back(&win.form)) {
+                let note = "What is shrunk now gets its detail back when Fio is started again.";
+                lines.push(Line::Note(note.into(), WARNING));
+            }
+        }
+        Place::Distance => lines.extend(lights.map(|l| Line::Note(l.line(), qt::p().text))),
+        _ => {}
+    }
+    lines
 }
 
 pub(super) fn advanced_tab(
@@ -132,23 +158,11 @@ pub(super) fn advanced_tab(
     let top = banner(ui, pane, page, win);
     // (The bar goes in the pane's margin: the boxes are as wide as ever.)
     let list = Rect::from_min_max(pos2(page.min.x, top + 10.0), pos2(pane.max.x, page.max.y));
-    let renderer = drawing(win);
     let windowed = win.form.get("Kiosk", "window_mode") == "Windowed";
-    let quality: Vec<&Row> = shown(Place::Quality, renderer).collect();
-    let features: Vec<&Row> = shown(Place::Feature, renderer).collect();
-    let gone = textures.is_some_and(|t| t.wants_back(&win.form));
-    let notes = usize::from(textures.is_some()) + usize::from(gone) + usize::from(lights.is_some());
-    // (The texture memory's box is the first of Quality's.)
-    let quality_h =
-        rows_h((1 + quality.len()).div_ceil(2), COMBO_H) + (NOTE_H + ROW_GAP) * notes as f32;
-    let features_h = rows_h(features.len().div_ceil(3), CHECK_H);
-    let mut boxes = vec![group_h(COMBO_H), CHECK_H, group_h(COMBO_H)];
-    if windowed {
-        boxes.push(group_h(SPIN_H * 2.0 + 6.0));
-    }
-    boxes.push(group_h(20.0 + 6.0 + CHECK_H + 6.0 + BUTTON_H));
-    boxes.extend([group_h(quality_h), group_h(features_h), BUTTON_H]);
-    let high = boxes.iter().sum::<f32>() + GAP * (boxes.len() - 1) as f32;
+    let boxes = PLACES.map(|(place, title)| (title, lines(place, win, textures, lights)));
+    let box_h = |lines: usize| group_h((SLIDER_H + ROW_GAP) * lines as f32 - ROW_GAP);
+    let window_h = group_h(COMBO_H + if windowed { SPIN_H + 6.0 } else { 0.0 });
+    let high = window_h + boxes.iter().map(|b| GAP + box_h(b.1.len())).sum::<f32>();
     let mut inside = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(list)
@@ -162,372 +176,252 @@ pub(super) fn advanced_tab(
         .show(&mut inside, |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(page.width(), high), Sense::hover());
             let mut rows = Rows::new(rect, GAP);
-            as_before(ui, &mut rows, win, windowed, textures);
-            let g = rows.row(group_h(quality_h));
-            group_frame(ui, g, "Quality", qt::p().border);
-            quality_rows(ui, inner(g), win, &quality, textures, gone, lights);
-            let g = rows.row(group_h(features_h));
-            group_frame(ui, g, "Features", qt::p().border);
-            feature_rows(ui, inner(g), win, &features, radiosity);
-            let all = qt::button(
-                ui,
-                rows.row(BUTTON_H),
-                sid("settings-all-automatic"),
-                "Reset All",
-                false,
-            );
-            let tip = "Everything in Quality and Features, those the other renderer has too, Anisotropy and Low-power Mode\n\
-                       are Fio's to choose again, and shadows are on. The renderer stays. Nothing is saved before OK.";
-            if all.on_hover_text(tip).clicked() {
-                win.form.all_automatic();
+            window_rows(ui, rows.row(window_h), win, windowed);
+            for (title, lines) in &boxes {
+                let g = rows.row(box_h(lines.len()));
+                group_frame(ui, g, title, qt::p().border);
+                let mut at = Rows::new(inner(g), ROW_GAP);
+                for line in lines {
+                    let r = at.row(SLIDER_H);
+                    match line {
+                        Line::Table(row) => table_row(ui, r, win, row, radiosity),
+                        Line::Switch(section, key, tip) => {
+                            switch(ui, r, &mut win.form, section, key, tip)
+                        }
+                        Line::TextureMemory => texture_memory(ui, r, &mut win.form, textures),
+                        Line::Note(text, colour) => qt::label(ui, r, text, *colour),
+                    }
+                }
             }
         });
 }
 
-/// The renderer the page is for: a file that asks for Advanced where it cannot
-/// run gets Classic.
-fn drawing(win: &SettingsWin) -> Renderer {
-    match win.advanced {
-        Ok(()) => win.form.renderer(),
-        Err(_) => Renderer::Classic,
+/// One slider with its words: what it is called and stands at.
+struct Slider<'a> {
+    id: Id,
+    label: &'a str,
+    value: &'a str,
+    tip: &'a str,
+    /// Where the handle is, 0 to 1, and how many stops there are.
+    at: f32,
+    stops: usize,
+    dim: bool,
+}
+
+/// What was done to a slider.
+enum Moved {
+    To(usize),
+    /// Double-clicked.
+    Back,
+}
+
+impl Slider<'_> {
+    fn show(self, ui: &mut egui::Ui, r: Rect) -> Option<Moved> {
+        let colour = if self.dim { qt::p().dim } else { qt::p().text };
+        let cells = columns(r, &[Some(LABEL_W), None, Some(VALUE_W)], 8.0);
+        qt::label(ui, cells[0], self.label, colour);
+        qt::label(ui, cells[2], self.value, colour);
+        let words = ui.interact(cells[0], self.id.with("label"), Sense::click());
+        let words = words.on_hover_text(self.tip);
+        let (bar, to) = qt::stepped(ui, cells[1], self.id, self.at, self.stops, self.dim);
+        if words.double_clicked() || bar.double_clicked() {
+            return Some(Moved::Back);
+        }
+        bar.on_hover_text(self.tip);
+        to.map(Moved::To)
     }
 }
 
-/// "Renderer" and its drop-down, on the darkest of the theme's colours from
-/// one side of the pane to the other. Returns where it ends.
-fn banner(ui: &mut egui::Ui, pane: Rect, page: Rect, win: &mut SettingsWin) -> f32 {
-    let Field::Choice { label, options, .. } = *field(SECTION, "renderer") else {
+/// A row of the graphics table: the value in effect, on its choices from the
+/// least work to the most.
+fn table_row(ui: &mut egui::Ui, r: Rect, win: &mut SettingsWin, row: &Row, radiosity: bool) {
+    let now = match win.form.graphics().get(row.knob) {
+        FOLLOWS => f32::from(u8::from(radiosity)),
+        v => v,
+    };
+    let stops = row.stops();
+    let dim = !row.in_simple && drawing(win) == Lighting::Simple;
+    let only = if dim {
+        "\nOnly full lighting has it."
+    } else {
+        ""
+    };
+    let moved = Slider {
+        id: sid(("graphics", row.key)),
+        label: row.label,
+        value: &row.name_of(now),
+        tip: &format!("{}{only}\n{BACK}", row.tip),
+        at: row.along(now),
+        stops: stops.len(),
+        dim,
+    }
+    .show(ui, r);
+    match moved {
+        // (A click on where it stands leaves it to the level.)
+        Some(Moved::To(i)) if stops[i].value != now => {
+            win.form.set(SECTION, row.key, stops[i].stored.into());
+        }
+        Some(Moved::Back) => win.form.set(SECTION, row.key, AUTO.into()),
+        _ => {}
+    }
+}
+
+/// An on/off setting that is not in the table.
+fn switch(ui: &mut egui::Ui, r: Rect, form: &mut Form, section: &str, key: &str, tip: &str) {
+    let f = field(section, key);
+    let Field::Check { label, .. } = *f else {
         unreachable!()
     };
-    let why = win.advanced.as_ref().err();
-    let high = BANNER_H + if why.is_some() { NOTE_H + 4.0 } else { 0.0 };
+    let on = form.checked(f);
+    let moved = Slider {
+        id: sid(("settings", section.to_string(), key.to_string())),
+        label,
+        value: if on { "On" } else { "Off" },
+        tip,
+        at: f32::from(u8::from(on)),
+        stops: 2,
+        dim: false,
+    }
+    .show(ui, r);
+    match moved {
+        Some(Moved::To(i)) => form.set_checked(f, i == 1),
+        Some(Moved::Back) => form.set_checked(f, true),
+        None => {}
+    }
+}
+
+/// What the textures may take: its Automatic is this machine's own.
+fn texture_memory(ui: &mut egui::Ui, r: Rect, form: &mut Form, textures: Option<&TextureUse>) {
+    const KEY: &str = "texture_memory";
+    let budget = textures.map(|t| &t.budget);
+    let auto = budget.map(|b| b.auto_at(form.level()));
+    let now = by_hand(form.get(SECTION, KEY)).or(auto);
+    let sizes = BUDGETS.map(|mb| mb as f32);
+    let tip = format!(
+        "What the textures of a map may take together, with its material maps.\nThis computer: {}.\n{BACK}",
+        budget.map_or("not known yet", |b| &b.found)
+    );
+    let moved = Slider {
+        id: sid(("graphics", KEY)),
+        label: "Texture memory",
+        value: &now.map_or("Not known yet".into(), size),
+        tip: &tip,
+        at: along(&sizes, now.map_or(0.0, |b| b as f32 / MB as f32)),
+        stops: BUDGETS.len(),
+        dim: false,
+    }
+    .show(ui, r);
+    match moved {
+        Some(Moved::To(i)) if now != Some(BUDGETS[i] * MB) => {
+            form.set(SECTION, KEY, BUDGETS[i].to_string());
+        }
+        Some(Moved::Back) => form.set(SECTION, KEY, AUTO.into()),
+        _ => {}
+    }
+}
+
+/// The lighting the page is for: simple where the card can do no other.
+fn drawing(win: &SettingsWin) -> Lighting {
+    match win.full_here {
+        Ok(()) => win.form.graphics().lighting(),
+        Err(_) => Lighting::Simple,
+    }
+}
+
+/// The level of quality with Detect and Reset, on the darkest of the theme's
+/// colours from one side of the pane to the other, and a line of what Fio
+/// takes this computer for. Returns where it ends.
+fn banner(ui: &mut egui::Ui, pane: Rect, page: Rect, win: &mut SettingsWin) -> f32 {
+    let why = win.full_here.as_ref().err().cloned();
+    let notes = 1 + usize::from(why.is_some());
+    let high = 9.0 + BUTTON_H + (4.0 + NOTE_H) * notes as f32 + 7.0;
     let r = Rect::from_min_size(pane.min, vec2(pane.width(), high));
     ui.painter().rect_filled(r, 0.0, qt::p().backdrop);
-    let row = Rect::from_min_size(
+    let all = Rect::from_min_max(
         pos2(page.min.x + GROUP_LEFT, r.min.y + 9.0),
-        vec2(page.width() - 2.0 * GROUP_LEFT, COMBO_H),
+        pos2(page.max.x - GROUP_LEFT, r.max.y),
     );
-    let w = qt::text_width(ui, label, &qt::font(ui)) + 12.0;
-    qt::label(ui, row, label, qt::p().text);
-    let combo = Rect::from_min_max(pos2(row.min.x + w, row.min.y), row.max);
-    let entries = RENDERERS.map(|r| qt::Entry {
-        text: options[r as usize].1,
-        name: r.name().len(),
-        can: r == Renderer::Classic || why.is_none(),
-    });
-    let mut at = drawing(win) as usize;
-    let id = sid(("settings", "Renderer", "renderer"));
-    if qt::named_combo(ui, combo, id, &mut at, &entries) {
-        win.form
-            .set(SECTION, "renderer", RENDERERS[at].name().into());
+    let mut rows = Rows::new(all, 4.0);
+    let cells = columns(rows.row(BUTTON_H), &[None, Some(78.0), Some(78.0)], 8.0);
+
+    let (_, reason) = st::detect_low_power();
+    let suits = Quality::automatic();
+    let level = win.form.level();
+    let level_row = columns(cells[0], &[Some(52.0), None, Some(56.0)], 8.0);
+    qt::label(ui, level_row[0], "Quality", qt::p().text);
+    qt::label(ui, level_row[2], level.name(), qt::p().text);
+    let tip = format!(
+        "{}\nDouble-click: what suits this computer.",
+        crate::ui::QUALITY_TIP
+    );
+    let id = sid(("settings", SECTION, KEY));
+    let at = level as usize as f32 / (LEVELS.len() - 1) as f32;
+    let words = ui
+        .interact(level_row[0], id.with("label"), Sense::click())
+        .on_hover_text(&tip);
+    let (bar, to) = qt::stepped(ui, level_row[1], id, at, LEVELS.len(), false);
+    if words.double_clicked() || bar.double_clicked() {
+        win.form.set(SECTION, KEY, AUTO.into());
+    } else if let Some(to) = to.map(|i| LEVELS[i]).filter(|to| *to != level) {
+        win.form.set(SECTION, KEY, to.stored().into());
+        win.detected = false;
     }
+    bar.on_hover_text(&tip);
+
+    let detect = qt::button(ui, cells[1], sid("settings-detect"), "Detect", false);
+    let tip = "Sets everything below to what suits this computer, the level of quality too.\n\
+               Shadows stay on, or are switched on. Nothing is saved before OK.";
+    if detect.on_hover_text(tip).clicked() {
+        win.form.all_detected();
+        win.detected = true;
+    }
+    let reset = qt::button(ui, cells[2], sid("settings-reset"), "Reset", false);
+    let tip =
+        "Every slider below goes back to what the level of quality has, and shadows are on.\n\
+               The level itself stays. Nothing is saved before OK.";
+    if reset.on_hover_text(tip).clicked() {
+        win.form.all_automatic();
+    }
+
+    let line = rows.row(NOTE_H);
+    let text = match win.detected {
+        true => format!("Detected, and set to {}: {reason}.", suits.name()),
+        false => format!("{} suits this computer: {reason}.", suits.name()),
+    };
+    let mut fits = ui.new_child(egui::UiBuilder::new().max_rect(line));
+    fits.set_clip_rect(line.intersect(ui.clip_rect()));
+    qt::label(&fits, line, &text, qt::p().dim);
+    ui.interact(line, sid("settings-machine"), Sense::hover())
+        .on_hover_text(&text);
     if let Some(why) = why {
-        let line = Rect::from_min_size(
-            pos2(combo.min.x, row.max.y + 4.0),
-            vec2(combo.width(), NOTE_H),
-        );
-        qt::label(ui, line, "This graphics card cannot run Advanced.", WARNING);
-        ui.interact(line, sid("settings-no-advanced"), Sense::hover())
+        let line = rows.row(NOTE_H);
+        let note = "This graphics card cannot draw full lighting.";
+        qt::label(ui, line, note, WARNING);
+        ui.interact(line, sid("settings-no-full"), Sense::hover())
             .on_hover_text(why);
     }
     r.max.y
 }
 
-/// "Quality": the textures' memory, then the table's drop-downs, two to a
-/// row.
-fn quality_rows(
-    ui: &mut egui::Ui,
-    r: Rect,
-    win: &mut SettingsWin,
-    rows: &[&Row],
-    textures: Option<&TextureUse>,
-    gone: bool,
-    lights: Option<&LightUse>,
-) {
-    const MEMORY: &str = "Texture memory:";
-    let renderer = drawing(win);
-    let form = &mut win.form;
-    let font = qt::font(ui);
-    let label_w = rows
-        .iter()
-        .map(|row| row.label)
-        .chain([MEMORY])
-        .map(|l| qt::text_width(ui, l, &font))
-        .fold(0.0, f32::max)
-        + 8.0;
-    let mut lines = Rows::new(r, ROW_GAP);
-    let mut cells = Vec::new();
-    for _ in 0..(1 + rows.len()).div_ceil(2) {
-        cells.extend(columns(lines.row(COMBO_H), &[None, None], 16.0));
-    }
-    let put = |ui: &mut egui::Ui, cell: Rect, label: &str, tip: &str| {
-        qt::label(ui, cell, label, qt::p().text);
-        let id = sid(("graphics-tip", label.to_string()));
-        ui.interact(cell, id, Sense::hover()).on_hover_text(tip);
-        Rect::from_min_max(pos2(cell.min.x + label_w, cell.min.y), cell.max)
-    };
-    let column = column(renderer, form.low_power());
-    // The memory's Automatic is this machine's own.
-    let budget = textures.map(|t| &t.budget);
-    let tip = format!(
-        "What the textures of a map may take together, with Advanced's material maps.\nThis computer: {}.",
-        budget.map_or("not known yet", |b| &b.found)
-    );
-    let at = put(ui, cells[0], MEMORY, &tip);
-    let stored = form.get(SECTION, "texture_memory").to_string();
-    let choices = budgets(&stored);
-    let mut i = budget_at(&choices, &stored);
-    let labels: Vec<&str> = choices.iter().map(|c| c.1.as_str()).collect();
-    let auto = budget.map(|b| size(b.auto[renderer as usize]));
-    let shown = match (i, &auto) {
-        (0, Some(auto)) => auto,
-        _ => labels[i],
-    };
-    let id = sid(("graphics", "texture_memory"));
-    if qt::combo_showing(ui, at, id, &mut i, &labels, shown) {
-        form.set(SECTION, "texture_memory", choices[i].0.clone());
-    }
-    for (row, cell) in rows.iter().zip(&cells[1..]) {
-        let at = put(ui, *cell, row.label, row.tip);
-        drop_down(ui, at, form, row, row.auto[column]);
-    }
-    if let Some(t) = textures {
-        qt::label(ui, lines.row(NOTE_H), &t.line(), qt::p().text);
-    }
-    if gone {
-        let note = "What is shrunk now gets its detail back when Fio is started again.";
-        qt::label(ui, lines.row(NOTE_H), note, WARNING);
-    }
-    if let Some(l) = lights {
-        qt::label(ui, lines.row(NOTE_H), &l.line(), qt::p().text);
-    }
-}
-
-/// A row's box: the value in effect (`auto` until one is picked); its list
-/// begins with Automatic.
-fn drop_down(ui: &mut egui::Ui, r: Rect, form: &mut Form, row: &Row, auto: f32) {
-    let pick = row.pick(form.get(SECTION, row.key));
-    let shown = row.name_of(row.value(form.get(SECTION, row.key), auto));
-    let own = match pick {
-        Pick::Own(v) => Some(fio_app::hd_material::show(v)),
-        _ => None,
-    };
-    let mut labels = vec![AUTOMATIC];
-    labels.extend(row.choices.iter().map(|c| c.label));
-    labels.extend(own.as_deref());
-    let was = match pick {
-        Pick::Auto => 0,
-        Pick::Listed(i) => 1 + i,
-        Pick::Own(_) => labels.len() - 1,
-    };
-    let mut now = was;
-    let id = sid(("graphics", row.key));
-    if qt::combo_showing(ui, r, id, &mut now, &labels, &shown) && now != was {
-        let stored = match now {
-            0 => AUTO,
-            i => row.choices[i - 1].stored,
-        };
-        form.set(SECTION, row.key, stored.into());
-    }
-}
-
-/// "Features": the table's checkboxes, three to a row. `radiosity`: as the
-/// map or the console has it.
-fn feature_rows(ui: &mut egui::Ui, r: Rect, win: &mut SettingsWin, rows: &[&Row], radiosity: bool) {
-    let renderer = drawing(win);
-    let form = &mut win.form;
-    let mut lines = Rows::new(r, ROW_GAP);
-    let column = column(renderer, form.low_power());
-    for three in rows.chunks(3) {
-        let cells = columns(lines.row(CHECK_H), &[None; 3], 6.0);
-        for (row, cell) in three.iter().zip(cells) {
-            let stored = form.get(SECTION, row.key);
-            let auto = match row.auto[column] {
-                FOLLOWS => f32::from(u8::from(radiosity)),
-                v => v,
-            };
-            let mut on = row.value(stored, auto) > 0.0;
-            let id = sid(("graphics", row.key));
-            let box_ = qt::check(ui, cell, id, &mut on, row.label);
-            if box_.on_hover_text(row.tip).clicked() {
-                form.set(SECTION, row.key, row.switched(on).into());
-            }
-        }
-    }
-}
-
-/// The tab's rows from before the table: the textures' filter, the window,
-/// and what Fio takes this computer for.
-fn as_before(
-    ui: &mut egui::Ui,
-    rows: &mut Rows,
-    win: &mut SettingsWin,
-    windowed: bool,
-    textures: Option<&TextureUse>,
-) {
-    let (low_power, reason) = st::detect_low_power();
+/// The window's own rows, which no renderer has a part in.
+fn window_rows(ui: &mut egui::Ui, g: Rect, win: &mut SettingsWin, windowed: bool) {
+    group_frame(ui, g, "Window Mode (Fullscreen Mode F1)", qt::p().border);
     let mut b = Bound {
         ui,
         form: &mut win.form,
     };
-    let g = rows.row(group_h(COMBO_H));
-    group_frame(b.ui, g, "Texture Filtering", qt::p().border);
-    let lw = b.text_w("Anisotropy:") + 6.0;
-    let rest = b.form_row(inner(g), lw, "Anisotropy:");
-    b.combo(rest, "Renderer", "anisotropy");
-
-    let row = rows.row(CHECK_H);
-    b.check(row, "Display", "vsync");
-
-    let g = rows.row(group_h(COMBO_H));
-    group_frame(b.ui, g, "Window Mode (Fullscreen Mode F1)", qt::p().border);
-    let lw = b.text_w("Display Mode:") + 6.0;
-    let rest = b.form_row(inner(g), lw, "Display Mode:");
-    b.combo(rest, "Kiosk", "window_mode");
-
-    if windowed {
-        let g = rows.row(group_h(SPIN_H * 2.0 + 6.0));
-        group_frame(b.ui, g, "Resolution (Windowed Only)", qt::p().border);
-        let mut r = Rows::new(inner(g), 6.0);
-        let lw = b.text_w("Height:") + 6.0;
-        let rest = b.form_row(r.row(SPIN_H), lw, "Width:");
-        b.spin(rest, "Kiosk", "res_width", 1);
-        let rest = b.form_row(r.row(SPIN_H), lw, "Height:");
-        b.spin(rest, "Kiosk", "res_height", 1);
-    }
-
-    let g = rows.row(group_h(20.0 + 6.0 + CHECK_H + 6.0 + BUTTON_H));
-    group_frame(b.ui, g, "Renderer Performance", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
-    // Python's "✓ reason" / "⚠️ reason - optimizations recommended"; the
-    // bundled font has neither glyph, so the mark is drawn.
-    let (text, colour) = if low_power {
-        (format!("{reason} - optimizations recommended"), WARNING)
-    } else {
-        (reason.to_string(), Color32::from_rgb(0x90, 0xEE, 0x90))
-    };
-    let row = r.row(20.0);
-    let m = pos2(row.min.x + 6.0, row.center().y);
-    let mark = if low_power {
-        vec![
-            m + vec2(0.0, -6.0),
-            m + vec2(6.0, 5.0),
-            m + vec2(-6.0, 5.0),
-            m + vec2(0.0, -6.0),
-        ]
-    } else {
-        vec![
-            m + vec2(-5.0, 0.0),
-            m + vec2(-1.5, 3.5),
-            m + vec2(5.0, -4.0),
-        ]
-    };
-    b.ui.painter().line(mark, Stroke::new(1.5, colour));
-    qt::label(
-        b.ui,
-        Rect::from_min_max(pos2(row.min.x + 16.0, row.min.y), row.max),
-        &text,
-        colour,
-    );
-    let [a, c] = halves(r.row(CHECK_H));
-    low_power_check(&mut b, a);
-    b.check(c, "Renderer", "shadows_enabled");
-    if qt::button(
-        b.ui,
-        r.row(BUTTON_H),
-        sid("settings-autodetect"),
-        "Auto-Detect Best Settings",
-        false,
-    )
-    .clicked()
-    {
-        // `_auto_detect_settings_for`: offer only what differs.
-        // (Shadows are never offered off: `shadow_maps::read_settings`.)
-        let light = if low_power {
-            "less to draw in Classic, for low-power hardware"
-        } else {
-            "this hardware can afford the full picture"
-        };
-        let shadows = "shadows are part of the picture on any hardware";
-        let all = [
-            (
-                LOW_POWER_KEY,
-                AUTO,
-                b.form.low_power(),
-                low_power,
-                "Low-power Mode",
-                light,
-            ),
-            (
-                "shadows_enabled",
-                "True",
-                win_checked(b.form, "shadows_enabled"),
-                true,
-                "Dynamic Shadows",
-                shadows,
-            ),
-        ];
-        let word = |on: bool| if on { "ON" } else { "OFF" }.to_string();
-        let mut offers: Vec<Offer> = all
+    let rest = b.form_row(r.row(COMBO_H), LABEL_W + 8.0, "Display Mode:");
+    b.combo(rest, "Kiosk", "window_mode");
+    if windowed {
+        let cells = halves(r.row(SPIN_H));
+        for (cell, (label, key)) in cells
             .into_iter()
-            .filter(|&(_, _, now, then, ..)| now != then)
-            .map(|(key, value, now, then, name, why)| Offer {
-                key,
-                value: value.into(),
-                name,
-                now: word(now),
-                then: word(then),
-                why,
-            })
-            .collect();
-        // What was found at start; a budget chosen by hand stays unless the
-        // answer is Yes.
-        let mut reason = reason.to_string();
-        if let Some(t) = textures {
-            reason += &format!("; {}", t.budget.found);
-            if let Some(now) = by_hand(b.form.get("Renderer", "texture_memory")) {
-                offers.push(Offer {
-                    key: "texture_memory",
-                    value: AUTO.into(),
-                    name: "Texture budget",
-                    now: size(now),
-                    then: format!(
-                        "Automatic, {}",
-                        size(t.budget.auto[b.form.renderer() as usize])
-                    ),
-                    why: "what this machine can give",
-                });
-            }
+            .zip([("Width:", "res_width"), ("Height:", "res_height")])
+        {
+            let rest = b.form_row(cell, 56.0, label);
+            b.spin(rest, "Kiosk", key, 1);
         }
-        win.prompt = Some(if offers.is_empty() {
-            Prompt::Info { title: "Auto-Detect Best Settings", text: format!("Detected: {reason}\n\nThe current settings already suit it; nothing to change.") }
-        } else {
-            Prompt::Offer {
-                offers,
-                at: 0,
-                reason,
-            }
-        });
-    }
-}
-
-fn win_checked(form: &Form, key: &str) -> bool {
-    form.checked(field("Renderer", key))
-}
-
-/// Low-power Mode: as the machine is, until it is clicked.
-fn low_power_check(b: &mut Bound, r: Rect) {
-    let Field::Choice { label, .. } = *field(SECTION, LOW_POWER_KEY) else {
-        unreachable!()
-    };
-    let mut on = b.form.low_power();
-    let id = b.id(SECTION, LOW_POWER_KEY);
-    let tip = "What Automatic is in Classic: on, smaller shadows and a coarser picture, for a machine with little to spare.\n\
-               What you set by hand counts all the same, and Advanced's Automatic is its full quality on any machine.";
-    let box_ = qt::check(b.ui, r, id, &mut on, label);
-    if box_.on_hover_text(tip).clicked() {
-        let word = if on { "True" } else { "False" };
-        b.form.set(SECTION, LOW_POWER_KEY, word.into());
     }
 }
 
@@ -538,16 +432,6 @@ mod tests {
     /// The budget in settings.ini is shown and kept whatever it is.
     #[test]
     fn a_budget_chosen_by_hand_is_kept() {
-        let choices = budgets("auto");
-        assert_eq!(choices[0], ("auto".into(), "Automatic".into()));
-        assert_eq!(choices.len(), 1 + BUDGETS.len());
-        assert_eq!(budget_at(&choices, "auto"), 0);
-        assert_eq!(choices[budget_at(&choices, "512")].1, "512 MB");
-        let choices = budgets("700");
-        assert_eq!(
-            choices[budget_at(&choices, "700")],
-            ("700".into(), "700 MB".into())
-        );
         // Written again as it was, by OK on another tab.
         let ini = "[Renderer]\ntexture_memory = 700\ntexture_smallest = 128\n";
         let out = Form::load(ini).apply(ini);

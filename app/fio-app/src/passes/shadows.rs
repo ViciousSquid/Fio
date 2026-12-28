@@ -262,7 +262,7 @@ impl Shadows {
     pub fn new(
         device: &crate::later::Device,
         queue: &crate::uploads::Queue,
-        card: fio_app::card::Classic,
+        card: fio_app::card::Fits,
         textures: &wgpu::BindGroupLayout,
     ) -> Shadows {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1670,7 +1670,8 @@ pub(super) const PICTURE_WGSL: &str = r#"
 @group(1) @binding(4) var tex1024: texture_2d_array<f32>;
 @group(1) @binding(5) var tex2048: texture_2d_array<f32>;
 @group(1) @binding(8) var samp: sampler;
-@group(1) @binding(9) var<storage, read> tex_map: array<u32>;
+@group(1) @binding(9) var tex_map: texture_2d<u32>;
+fn tex_slot(id: u32) -> u32 { return textureLoad(tex_map, vec2<u32>(id & 255u, id >> 8u), 0).x; }
 struct Picture { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) uv: vec2<f32>,
                  @location(2) @interpolate(flat) tex_id: u32 };
 fn is_hole(uv: vec2<f32>, tex_id: u32) -> bool {
@@ -1690,7 +1691,7 @@ fn is_hole(uv: vec2<f32>, tex_id: u32) -> bool {
 
 const DEPTH_PICTURE_SHADER: &str = r#"
 @vertex fn depth_picture_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) tex: u32) -> Picture {
-    return Picture(face.m * vec4<f32>(p, 1.0), p, uv, tex_map[tex]);
+    return Picture(face.m * vec4<f32>(p, 1.0), p, uv, tex_slot(tex));
 }
 @fragment fn depth_picture_fs(i: Picture) -> @builtin(frag_depth) f32 {
     if (is_hole(i.uv, i.tex_id) || behind(i.wp)) { discard; }
