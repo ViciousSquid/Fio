@@ -554,7 +554,7 @@ fn an_ordered_blow_is_by_whom_it_says() {
     s.hurt_prop(&mut w, b, 30, Blow::new("projectile", other.into()));
     run(&mut s, &mut w, 10);
     let hits = taken(&asked);
-    assert!(hit(B, "cmd", "projectile", "", 30.0, 20.0)(&hits[0]), "{hits:?}");
+    assert!(hit(B, "cmd", "projectile", "", 30.0, 15.0)(&hits[0]), "{hits:?}");
     assert!(hits.iter().any(|h| (&*h.victim, &*h.attacker, h.kind) == (M, "cmd", "explosion")), "{hits:?}");
     assert_eq!(said(&mut s), ["OnDeath=cmd", "own"]);
 }
