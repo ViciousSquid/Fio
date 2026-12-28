@@ -207,12 +207,13 @@ fn a_flyer_bites_whom_it_touches() {
 /// 15, one a second, with a shotgun as well, and however fast it shoots.
 #[test]
 fn an_armed_flyer_bites_once_a_second() {
-    for pace in ["", r#","shoots_every":0.35"#, r#","shoots_every":0.35,"fire_scale":2.0"#] {
-        bites_once_a_second(pace);
-    }
+    bites_every("", 59..=62);
+    bites_every(r#","shoots_every":0.15"#, 59..=62);
+    // Haste: all attacks twice as fast.
+    bites_every(r#","shoots_every":0.15,"fire_scale":2.0"#, 29..=32);
 }
 
-fn bites_once_a_second(pace: &str) {
+fn bites_every(pace: &str, ticks: std::ops::RangeInclusive<i32>) {
     let more = r#","monster_type":"flying","damage":25,"uses_weapons":true,"inventory_enabled":true,"inventory":{"gun2":1}"#;
     let (mut w, mut s) = play(&[monster([70, 0], &format!("{more}{pace}"))]);
     let mut hurts = Vec::new();
@@ -227,7 +228,7 @@ fn bites_once_a_second(pace: &str) {
     }
     assert!(hurts.len() >= 2, "{hurts:?}");
     assert_eq!((hurts[0].1, hurts[1].1), (15.0, 15.0), "{hurts:?}");
-    assert!((59..=62).contains(&(hurts[1].0 - hurts[0].0)), "{hurts:?}");
+    assert!(ticks.contains(&(hurts[1].0 - hurts[0].0)), "{hurts:?}");
 }
 
 /// With a pace of its own it shoots about as fast as a person clicks: not

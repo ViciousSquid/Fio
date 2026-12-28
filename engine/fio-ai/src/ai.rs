@@ -2165,7 +2165,7 @@ impl MonsterAi {
                 let st = self.states.get_mut(&thing).expect("state");
                 // (A bite waits for no shot.)
                 if flying && f.armed() && distance_sq <= reach * reach {
-                    st.shoot_timer = st.shoot_timer.min(ARMED_BITE_INTERVAL * f.fires);
+                    st.shoot_timer = st.shoot_timer.min(ARMED_BITE_INTERVAL);
                 }
                 st.shoot_timer -= delta * f.fires;
                 st.shoot_timer
@@ -2406,8 +2406,8 @@ impl MonsterAi {
                 uneven(w.interval, thing, self.alerts.tick);
         }
         if bit && f.armed() {
-            // (However fast it shoots: the timer runs as fast as that.)
-            self.states.get_mut(&thing).expect("state").shoot_timer = ARMED_BITE_INTERVAL * f.fires;
+            // (Whatever it shoots and how often.)
+            self.states.get_mut(&thing).expect("state").shoot_timer = ARMED_BITE_INTERVAL;
         }
         let arm = weapon.as_ref().map_or("", |w| w.id);
         // (A flyer with nothing better in reach uses its mouth.)

@@ -766,7 +766,9 @@ impl Multiplayer {
             // The better, the more often by a rocket up to a ledge.
             let jumps = f.skill.rocket_jumps();
             fio.set_property(f.who, "rocket_jumps", jumps);
-            fio.set_property(f.who, "shoots_every", f.skill.shoots_every());
+            let easy = self.settings.skill == Skill::Easy;
+            let every = f.skill.shoots_every() / if easy { HANDICAP } else { 1.0 };
+            fio.set_property(f.who, "shoots_every", &format!("{every:.2}"));
             // They use a map's lifts as players do.
             fio.set_property(f.who, "calls_lifts", "true");
             fio.set_property(f.who, "moves_props", "true");
@@ -835,10 +837,8 @@ impl Multiplayer {
             true => f.skill.speed() * f.mind.pace(&self.arena),
             false => 1.0,
         };
-        let easy = f.bot && self.settings.skill == Skill::Easy;
-        let fires = times * if easy { HANDICAP } else { 1.0 };
         fio.command(&format!("speed {} {:.3}", f.id, own * times));
-        fio.command(&format!("firing {} {fires:.3}", f.id));
+        fio.command(&format!("firing {} {times:.3}", f.id));
     }
 
     /// Fighter `i` has taken Haste.

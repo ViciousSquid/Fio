@@ -179,7 +179,7 @@ A bot's skill is the most it can get to; practice brings it there.
 | :--- | :--- | :--- | :--- |
 | Hits at most | 80 % | 92 % | 100 % |
 | Its shots do | 60 % | 100 % | 140 % |
-| Seconds from shot to shot, at the least | 0.8 | 0.5 | 0.35 |
+| Seconds from shot to shot, pistol or mouth | 0.3 | 0.2 | 0.15 |
 | Begins to mind being hurt at | 83 health | 68 health | 48 health |
 
 From shot to shot it takes up to a third longer than that, as nobody clicks like a clock, and never less than its weapon needs. It is the Monster's **Shoots every**, which your own monsters have too.

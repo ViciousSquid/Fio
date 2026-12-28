@@ -90,13 +90,13 @@ impl Skill {
         }
     }
 
-    /// Seconds from shot to shot at the least, as a person clicks: a weapon
-    /// that takes longer is waited for.
-    pub fn shoots_every(self) -> &'static str {
+    /// Seconds from shot to shot at the least, as fast as a person clicks (the
+    /// pistol and the mouth): a weapon that takes longer is waited for.
+    pub fn shoots_every(self) -> f64 {
         match self {
-            Skill::Easy => "0.8",
-            Skill::Hard => "0.35",
-            _ => "0.5",
+            Skill::Easy => 0.3,
+            Skill::Hard => 0.15,
+            _ => 0.2,
         }
     }
 

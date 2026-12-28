@@ -912,8 +912,7 @@ impl Gunfire {
         let (now, body) = (cx.now, &cx.parts.players.body);
         let arms = &cx.parts.players.arms;
         let bite = items::bite();
-        // (With Haste too: a bite is one a second.)
-        let ready = now - arms.last_bite >= bite.cooldown;
+        let ready = now - arms.last_bite >= bite.cooldown / arms.fires;
         if !arms.mouth || !ready || cx.parts.players.vitals.dead {
             return;
         }
