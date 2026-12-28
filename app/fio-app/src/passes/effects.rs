@@ -1864,24 +1864,32 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     return vec4<f32>(texel.rgb * (amount * 2.0), amount);
 }
 fn decal_under(p: vec4<f32>) -> vec3<f32> { return textureLoad(frame_colour, vec2<i32>(p.xy), 0).rgb; }
-// Spit hides more of what colour it lies on than blood does.
-fn decal_beneath(i: DecO) -> vec3<f32> {
+// Spit hides what it lies on: only how light it is about there comes
+// through (`own`: how light the slime is by itself, so that it glows).
+fn decal_beneath(i: DecO, own: f32) -> vec3<f32> {
     let c = decal_under(i.pos);
     if (!is_spit(i)) { return c; }
-    return mix(c, vec3<f32>(dot(c, vec3<f32>(0.3, 0.55, 0.15))), 0.7) * 1.7;
+    let most = vec2<f32>(fx.b.zw) - vec2<f32>(1.0);
+    var about = c;
+    for (var k = 0; k < 4; k++) {
+        let to = vec2<f32>(f32(k & 1) - 0.5, f32(k >> 1) - 0.5) * 42.0 + vec2<f32>(f32(k) * 5.0 - 7.0, 0.0);
+        about += decal_under(vec4<f32>(clamp(i.pos.xy + to, vec2<f32>(0.0), most), 0.0, 1.0));
+    }
+    return vec3<f32>(own + dot(about, vec3<f32>(0.3, 0.55, 0.15)) * 0.2);
 }
 @fragment fn decal_fs(i: DecO) -> @location(0) vec4<f32> {
     let c = decal_colour(i);
-    return vec4<f32>(c.rgb * decal_beneath(i) * select(1.0, 1.35, is_spit(i)), c.a);
+    return vec4<f32>(c.rgb * decal_beneath(i, 0.68), c.a);
 }
 // Advanced: Python converts the output to a gamma-encoded scene value and
 // multiplies its gamma-encoded frame; the HDR target here is linear, so
 // the factor is raised to 2.2 (the same picture).
 @fragment fn decal_fs_hd(i: DecO) -> @location(0) vec4<f32> {
     let c = decal_colour(i);
+    if (is_spit(i)) { return vec4<f32>(display_to_scene(c.rgb) * decal_beneath(i, 0.40), c.a); }
     let g = pow(display_to_scene(c.rgb), vec3<f32>(1.0 / 2.2));
     let m = pow(max(g + vec3<f32>(1.0 - c.a), vec3<f32>(0.0)), vec3<f32>(2.2));
-    return vec4<f32>((m - vec3<f32>(1.0 - c.a)) * decal_beneath(i), c.a);
+    return vec4<f32>((m - vec3<f32>(1.0 - c.a)) * decal_under(i.pos), c.a);
 }
 
 // How far the point `p` is behind what the frame shows there (y), and
@@ -1945,7 +1953,6 @@ fn blood_specular(i: DecO) -> vec3<f32> {
         coverage = film.x * ends * spit.x;
         fizz = vec3<f32>(0.45, 0.80, 0.10) * (film.x * ends * spit.y);
         let slime = spit_slime(m, seed, film.y, length(dx_uv / per));
-        fizz += slime.colour * (coverage * 0.6);
         skin = slime.slope;
     }
     if (coverage <= 0.008) { return fizz; }
