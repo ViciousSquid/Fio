@@ -15,6 +15,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Everybody has a soft round shadow under them**: players, bots and monsters. It is fainter and larger the higher they are above the floor
 - **Bots cry out when they are hurt and when they die** in Multiplayer, with the same sounds as players
 - **Blood hits the camera's lens** when somebody is blown to pieces close to it: the closer, the more. It runs down and is gone in 5 seconds
+- **New map: CTF_Causeway.** Capture the Flag on a causeway of basalt hexagons above the clouds: black wet stone for Orange, pale stone for Avocado, stairs of hexagons, and a cave on each side that comes up in the flag rooms
 - **DM_Fan has the sound of a wind tunnel**, everywhere in the map
 - **Whoever is blown to pieces swells up and bursts**, with a new sound. Everybody else who dies sinks down into a body, as before
 - **Flyers played by people are as big as the flying bots** in Multiplayer: 160 by 160, and as easy to hit. They were 110

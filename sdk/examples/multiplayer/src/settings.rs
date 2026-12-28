@@ -618,7 +618,7 @@ mod tests {
         );
         assert_eq!(s.time_limit, 15 * 60);
         assert_eq!(arenas("a free 2 A b\nc free\nd what 1 D\n").1.len(), 2);
-        assert_eq!(shipped().len(), 5);
+        assert_eq!(shipped().len(), 7);
     }
 
     #[test]

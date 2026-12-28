@@ -46,7 +46,7 @@ mouse turns the camera, and to free flight. When you die the camera follows your
 
 Export it (**Tools > Export Game Package**) or play it in Fio: copy this folder to a place outside Fio's own, and
 `assets/sprites/multiplayer` and `assets/textures/multiplayer` into the same places in Fio's `assets`; then open `maps/DM_Retro.json` and press F5. The package
-has all six arenas, whichever it is made from.
+has all seven arenas, whichever it is made from.
 
 ## Rules worth knowing
 
@@ -110,12 +110,12 @@ A brush that is hidden stops nobody. Let them also open and shut the links of th
 
 **Seen from a LogicCamera**: place one high in a corner, aim it (hold Shift and drag from it) and tick **Show to spectators** and **Show when it ends**. Who
 watches with **V** begins there, and everybody sees the arena from there behind the scores when the match is over. Of several
-one is chosen; without one the match plays as ever. The three arenas have one each, called `Overlook`. **Show when the map starts** is
+one is chosen; without one the match plays as ever. The arenas have one each, called `Overlook`. **Show when the map starts** is
 better left off here: the menu opens at once, and would wait until that view is over.
 
 For the flying modes it needs a second navigation mesh, for **Flying** monsters, with nodes up in the air as well as low over the floor;
 and, if it is open to the sky, a lid: a brush over the walls with `tools/clip.jpg` on every face. It stops whoever flies, and no shots,
-and is not seen in Play. The six arenas have both.
+and is not seen in Play. The seven arenas have both.
 
 ## To build it
 

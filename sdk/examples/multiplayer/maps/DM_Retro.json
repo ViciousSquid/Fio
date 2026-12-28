@@ -259805,6 +259805,22 @@
     "command": "map DM_Atrium"
    },
    "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    320.0,
+    -160.0,
+    0.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To CTF Causeway",
+    "id": "5b0c4e0e-7c0b-5d1a-9f43-2f7a1c9b6e11",
+    "io_enabled": true,
+    "command": "map CTF_Causeway"
+   },
+   "io_connections": []
   }
  ],
  "created": "2026-12-27T12:00:00"
