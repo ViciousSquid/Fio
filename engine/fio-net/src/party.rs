@@ -920,6 +920,9 @@ mod tests {
         fn run(&mut self, seconds: f64) {
             for _ in 0..(seconds / 0.02) as usize {
                 self.now += 0.02;
+                // (The clock is made up but the sockets are real: the system has
+                // to have a moment to hand things over.)
+                std::thread::sleep(std::time::Duration::from_micros(300));
                 for (p, e) in self.all.iter_mut().zip(&mut self.events) {
                     e.extend(p.poll(self.now));
                 }

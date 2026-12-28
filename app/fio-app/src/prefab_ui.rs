@@ -39,6 +39,9 @@ pub(crate) struct Sections {
     /// The boxes of openings that have just met, and since when.
     glow: Vec<(P3, P3)>,
     since: Option<Instant>,
+    /// The top view as it was last drawn, for tests.
+    #[cfg(test)]
+    top: Option<(fio_app::view2d::View2D, Rect)>,
     /// The library is open; the variant of each prefab in it.
     pub library: bool,
     chosen: BTreeMap<usize, usize>,
@@ -175,6 +178,15 @@ impl App {
         }
         if self.ui.sections3.hold.is_none() {
             self.sections_follow();
+        }
+        #[cfg(test)]
+        if let Space::Flat {
+            view,
+            kind: fio_editor::ViewKind::Top,
+            rect,
+        } = space
+        {
+            self.ui.sections3.top = Some((*view, *rect));
         }
         let view = match space {
             Space::Deep { .. } => 9,
@@ -738,5 +750,20 @@ fn fill(p: &egui::Painter, space: &Space, b: (P3, P3), c: Color32) {
     round.extend(half(&mut at.iter().rev()));
     if round.len() > 2 {
         p.add(Shape::convex_polygon(round, c, Stroke::NONE));
+    }
+}
+
+#[cfg(test)]
+impl App {
+    /// The middle of a section in the top view, and the points a block takes.
+    pub(crate) fn section_on_screen(&self, area: usize) -> Option<(Pos2, f32)> {
+        let (lo, hi) = self.ui.sections3.arena.as_ref()?.bounds(area)?;
+        let (view, rect) = self.ui.sections3.top?;
+        let c = rect.center();
+        let mid = [(lo[0] + hi[0]) * 0.5, (lo[2] + hi[2]) * 0.5];
+        let s = view.to_screen([f64::from(c.x), f64::from(c.y)], mid);
+        let at = pos2(s[0] as f32, s[1] as f32);
+        rect.contains(at)
+            .then_some((at, (view.zoom * f64::from(BLOCK)) as f32))
     }
 }

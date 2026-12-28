@@ -20,8 +20,17 @@ fn app(tag: &str) -> (App, PathBuf) {
     std::fs::create_dir_all(dir.join("maps")).unwrap();
     std::fs::write(dir.join("maps/first.json"), FIRST).unwrap();
     std::fs::write(dir.join("maps/next.json"), NEXT).unwrap();
-    std::fs::write(dir.join("maps/bare.json"), r#"{"brushes": [], "things": []}"#).unwrap();
-    let ed = Editor::open(dir.join("maps/first.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
+    std::fs::write(
+        dir.join("maps/bare.json"),
+        r#"{"brushes": [], "things": []}"#,
+    )
+    .unwrap();
+    let ed = Editor::open(
+        dir.join("maps/first.json"),
+        fio_editor::default_registry(None),
+        crate::new_context(),
+    )
+    .unwrap();
     (headless_app(ed, dir.clone()), dir)
 }
 
@@ -52,7 +61,10 @@ fn play_goes_on_in_the_next_level_with_the_players_weapons() {
     let p = at(&a);
     assert_eq!((p[0], p[2]), (-300.0, 50.0));
     let arms = &a.session.as_ref().unwrap().players.arms;
-    assert_eq!((arms.weapons, arms.active, arms.ammo), ([true, false, true, false, false], Some(2), 17));
+    assert_eq!(
+        (arms.weapons, arms.active, arms.ammo),
+        ([true, false, true, false, false], Some(2), 17)
+    );
     // The start named is for that change alone.
     a.toggle_play();
     a.toggle_play();
@@ -65,7 +77,11 @@ fn a_level_that_cannot_be_gone_to_leaves_play_running() {
     let (mut a, dir) = app("no");
     a.toggle_play();
     for (map, spawn, why) in [
-        ("next", "attic", "WorldChanger: destination spawn 'attic' was not found in 'next.json'"),
+        (
+            "next",
+            "attic",
+            "WorldChanger: destination spawn 'attic' was not found in 'next.json'",
+        ),
         ("bare", "", "World change: 'bare.json' has no Player Start"),
         ("nowhere", "", "Failed to load world: "),
     ] {
@@ -85,7 +101,12 @@ fn unsaved_edits_are_kept_and_generated_levels_follow_each_other() {
     a.toggle_play();
     let files = || std::fs::read_dir(dir.join("maps")).unwrap().count();
     let before = files();
-    let small = Params { world_width: 1024, world_height: 1024, room_count: 8, ..Params::default() };
+    let small = Params {
+        world_width: 1024,
+        world_height: 1024,
+        room_count: 8,
+        ..Params::default()
+    };
     assert!(a.change_level(To::Generated(small.clone()), "", true));
     assert_eq!(files(), before + 1, "the edits, in an autosave file");
     assert!(a.session.is_some() && a.ed.path.is_none() && a.untouched_generated());
@@ -123,7 +144,12 @@ fn two_scored(tag: &str, restore: bool) -> (App, PathBuf) {
     let (_, dir) = app(tag);
     scored(&dir, "first", "One", 10);
     scored(&dir, "next", "Two", 50);
-    let ed = Editor::open(dir.join("maps/first.json"), fio_editor::default_registry(None), crate::new_context()).unwrap();
+    let ed = Editor::open(
+        dir.join("maps/first.json"),
+        fio_editor::default_registry(None),
+        crate::new_context(),
+    )
+    .unwrap();
     let mut a = headless_app(ed, dir.clone());
     a.ui.settings.prefs.restore_world = restore;
     (a, dir)
@@ -131,14 +157,31 @@ fn two_scored(tag: &str, restore: bool) -> (App, PathBuf) {
 
 /// What the running world's LogicState `name` holds under `key`.
 fn held(a: &App, name: &str, key: &str) -> Option<String> {
-    let kept = a.session.as_ref().expect("in Play").kept_stores(&a.ed.world);
+    let kept = a
+        .session
+        .as_ref()
+        .expect("in Play")
+        .kept_stores(&a.ed.world);
     // (Its UUID: a map's made-up ids are replaced as it is read.)
-    let props = a.ed.world.things.props.iter().find(|p| p.get("name").and_then(|n| n.as_str()) == Some(name))?;
-    kept.own.get(props.get("id")?.as_str()?)?.get(key).map(fio_logic::values::format_value)
+    let props =
+        a.ed.world
+            .things
+            .props
+            .iter()
+            .find(|p| p.get("name").and_then(|n| n.as_str()) == Some(name))?;
+    kept.own
+        .get(props.get("id")?.as_str()?)?
+        .get(key)
+        .map(fio_logic::values::format_value)
 }
 
 fn set(a: &mut App, name: &str, key: &str, value: i64) {
-    a.session.as_mut().expect("in Play").fire_input(&mut a.ed.world, name, "SetValue", &format!("{key}={value}"));
+    a.session.as_mut().expect("in Play").fire_input(
+        &mut a.ed.world,
+        name,
+        "SetValue",
+        &format!("{key}={value}"),
+    );
     assert_eq!(held(a, name, key), Some(value.to_string()));
 }
 
@@ -161,20 +204,45 @@ fn stores_go_from_world_to_world_and_back() {
         // The store wins over the next world's own values for it, and the
         // first output there finds it.
         assert_eq!(held(&a, "score", "kills"), is("21"));
-        assert_eq!((held(&a, "own", "here"), held(&a, "alone", "n")), (is("1"), is("0")));
+        assert_eq!(
+            (held(&a, "own", "here"), held(&a, "alone", "n")),
+            (is("1"), is("0"))
+        );
         set(&mut a, "own", "here", 5);
         a.follow_level_change(to("first", ""));
         // A store the other world has none of has waited here.
-        assert_eq!((held(&a, "score", "kills"), held(&a, "own", "here")), (is("22"), is("2")));
-        assert_eq!(held(&a, "alone", "n"), is("0"), "a store with no name is its LogicState's alone");
+        assert_eq!(
+            (held(&a, "score", "kills"), held(&a, "own", "here")),
+            (is("22"), is("2"))
+        );
+        assert_eq!(
+            held(&a, "alone", "n"),
+            is("0"),
+            "a store with no name is its LogicState's alone"
+        );
         a.follow_level_change(to("next", ""));
-        assert_eq!((held(&a, "score", "kills"), held(&a, "own", "here")), (is("23"), is("5")));
+        assert_eq!(
+            (held(&a, "score", "kills"), held(&a, "own", "here")),
+            (is("23"), is("5"))
+        );
         set(&mut a, "alone", "n", 8);
         // Stop puts them back with the world, or leaves them as it does it.
         a.toggle_play();
         a.toggle_play();
-        let now = [held(&a, "score", "kills"), held(&a, "own", "here"), held(&a, "alone", "n")];
-        assert_eq!(now, if restore { ["51", "1", "0"] } else { ["24", "5", "8"] }.map(is));
+        let now = [
+            held(&a, "score", "kills"),
+            held(&a, "own", "here"),
+            held(&a, "alone", "n"),
+        ];
+        assert_eq!(
+            now,
+            if restore {
+                ["51", "1", "0"]
+            } else {
+                ["24", "5", "8"]
+            }
+            .map(is)
+        );
         a.toggle_play();
         // Switched on since: the next Play is a new game.
         a.ui.settings.prefs.restore_world = true;
@@ -219,12 +287,20 @@ fn health_keys_and_cheats_stay_behind() {
     let (mut a, dir) = app("fresh");
     a.toggle_play();
     let p = &mut a.session.as_mut().unwrap().players;
-    (p.vitals.health, p.vitals.armor, p.vitals.buddha_mode, p.vitals.notarget) = (40.0, 30.0, true, true);
+    (
+        p.vitals.health,
+        p.vitals.armor,
+        p.vitals.buddha_mode,
+        p.vitals.notarget,
+    ) = (40.0, 30.0, true, true);
     p.keys.insert("blue_key".into());
     a.follow_level_change(to("next", ""));
     let p = &a.session.as_ref().unwrap().players;
     let v = &p.vitals;
-    assert_eq!((v.health, v.armor, v.buddha_mode, v.notarget, p.keys.len()), (100.0, 0.0, false, false, 0));
+    assert_eq!(
+        (v.health, v.armor, v.buddha_mode, v.notarget, p.keys.len()),
+        (100.0, 0.0, false, false, 0)
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -232,7 +308,10 @@ fn health_keys_and_cheats_stay_behind() {
 fn ticks(a: &mut App, n: usize, take: bool) {
     let s = a.session.as_mut().expect("in Play");
     for i in 0..n {
-        let input = fio_sim::input::TickInput { use_key: take && i == 0, ..Default::default() };
+        let input = fio_sim::input::TickInput {
+            use_key: take && i == 0,
+            ..Default::default()
+        };
         s.step(&mut a.ed.world, &input);
     }
 }
@@ -241,17 +320,28 @@ fn ticks(a: &mut App, n: usize, take: bool) {
 /// ahead, aside and up; the way it faces from there; its damage; and what it
 /// is called.
 fn props_of(a: &App, id: &str) -> Vec<([f64; 3], f64, i64, String)> {
-    let (t, p) = (&a.ed.world.things, &a.session.as_ref().unwrap().players.body);
+    let (t, p) = (
+        &a.ed.world.things,
+        &a.session.as_ref().unwrap().players.body,
+    );
     let own = |r: &usize| t.props[*r].get("id").and_then(Value::as_str) == Some(id);
     let of = |r: usize| {
-        let d = [t.pos[r].x - f64::from(p.pos[0]), t.pos[r].y - f64::from(p.pos[1]), t.pos[r].z - f64::from(p.pos[2])];
+        let d = [
+            t.pos[r].x - f64::from(p.pos[0]),
+            t.pos[r].y - f64::from(p.pos[1]),
+            t.pos[r].z - f64::from(p.pos[2]),
+        ];
         let (s, c) = p.angle.sin_cos();
         let yaw = t.props[r].get("rotation").and_then(Value::as_vec3).unwrap()[1];
         (
             [d[0] * s + d[2] * c, d[0] * c - d[2] * s, d[1]].map(f64::round),
             (yaw - p.angle.to_degrees()).rem_euclid(360.0).round(),
             t.props[r].get("worn").and_then(Value::as_i64).unwrap_or(0),
-            t.props[r].get("name").and_then(Value::as_str).unwrap().into(),
+            t.props[r]
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap()
+                .into(),
         )
     };
     (0..t.len()).filter(own).map(of).collect()
@@ -265,9 +355,12 @@ fn what_is_held_goes_along() {
     for physics in [false, true] {
         let (mut a, dir) = app(&format!("held-{physics}"));
         let start = |name: &str, at: [i32; 3], angle: i32| {
-            format!(r#"{{"type": "playerstart", "pos": {at:?}, "properties": {{"name": "{name}", "id": "{name}", "angle": {angle}}}}}"#)
+            format!(
+                r#"{{"type": "playerstart", "pos": {at:?}, "properties": {{"name": "{name}", "id": "{name}", "angle": {angle}}}}}"#
+            )
         };
-        let floor = r#"{"id": "floor", "name": "floor", "pos": [0, -32, 0], "size": [4096, 64, 4096]}"#;
+        let floor =
+            r#"{"id": "floor", "name": "floor", "pos": [0, -32, 0], "size": [4096, 64, 4096]}"#;
         let write = |map: &str, start: String, more: &str| {
             let text = format!(r#"{{"brushes": [{floor}], "things": [{start}{more}]}}"#);
             std::fs::write(dir.join(format!("maps/{map}.json")), text).unwrap();
@@ -284,7 +377,14 @@ fn what_is_held_goes_along() {
         ticks(&mut a, 2, false);
         let turn = (0..8).find(|_| {
             ticks(&mut a, 1, true);
-            let held = a.session.as_ref().unwrap().players.hands.held_thing().is_some();
+            let held = a
+                .session
+                .as_ref()
+                .unwrap()
+                .players
+                .hands
+                .held_thing()
+                .is_some();
             if !held {
                 a.session.as_mut().unwrap().players.body.angle += std::f64::consts::FRAC_PI_4;
                 ticks(&mut a, 1, false);
@@ -293,7 +393,14 @@ fn what_is_held_goes_along() {
         });
         assert!(turn.is_some(), "it is in the hands");
         ticks(&mut a, 90, false);
-        let h = a.session.as_ref().unwrap().players.hands.held_thing().unwrap();
+        let h = a
+            .session
+            .as_ref()
+            .unwrap()
+            .players
+            .hands
+            .held_thing()
+            .unwrap();
         a.ed.world.set_thing_property(h, "worn", Value::Int(7));
         let had = props_of(&a, ID);
         assert_eq!((had.len(), had[0].2, &*had[0].3), (1, 7, "Box"), "{had:?}");
@@ -302,15 +409,29 @@ fn what_is_held_goes_along() {
             ticks(a, wait, false);
             let now = props_of(a, ID);
             assert_eq!(now.len(), 1, "{now:?}");
-            let far = (0..3).map(|k| (now[0].0[k] - had[0].0[k]).abs()).fold(0.0, f64::max);
+            let far = (0..3)
+                .map(|k| (now[0].0[k] - had[0].0[k]).abs())
+                .fold(0.0, f64::max);
             let turned = (now[0].1 - had[0].1 + 180.0).rem_euclid(360.0) - 180.0;
             // (Players come down onto the floor in the first ticks.)
             let near = if wait < 10 { 12.0 } else { 3.0 };
-            assert!(far <= near && turned.abs() <= 3.0, "{physics}, {wait}: {had:?}, {now:?}");
+            assert!(
+                far <= near && turned.abs() <= 3.0,
+                "{physics}, {wait}: {had:?}, {now:?}"
+            );
             assert_eq!((now[0].2, &*now[0].3), (7, "Box"));
             let s = a.session.as_ref().unwrap();
-            let row = a.ed.world.things.row(s.players.hands.held_thing().expect("held")).unwrap();
-            assert_eq!(a.ed.world.things.props[row].get("id").and_then(Value::as_str), Some(ID));
+            let row =
+                a.ed.world
+                    .things
+                    .row(s.players.hands.held_thing().expect("held"))
+                    .unwrap();
+            assert_eq!(
+                a.ed.world.things.props[row]
+                    .get("id")
+                    .and_then(Value::as_str),
+                Some(ID)
+            );
         };
         a.follow_level_change(to("next", ""));
         same(&mut a, 1);
@@ -334,12 +455,25 @@ fn what_is_held_goes_along() {
         // The map has none of it.
         a.toggle_play();
         assert!(!a.ed.is_modified());
-        let ids = |a: &App| a.ed.world.things.props.iter().filter(|p| p.get("id").and_then(Value::as_str) == Some(ID)).count();
+        let ids = |a: &App| {
+            a.ed.world
+                .things
+                .props
+                .iter()
+                .filter(|p| p.get("id").and_then(Value::as_str) == Some(ID))
+                .count()
+        };
         assert_eq!(ids(&a), 0);
         // Nor has the one it is from changed.
         assert!(a.change_level(To::Read(a.find_map("maps/first.json")), "", false));
         assert_eq!(ids(&a), 1);
-        let r = a.ed.world.things.props.iter().position(|p| p.get("id").and_then(Value::as_str) == Some(ID)).unwrap();
+        let r =
+            a.ed.world
+                .things
+                .props
+                .iter()
+                .position(|p| p.get("id").and_then(Value::as_str) == Some(ID))
+                .unwrap();
         assert_eq!(a.ed.world.things.pos[r].to_array(), [0.0, 60.0, -90.0]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -369,7 +503,10 @@ fn an_arena_is_rolled_looked_at_and_accepted() {
     assert!(!a.generator_on());
     let floor = at(&a)[1];
     for _ in 0..120 {
-        a.session.as_mut().unwrap().step(&mut a.ed.world, &Default::default());
+        a.session
+            .as_mut()
+            .unwrap()
+            .step(&mut a.ed.world, &Default::default());
     }
     assert!((at(&a)[1] - floor).abs() < 80.0, "{floor} {:?}", at(&a));
     std::fs::remove_dir_all(&dir).unwrap();
@@ -391,7 +528,9 @@ fn sections_of_an_arena_are_changed_in_the_open_map() {
     let look = |a: &App| {
         let w = &a.ed.world;
         let b: Vec<String> = w.brushes.records.iter().map(fio_json_text).collect();
-        let t: Vec<String> = (0..w.things.len()).map(|r| format!("{} {:?}", w.things.ids[r], w.things.pos[r])).collect();
+        let t: Vec<String> = (0..w.things.len())
+            .map(|r| format!("{} {:?}", w.things.ids[r], w.things.pos[r]))
+            .collect();
         let sorted = |mut v: Vec<String>| {
             v.sort();
             v
@@ -413,16 +552,37 @@ fn sections_of_an_arena_are_changed_in_the_open_map() {
         let now = look(&a);
         assert_ne!(a.ed.undo_serial(), serial, "{what}: {}", a.ui.status);
         assert_ne!(&now, before.last().unwrap(), "{what}");
-        let made = a.ui.sections3.arena.as_ref().unwrap().brushes(p_look()).len();
-        assert_eq!(now.0.len(), made, "{what}: no brush twice, none left behind");
+        let made =
+            a.ui.sections3
+                .arena
+                .as_ref()
+                .unwrap()
+                .brushes(p_look())
+                .len();
+        assert_eq!(
+            now.0.len(),
+            made,
+            "{what}: no brush twice, none left behind"
+        );
         before.push(now);
     }
     for n in (0..steps.len()).rev() {
         a.ed.undo();
         a.sections_follow();
         assert_eq!(look(&a), before[n], "undo of {}", steps[n].0);
-        let made = a.ui.sections3.arena.as_ref().unwrap().brushes(p_look()).len();
-        assert_eq!(before[n].0.len(), made, "the sections came back with {}", steps[n].0);
+        let made =
+            a.ui.sections3
+                .arena
+                .as_ref()
+                .unwrap()
+                .brushes(p_look())
+                .len();
+        assert_eq!(
+            before[n].0.len(),
+            made,
+            "the sections came back with {}",
+            steps[n].0
+        );
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -434,4 +594,69 @@ fn p_look() -> usize {
 fn fio_json_text(m: &fio_json::Map) -> String {
     let at = |k: &str| m.get(k).map(fio_json::dumps_compact).unwrap_or_default();
     format!("{} {} {}", at("name"), at("pos"), at("size"))
+}
+
+/// The same with the pointer, in the whole editor: a section is dragged in
+/// the 3D view and let go; without the generator nothing is dragged.
+#[test]
+fn a_section_is_dragged_with_the_pointer() {
+    use egui::{pos2, vec2, Event, Modifiers, PointerButton, Rect};
+    use fio_app::arena_gen::{Arena, Params};
+    let (mut a, dir) = app("arena_drag");
+    a.load_generated(Arena::default().build(&Params::default()));
+    a.toggle_procedural();
+    // Two middles: they stand side by side.
+    a.prefab_add(4, 0);
+    a.prefab_add(4, 0);
+    let ctx = egui::Context::default();
+    crate::qt::install_fonts(&ctx, &fio_sim::assets::default_project_root(), 9.0);
+    a.egui_ctx = ctx.clone();
+    let mut time = 0.0;
+    let mut frame = |a: &mut App, events: Vec<Event>| {
+        time += 0.02;
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1920.0, 1200.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        a.sync_scene();
+        let mut out = ctx.run_ui(input, |ui| a.draw_ui(ui));
+        out.textures_delta.clear();
+        a.sim_home();
+    };
+    let held = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for _ in 0..5 {
+        frame(&mut a, vec![]);
+    }
+    let arena = a.ui.sections3.arena.clone().unwrap();
+    let last = *arena.sections().last().unwrap();
+    let (at, blocks) = a.section_on_screen(last).expect("it is in a view");
+    let steps = |to: egui::Pos2| (1..=8).map(move |n| at + (to - at) * (n as f32 / 8.0));
+    // Out into the open by three blocks, then let go.
+    let to = at + vec2(blocks * 3.0, 0.0);
+    frame(&mut a, vec![Event::PointerMoved(at)]);
+    frame(&mut a, vec![held(at, true)]);
+    for p in steps(to) {
+        frame(&mut a, vec![Event::PointerMoved(p)]);
+    }
+    assert!(a.sections_state().0, "it is held");
+    let (was, serial) = (arena.bounds(last).unwrap(), a.ed.undo_serial());
+    frame(&mut a, vec![held(to, false)]);
+    frame(&mut a, vec![]);
+    assert_ne!(a.ed.undo_serial(), serial, "{}", a.ui.status);
+    let now = a.ui.sections3.arena.as_ref().unwrap().bounds(last).unwrap();
+    assert!((now.0[0] - was.0[0]).abs() + (now.0[2] - was.0[2]).abs() >= 512.0);
+    // Closed: the same gesture is the editor's own.
+    a.toggle_procedural();
+    frame(&mut a, vec![held(to, true)]);
+    frame(&mut a, vec![Event::PointerMoved(at)]);
+    assert!(!a.sections_state().0);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
