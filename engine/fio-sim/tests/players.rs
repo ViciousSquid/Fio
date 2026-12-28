@@ -548,7 +548,7 @@ fn a_saved_game_keeps_the_shots_in_the_air() {
     put(&mut s, 0, 0.0, -100.0);
     put(&mut s, 1, 600.0, 900.0);
     s.players[1].arms.weapons[2] = true;
-    s.players[1].arms.ammo = 9;
+    s.players[1].arms.rockets = 9;
     s.players[1].input.select_slot(3);
     run(&mut s, &mut w, 40);
     let rocket = |s: &PlaySession| s.gunfire.armed().iter().flatten().count();
