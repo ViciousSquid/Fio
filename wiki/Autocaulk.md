@@ -17,10 +17,13 @@ Example: a room is made of six slabs, with 36 faces. A player in it sees six of 
 
 All of it is one undo step. **Undo** in the window and Ctrl+Z take it back.
 
-## The two ticks
+## The three ticks
 
 - **Give inside faces a texture back** (on). A face that has nodraw already but looks at the inside gets the texture most of its brush has. Example: a floor somebody hid by mistake. A brush with nodraw all over stays as it is, and so does a face that looks out into the void.
 - **Add collision clip brushes** (off). Small brushes that stand close together get one plain clip brush over them and no longer have a collision of their own. Example: five pipes along a wall become one box to walk into. The clip brushes are drawn in see-through blue over the shape, one by one, before you apply anything.
+- **Same light with less overlap** (off, and there only if it gains something). Lamps get a smaller Radius and, where that takes light away, a higher Intensity, so that fewer of them reach one place and every surface stays as bright as it was. Example: 72 lamps in an overgrown factory, of which 5.6 reached a place on average, and 4.5 after. It is an undo step of its own.
+
+Why it helps: each place works out every lamp that reaches it, also one that gives it next to nothing. The outer half of a lamp's Radius gets only a hundredth of its light. The light differs by 2% on average at the most, which is hard to see even side by side. No lamp is taken away and no Radius grows. Lamps that cast shadows, stand in for the sun, move, have a cookie, are off or are switched by something stay as they are. A lamp remembers what it had, so a second time finds nothing more to do.
 
 With clip brushes, players and monsters are stopped as before. Fio walks through the whole map again and says how many places it checked and how many changed. A clip brush that would shut a way is not made. Shots go through clip brushes, so walls and big blocks keep their own collision. Curved patches and models are left alone. The clip brushes are an undo step of their own; **Undo** in the window takes back both.
 
@@ -72,6 +75,7 @@ fio-app --autocaulk maps/office.json maps/office_done.json --clip
 | first file | The map to read. It is not changed |
 | second file | Where to save the result. A file that is there already is written over |
 | `--clip` | Optional. Adds collision clip brushes first |
+| `--lamps` | Optional. Same light with less overlap |
 
 Both files are needed, right after `--autocaulk` and in that order. Give the same name twice to work on the map itself, and keep a copy: there is no undo here.
 
@@ -101,6 +105,7 @@ crossfire_done.json written, 3.7 s
 
 - **can still be seen, one at 120, 64, -300 on 'Wall 4'** means: go there and look, that face shows as missing in Play.
 - **The map is not closed: 2 gaps, up to 6 units wide. One is at ...** says where a gap is. The map need not be closed, but a gap keeps faces drawn that could go.
+- **Lamps: 67 of 72 changed; 4.5 reach a place, 5.6 before** is what `--lamps` did.
 - **Ways checked: 5,210, changed: 0** is about the clip brushes: how many places Fio walked to, and how many it can no longer walk to. It should be 0.
 
 If something is wrong, for example a map that is not there, Fio says so, saves nothing and ends with exit code 2. Otherwise the exit code is 0. That makes it easy to use in a script:
@@ -121,6 +126,8 @@ CLIP=1 cargo run --release -p fio-editor --example autocaulk -- in.json out.json
 
 | Put before it | What it does |
 | :--- | :--- |
+| `LAMPS=1` | Same light with less overlap |
+| `LAMPS=only` | Same light with less overlap, and hides no faces |
 | `CLIP=1` | Adds clip brushes first |
 | `CLIP=only` | Adds clip brushes and hides no faces |
 | `GIVE_BACK=0` | Leaves faces that have nodraw already as they are |

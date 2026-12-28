@@ -49,6 +49,7 @@
 //! solid, whatever its faces have (`fio_app::shadow_maps::Caster`).
 
 pub mod clip;
+pub mod lamps;
 pub mod picture;
 pub mod sight;
 mod stare;

@@ -109,7 +109,20 @@ impl Sight {
     }
 
     fn look(&self, o: DVec3, dir: DVec3) -> (f64, [Option<SideRef>; 2]) {
+        let (drawn, seen, _) = self.all(o, dir);
+        (drawn, seen)
+    }
+
+    /// How far it is to the nearest face that is drawn, and which way that
+    /// faces.
+    pub fn face(&self, o: DVec3, dir: DVec3) -> Option<(f64, DVec3)> {
+        let (drawn, _, by) = self.all(o, dir);
+        by.map(|(s, side)| (drawn, self.shapes[s as usize].sides[side as usize].0.n))
+    }
+
+    fn all(&self, o: DVec3, dir: DVec3) -> (f64, [Option<SideRef>; 2], Option<SideRef>) {
         let mut drawn = f64::MAX;
+        let mut by = None;
         let mut seen: (f64, [Option<SideRef>; 2]) = (f64::MAX, [None; 2]);
         let inv = [1.0 / dir.x, 1.0 / dir.y, 1.0 / dir.z];
         // Where a ray comes into a box, if it does before `far`.
@@ -157,6 +170,9 @@ impl Sight {
                 let who = Some((s, side));
                 // (No look slips between two walls that touch, past the very edge
                 // of the one, to the side of the other.)
+                if shape.stops && t < drawn && (!whole || shape.sides[side as usize].1 == Look::Drawn) {
+                    by = who;
+                }
                 if !whole {
                     drawn = if shape.stops { drawn.min(t) } else { drawn };
                     continue;
@@ -170,7 +186,7 @@ impl Sight {
                 }
             }
         }
-        (drawn, if seen.0 < drawn - NEARER { seen.1 } else { [None; 2] })
+        (drawn, if seen.0 < drawn - NEARER { seen.1 } else { [None; 2] }, by)
     }
 
     /// Whether a box fits there.

@@ -978,3 +978,72 @@ fn nodraw_that_can_be_seen_gets_a_texture_back() {
     assert_eq!((r.given_back, drawn(&ed, "crate").as_str()), (0, "south north west east"));
     assert!(r.bare > 0);
 }
+
+fn lamp(name: &str, at: V, intensity: f64, radius: f64, more: &str) -> String {
+    format!(
+        "{{\"type\": \"light\", \"pos\": {at:?}, \"properties\": {{\"type\": \"light\", \"id\": \"{name}\", \"name\": \"{name}\", \
+         \"colour\": [255, 240, 220], \"intensity\": {intensity:?}, \"radius\": {radius:?}, \"state\": \"on\"{more}}}}}"
+    )
+}
+
+/// A hall under twelve lamps that all reach far beyond what they light.
+fn hall_of_lamps() -> Level {
+    let mut l = sealed();
+    for (i, x) in [60.0, 190.0, 320.0, 450.0].into_iter().enumerate() {
+        for (j, z) in [80.0, 256.0, 430.0].into_iter().enumerate() {
+            l.things.push(lamp(&format!("L{i}{j}"), [x, 200.0, z], 1.5, 700.0, ""));
+        }
+    }
+    l
+}
+
+fn lamp_of(ed: &Editor, name: &str) -> [f64; 2] {
+    let t = &ed.world.things;
+    let row = (0..t.len()).find(|r| t.props[*r].get("name").and_then(Value::as_str) == Some(name)).unwrap();
+    ["intensity", "radius"].map(|k| t.props[row].get(k).and_then(Value::as_f64).unwrap())
+}
+
+fn less_overlap(ed: &mut Editor) -> fio_editor::autocaulk::lamps::LampReport {
+    let plan = ed.caulk_job().work(&|_| {});
+    let lamps = Arc::new(ed.lamp_job().work(&plan));
+    ed.apply_lamps(&lamps)
+}
+
+#[test]
+fn lamps_overlap_less_and_the_light_stays() {
+    let mut ed = hall_of_lamps().open();
+    let r = less_overlap(&mut ed);
+    assert!(r.changed >= 6, "{}", r.text());
+    assert!(r.reach.1 < r.reach.0 * 0.92, "{}", r.text());
+    assert!(r.differs.0 < 0.02 && r.differs.1 < 0.06, "{}", r.text());
+    let all = |ed: &Editor| -> Vec<[f64; 2]> {
+        (0..4).flat_map(|i| (0..3).map(move |j| format!("L{i}{j}"))).map(|n| lamp_of(ed, &n)).collect()
+    };
+    let now = all(&ed);
+    assert!(now.iter().all(|l| l[1] <= 700.0), "no lamp reaches further: {now:?}");
+    // The light there was at first is what a second time looks for as well.
+    assert_eq!(less_overlap(&mut ed).changed, 0);
+    assert_eq!(all(&ed), now);
+    // One step back, and all is as it was.
+    ed.undo();
+    assert_eq!(all(&ed), [[1.5, 700.0]; 12]);
+}
+
+#[test]
+fn lamps_that_something_is_about_stay_as_they_are() {
+    let mut l = hall_of_lamps();
+    l.things.push(lamp("Shadow", [256.0, 60.0, 256.0], 1.0, 600.0, ", \"casts_shadows\": true"));
+    l.things.push(lamp("Off", [256.0, 60.0, 276.0], 1.0, 600.0, ", \"follows_sun\": true"));
+    l.things.push(lamp("Wired", [256.0, 60.0, 296.0], 1.0, 600.0, ""));
+    l.things.push(
+        "{\"type\": \"logic_relay\", \"pos\": [0, 40, 0], \"properties\": {\"type\": \"logic_relay\", \"id\": \"R\", \"name\": \"R\"}, \
+         \"io_connections\": [{\"output\": \"OnTrigger\", \"target\": \"Wired\", \"input\": \"TurnOff\"}]}"
+            .into(),
+    );
+    let mut ed = l.open();
+    let r = less_overlap(&mut ed);
+    assert!(r.changed > 0 && r.left == 3, "{r:?}");
+    for name in ["Shadow", "Off", "Wired"] {
+        assert_eq!(lamp_of(&ed, name), [1.0, 600.0], "{name}");
+    }
+}

@@ -5,6 +5,9 @@
 //!
 //! `CLIP=1` adds collision clip brushes first, `CLIP=only` does nothing else.
 //!
+//! `LAMPS=1` gives the same light with less overlap, `LAMPS=only` does nothing
+//! else.
+//!
 //! `GIVE_BACK=0` leaves faces that have nodraw already as they are, though
 //! they can be seen.
 //!
@@ -41,6 +44,13 @@ fn main() {
         }
     }));
     println!("worked out {:.2} s", start.elapsed().as_secs_f64());
+    if let Ok(how) = std::env::var("LAMPS") {
+        let lamps = std::sync::Arc::new(ed.lamp_job().work(&plan));
+        println!("{} {:.2} s", ed.apply_lamps(&lamps).text(), start.elapsed().as_secs_f64());
+        if how == "only" {
+            return ed.save_as(&to).expect("saved");
+        }
+    }
     let p = &plan.picture;
     println!("inside {:.1}% of {}x{}", p.share() * 100.0, p.w, p.h);
     if let Ok(to) = std::env::var("PICTURE") {

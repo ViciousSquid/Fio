@@ -11,6 +11,7 @@ use crate::App;
 use egui::{pos2, vec2, Color32, Rect, RichText, Sense, Ui, Vec2};
 use fio_app::textures::Textures;
 use fio_editor::autocaulk::clip::{ClipPlan, ClipReport};
+use fio_editor::autocaulk::lamps::{LampPlan, LampReport};
 use fio_editor::autocaulk::picture::{self, Picture};
 use fio_editor::autocaulk::{number, Checked, Job, Plan, Report, Told};
 use fio_editor::{Command, Editor};
@@ -41,6 +42,7 @@ pub(crate) enum News {
     Told(Told),
     Found(Box<Plan>),
     Clips(Box<ClipPlan>),
+    Lamps(Box<LampPlan>),
     /// So much of the check is done.
     Looked(f32),
     Checked(Box<Checked>),
@@ -62,6 +64,8 @@ struct Ticks {
     /// Faces of the inside that have nodraw get a texture.
     give_back: bool,
     clip: bool,
+    /// Lamps get a smaller reach.
+    lamps: bool,
 }
 
 struct Win {
@@ -87,6 +91,9 @@ struct Win {
     clips: Option<Arc<ClipPlan>>,
     clips_shown: f64,
     clipped: Option<ClipReport>,
+    /// How the lamps can overlap less, and what was done about it.
+    lamps: Option<Arc<LampPlan>>,
+    lamped: Option<LampReport>,
     /// The undo step the map was at before anything was applied.
     before: u64,
 }
@@ -137,7 +144,7 @@ impl App {
             return;
         }
         let was = self.autocaulk.0.as_ref().map(|w| w.ticks);
-        let ticks = was.unwrap_or(Ticks { give_back: true, clip: false });
+        let ticks = was.unwrap_or(Ticks { give_back: true, clip: false, lamps: false });
         self.close_autocaulk();
         let job = self.caulk_job(true);
         self.autocaulk.0 = Some(Win {
@@ -157,6 +164,8 @@ impl App {
             clips: None,
             clips_shown: 0.0,
             clipped: None,
+            lamps: None,
+            lamped: None,
             before: 0,
         });
         self.request_redraw();
@@ -167,6 +176,7 @@ impl App {
         let Some(ticks) = self.autocaulk.0.as_ref().map(|w| w.ticks) else { return };
         let job = self.caulk_job(ticks.give_back);
         let clips = (ticks.clip && !job.selection()).then(|| self.ed.clip_job());
+        let lamps = (!job.selection()).then(|| self.ed.lamp_job());
         let Some(w) = self.autocaulk.0.as_mut() else { return };
         let (tx, news) = std::sync::mpsc::channel();
         let ctx = self.egui_ctx.clone();
@@ -176,6 +186,9 @@ impl App {
                 tell(News::Clips(Box::new(fio_par::background(|| c.work(&|_| {})))));
             }
             let plan = fio_par::background(|| job.work(&|t| tell(News::Told(t))));
+            if let Some(l) = lamps {
+                tell(News::Lamps(Box::new(fio_par::background(|| l.work(&plan)))));
+            }
             tell(News::Found(Box::new(plan)));
         });
         (w.stage, w.news) = (Stage::Finding, Some(news));
@@ -213,6 +226,9 @@ impl App {
             let report = self.end_autocaulk(*c);
             if let Some(c) = &w.clipped {
                 self.log("Info", c.text());
+            }
+            if let Some(l) = &w.lamped {
+                self.log("Info", l.text());
             }
             w.stage = Stage::Over(Box::new(report), self.ed.revision);
         }
@@ -267,9 +283,9 @@ impl App {
             Some(Want::Apply) => self.apply_autocaulk(),
             Some(Want::Analyse) => self.analyse(),
             Some(Want::Undo) => {
-                // (The clip brushes are a step of their own.)
+                // (The clip brushes and the lamps are steps of their own.)
                 let before = self.autocaulk.0.as_ref().map_or(0, |w| w.before);
-                for _ in 0..2 {
+                for _ in 0..3 {
                     if self.ed.undo_serial() != before {
                         self.edit(Command::Undo);
                     }
@@ -293,6 +309,9 @@ impl App {
         w.before = self.ed.undo_serial();
         if let Some(c) = w.clips.as_ref().filter(|c| c.fits(&self.ed)) {
             w.clipped = Some(self.ed.apply_clipping(c));
+        }
+        if let Some(l) = w.lamps.as_ref().filter(|_| w.ticks.lamps) {
+            w.lamped = Some(self.ed.apply_lamps(l));
         }
         let check = self.ed.give_caulk(&plan);
         let (tx, news) = std::sync::mpsc::channel();
@@ -349,6 +368,7 @@ impl Win {
                 News::Told(t) => self.todo.push_back(t),
                 News::Found(p) => self.plan = Some(p),
                 News::Clips(p) => self.clips = Some(Arc::from(p)),
+                News::Lamps(p) => self.lamps = Some(Arc::from(p)),
                 News::Looked(part) => {
                     if let Stage::Checking(_, now) = &mut self.stage {
                         *now = now.max(part);
@@ -546,16 +566,33 @@ impl Win {
                 if let Some(c) = &self.clips {
                     clipping(ui, &c.report, false);
                 }
+                let lamps = self.lamps.as_ref().map_or(0, |l| l.report.changed);
+                if let Some(l) = self.lamps.as_ref().filter(|_| lamps > 0) {
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.ticks.lamps, "Same light with less overlap").on_hover_text(
+                        "Lamps get a smaller Radius and, where it is needed, a higher Intensity, so that fewer of them \
+                         reach one place and every surface stays as bright as it was. Example: a hall under nine big \
+                         lamps. Most of what a lamp costs is the outer half of its reach, where it gives next to no \
+                         light. Lamps that cast shadows, move, have a cookie, are off or are switched by something stay \
+                         as they are. It is an undo step of its own.",
+                    );
+                    lighting(ui, &l.report, false);
+                }
+                let lamps = if self.ticks.lamps { lamps } else { 0 };
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let n = r.applied();
                     let hide = format!("Apply nodraw ({})", count(n, "face", "faces"));
-                    let apply = match (n, r.given_back, clips) {
-                        (0, 0, 0) => None,
-                        (0, 0, c) => Some(format!("Add {}", count(c, "clip brush", "clip brushes"))),
-                        (0, b, 0) => Some(format!("Give {} a texture back", count(b, "face", "faces"))),
-                        (_, _, 0) => Some(hide),
-                        _ => Some("Apply nodraw and clip brushes".to_string()),
+                    let nodraw = match (n, r.given_back) {
+                        (0, 0) => None,
+                        (0, b) => Some(format!("Give {} a texture back", count(b, "face", "faces"))),
+                        _ => Some(hide),
+                    };
+                    let clip = (clips > 0).then(|| format!("Add {}", count(clips, "clip brush", "clip brushes")));
+                    let lamp = (lamps > 0).then(|| format!("Change {}", count(lamps, "lamp", "lamps")));
+                    let apply = match [nodraw, clip, lamp].map(|a| a.into_iter().collect::<Vec<_>>()).concat() {
+                        a if a.len() > 1 => Some(format!("Apply all {}", a.len())),
+                        a => a.into_iter().next(),
                     };
                     if !fits {
                         if button(ui, "Analyse again", true)
@@ -596,13 +633,20 @@ impl Win {
                 if let Some(c) = &self.clipped {
                     clipping(ui, c, true);
                 }
+                if let Some(l) = self.lamped.as_ref().filter(|l| l.changed > 0) {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Same light with less overlap").strong());
+                    lighting(ui, l, true);
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if button(ui, "Close", true).clicked() {
                         want = Some(Want::Close);
                     }
                     if fits
-                        && (r.applied() + r.given_back > 0 || self.clipped.as_ref().is_some_and(|c| c.made > 0))
+                        && (r.applied() + r.given_back > 0
+                            || self.clipped.as_ref().is_some_and(|c| c.made > 0)
+                            || self.lamped.as_ref().is_some_and(|l| l.changed > 0))
                         && button(ui, "Undo", false)
                             .on_hover_text("Every face and brush as it was before, for example if a wall looks wrong now")
                             .clicked()
@@ -760,7 +804,22 @@ fn clipping(ui: &mut Ui, r: &ClipReport, done: bool) {
     note(ui, &text);
 }
 
-/// `--autocaulk IN.json OUT.json`, with `--clip` collision clip brushes too:
+/// How far the lamps overlap.
+fn lighting(ui: &mut Ui, r: &LampReport, done: bool) {
+    let text = format!(
+        "{} {}. On average {:.1} lamps reach a place {}, {:.1} before. The light differs by {:.1}% on average.",
+        count(r.changed, "lamp", "lamps"),
+        if done { "changed" } else { "to change" },
+        r.reach.1,
+        if done { "now" } else { "then" },
+        r.reach.0,
+        r.differs.0 * 100.0
+    );
+    note(ui, &text);
+}
+
+/// `--autocaulk IN.json OUT.json`, with `--clip` collision clip brushes too,
+/// and with `--lamps` the same light with less overlap:
 /// no window; what was done, a line each.
 pub(crate) fn headless(args: &[String]) -> Option<Result<Vec<String>, String>> {
     let i = args.iter().position(|a| a == "--autocaulk")?;
@@ -781,7 +840,12 @@ pub(crate) fn headless(args: &[String]) -> Option<Result<Vec<String>, String>> {
             let plan = Arc::new(ed.clip_job().work(&|_| {}));
             ed.apply_clipping(&plan)
         });
-        let r = ed.autocaulk();
+        let plan = Arc::new(ed.caulk_job().work(&|_| {}));
+        let lamps = args.iter().any(|a| a == "--lamps").then(|| {
+            let lamps = Arc::new(ed.lamp_job().work(&plan));
+            ed.apply_lamps(&lamps)
+        });
+        let r = ed.apply_caulk(&plan);
         ed.save_as(std::path::Path::new(to)).map_err(|e| format!("{to}: {e}"))?;
         let mut lines = vec![
             r.text(),
@@ -794,6 +858,7 @@ pub(crate) fn headless(args: &[String]) -> Option<Result<Vec<String>, String>> {
             ),
         ];
         lines.extend(clip.map(|c| c.text()));
+        lines.extend(lamps.map(|l| l.text()));
         lines.push(format!("{to} written, {:.1} s", begun.elapsed().as_secs_f64()));
         Ok(lines)
     };
