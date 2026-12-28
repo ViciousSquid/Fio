@@ -1,11 +1,13 @@
 out=$1; export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
-tar -xJf .github/draw/scene.tar.xz; export HOME="$RUNNER_TEMP/home"; cat job/more.rs >> app/fio-app/src/multiplayer_tests.rs
-cargo test --release -p fio-app --bin fio-app --no-run > "$out/build.txt" 2>&1 || { grep -E "^error" -A12 "$out/build.txt" | head -80; exit 1; }
-bin=$(grep Executable "$out/build.txt" | sed 's/.*(\(.*\))/\1/'); case $bin in /*) ;; *) bin=$PWD/$bin;; esac
+tar -xJf .github/draw/scene.tar.xz; export HOME="$RUNNER_TEMP/home"
 cargo build --release -p fio-app 2>&1 | tail -1; app="$CARGO_TARGET_DIR/release/fio-app"
-while IFS=$'\t' read -r map size shots; do
-  a=(); IFS=$'\t' read -ra list <<< "$shots"; for s in "${list[@]}"; do a+=(--shot "${s#*:}=$out/${s%%:*}.png"); done
-  "$app" --no-window --play --map "maps/$map" --renderer Advanced --view-size "$size" --frames 6 "${a[@]}" < /dev/null 2>&1 | grep -iE "panick|error|wrote" || true
-done < jobs.tsv
-cd app/fio-app; export CARGO_MANIFEST_DIR=$PWD FILM_OUT="$out"
-for n in 1 2; do for m in old shaft; do MAP=$m "$bin" --exact multiplayer_tests::map_perf --ignored --nocapture 2>&1 | grep -aE "MAPPERF|panick" -A2 | tee -a "$out/times.txt"; done; done
+fio(){ "$app" --no-window "$@" < /dev/null 2>&1; }
+{ time "$app" --autocaulk maps/a0.json maps/caulked.json --clip < /dev/null; } > "$out/caulk.txt" 2>&1; cat "$out/caulk.txt"
+cp maps/caulked.json "$out/"; python3 job/blockout.py maps/caulked.json maps/blocknew.json || true
+for m in a0 a1 a2 caulked; do
+  fio --play --map maps/$m.json --renderer Advanced --view-size 1920x1080 --frames 6 --shot "0,390,0,-90,0=$out/${m}_0.png" --shot "700,90,-300,-120,8=$out/${m}_1.png" --shot "-250,470,-900,50,-18=$out/${m}_2.png" --shot "1500,420,-500,200,-8=$out/${m}_3.png" | grep -iE "panick|error" || true
+done
+for m in block blocknew; do [ -f maps/$m.json ] || continue
+  fio --play --map maps/$m.json --renderer Advanced --view-size 1920x1080 --frames 6 --shot "300,560,-150,60,-22=$out/${m}_0.png" --shot "1450,560,-150,80,-24=$out/${m}_1.png" --shot "300,180,-60,50,-10=$out/${m}_2.png" --shot "-1000,1350,-1500,45,-35=$out/${m}_3.png" | grep -iE "panick|error" || true
+done
+for n in 1 2; do for m in a0 a1 a2 caulked; do echo "== $m"; fio --play --map maps/$m.json --renderer Advanced --bench 60 --bench-size 1920x1080 --cam 0,390,0,-90,0 | tail -12; done; done | tee "$out/times.txt"
