@@ -56,4 +56,76 @@ If you turn on the console option `radiosity`, a nodraw face reflects no light. 
 - Run it twice and the second run finds nothing more to do.
 - In a very large map with thin slits in its walls, a hidden face may be in view along a line so thin that Fio does not find it. Close such slits if you can.
 - Run it when the map is finished. If you move a wall afterwards, a hidden face may come into view: in the editor it shows the nodraw picture, in Play it is missing. Give it a texture again.
-- Without the window: `fio-app --autocaulk in.json out.json` does the same to a map file and prints what it did. Add `--clip` for the clip brushes. It also tells you whether the map is closed, and where a gap is.
+- It also works without the window, see [below](#from-the-command-line).
+
+## From the command line
+
+Fio can do the same to a map file with no window:
+
+```bash
+fio-app --autocaulk maps/office.json maps/office_done.json --clip
+```
+
+| Part | What it is |
+| :--- | :--- |
+| `--autocaulk` | Do Autocaulk and end |
+| first file | The map to read. It is not changed |
+| second file | Where to save the result. A file that is there already is written over |
+| `--clip` | Optional. Adds collision clip brushes first |
+
+Both files are needed, right after `--autocaulk` and in that order. Give the same name twice to work on the map itself, and keep a copy: there is no undo here.
+
+What the program is called:
+
+| Where | Command |
+| :--- | :--- |
+| Windows | `Fio.exe --autocaulk in.json out.json` |
+| Mac | `Fio.app/Contents/MacOS/Fio --autocaulk in.json out.json` |
+| Linux | `./Fio --autocaulk in.json out.json`, in the folder Fio was unpacked to |
+| From the source | `cargo run --release -p fio-app -- --autocaulk in.json out.json` |
+
+On Windows the finished program does not write to the console by itself. Add `| more` to read what it says: `Fio.exe --autocaulk in.json out.json | more`.
+
+**Give inside faces a texture back** is always on here. There is no command for a few brushes only, and none that only analyses: to look before you save, give another name for the result and open it.
+
+### What it prints
+
+This is Multiplayer's Crossfire:
+
+```
+Autocaulk: 26 faces no longer drawn: 17 to the void, 9 covered. 4 faces could be seen and were put back. Checked from 6,668 places: no nodraw face can be seen. The map is open to the sky: a face to the void went only if all of the inside is behind it.
+Before: 0 faces with nodraw or caulk, 120 triangles drawn. After: 26 faces, 68 triangles.
+Clipping: nothing to simplify.
+crossfire_done.json written, 3.7 s
+```
+
+- **can still be seen, one at 120, 64, -300 on 'Wall 4'** means: go there and look, that face shows as missing in Play.
+- **The map is not closed: 2 gaps, up to 6 units wide. One is at ...** says where a gap is. The map need not be closed, but a gap keeps faces drawn that could go.
+- **Ways checked: 5,210, changed: 0** is about the clip brushes: how many places Fio walked to, and how many it can no longer walk to. It should be 0.
+
+If something is wrong, for example a map that is not there, Fio says so, saves nothing and ends with exit code 2. Otherwise the exit code is 0. That makes it easy to use in a script:
+
+```bash
+for m in maps/DM_*.json; do fio-app --autocaulk "$m" "done/$(basename "$m")" --clip; done
+```
+
+A large map can take some minutes.
+
+### For those who build Fio themselves
+
+A second, smaller program has a few more choices. It needs no graphics at all:
+
+```bash
+CLIP=1 cargo run --release -p fio-editor --example autocaulk -- in.json out.json
+```
+
+| Put before it | What it does |
+| :--- | :--- |
+| `CLIP=1` | Adds clip brushes first |
+| `CLIP=only` | Adds clip brushes and hides no faces |
+| `GIVE_BACK=0` | Leaves faces that have nodraw already as they are |
+| `PICTURE=shape.ppm` | Saves the picture of the map's shape |
+| `ONLY=1` | Works it out and saves no map. With `PICTURE` it only analyses |
+| `AT="0,64,0 200,64,0"` | Says of each place whether it is inside |
+
+It does not find textures with holes by itself, for example a fence. Name them after the two files, or what is behind them may be hidden: `... in.json out.json fence.png`.
