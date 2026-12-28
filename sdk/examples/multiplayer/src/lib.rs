@@ -105,18 +105,19 @@ const CAPTURED: &str = "assets/sounds/multiplayer/captured.mp3";
 /// The time is up.
 const BUZZER: &str = "assets/sounds/multiplayer/buzzer.ogg";
 /// A match has any one of them, its intro first and, as it is over, its
-/// ending (Fio finds both beside it); and how loud, of what
-/// each player has in Settings: the shots are to be heard, and one track as
-/// loud as another.
-const TRACKS: [(&str, &str); 7] = [
-    ("assets/music/Track 01.ogg", "0.35"),
-    ("assets/music/Track 02.ogg", "0.29"),
-    ("assets/music/Track 03.ogg", "0.41"),
-    ("assets/music/Track 04.ogg", "0.27"),
-    ("assets/music/Track 05.ogg", "0.5"),
-    ("assets/music/Track 06.ogg", "0.25"),
-    ("assets/music/Track 07.ogg", "0.27"),
+/// ending (Fio finds both beside it). They are equally loud.
+const TRACKS: [&str; 8] = [
+    "assets/music/Track 01.ogg",
+    "assets/music/Track 02.ogg",
+    "assets/music/Track 03.ogg",
+    "assets/music/Track 04.ogg",
+    "assets/music/Track 05.ogg",
+    "assets/music/Track 06.ogg",
+    "assets/music/Track 07.ogg",
+    "assets/music/Track 08.ogg",
 ];
+/// How loud, of what each player has in Settings: the shots are to be heard.
+const MUSIC: f64 = 0.5;
 /// How long they are, in seconds: the announcer speaks after them.
 const FLAG_TAKEN_LASTS: f64 = 2.8;
 const CAPTURED_LASTS: f64 = 1.3;
@@ -1371,7 +1372,7 @@ impl Multiplayer {
     fn music(&self, fio: &Fio, on: bool) {
         let track = self.track.filter(|_| on).map(|t| TRACKS[t]);
         fio.command(&match track {
-            Some((file, loud)) => format!("music \"{file}\" {loud}"),
+            Some(file) => format!("music \"{file}\" {MUSIC}"),
             None => "music".into(),
         });
     }
