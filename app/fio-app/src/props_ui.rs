@@ -334,6 +334,11 @@ impl App {
             self.page.form.live = self.live_state(o);
             self.page.form.bufs.retain(|k, _| !k.starts_with("kv:"));
         }
+        // The Persistent box: for all of the store, whatever this one says
+        // of itself.
+        if let Some(on) = self.page.form.persist.take() {
+            self.apply_edits(o, vec![Edit::Prop("persistent".into(), Value::Bool(on))]);
+        }
         // The Primary box: its own step (`_make_primary_start`).
         if std::mem::take(&mut self.page.form.make_primary) {
             if let ObjectRef::Thing(h) = o {
@@ -1898,9 +1903,7 @@ mod tests {
                 .map(|n| props(a, n).get("persistent").is_some_and(Value::truthy))
         };
         let tick = |a: &mut App, name: &str, to: bool| {
-            edit_page(a, &[name], |b, _| {
-                forms::set_thing(b, "persistent", Value::Bool(to))
-            })
+            edit_page(a, &[name], |_, form| form.persist = Some(to))
         };
         edit_page(&mut a, &["late"], |_, _| ());
         edit_page(&mut a, &["one"], |_, _| ());
@@ -1920,6 +1923,21 @@ mod tests {
         // Those of no name are each alone.
         tick(&mut a, "bare", true);
         assert_eq!(on(&a), [false, false, false, true, false]);
+        // One that says no while another of its store says yes (of a map made
+        // elsewhere): its box is ticked, and a click there goes for both.
+        let two = thing(&a, "two");
+        let ObjectRef::Thing(h) = two else { panic!() };
+        a.edit_now(Command::SetThingProperty {
+            thing: h,
+            key: "persistent".into(),
+            value: Value::Bool(true),
+        });
+        assert_eq!(on(&a)[..3], [false, true, false]);
+        edit_page(&mut a, &["one"], |_, form| {
+            assert!(form.persistent, "ticked");
+            form.persist = Some(false);
+        });
+        assert_eq!(on(&a)[..3], [false; 3]);
     }
 
     #[test]
