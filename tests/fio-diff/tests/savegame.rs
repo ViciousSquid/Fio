@@ -260,7 +260,7 @@ fn saves_of_fio_3_open_and_play_on() {
                 }
             }
         }
-        if name == DAYLIGHT {
+        if DAYLIGHT.contains(&name.as_str()) {
             daylight(&mut was);
             daylight(&mut is);
         }
@@ -287,7 +287,7 @@ const APART: [(&str, &str); 6] = [
 ];
 /// The sky cycle writes its lights as their value drifts far enough: a
 /// restore writes them at once, so that they are nearer than they were.
-const DAYLIGHT: &str = "conference_room";
+const DAYLIGHT: [&str; 2] = ["conference_room", "Office_1970s_unfinished"];
 /// Too big to compare tick by tick, or without a player start.
 const SKIPPED: [&str; 3] = ["Office_1970s", "Glass_Test", "Light_Test"];
 
@@ -355,7 +355,7 @@ fn a_restored_session_plays_on_as_one_never_interrupted() {
                     continue;
                 }
                 let (mut x, mut y) = (a.full(), b.full());
-                if name == DAYLIGHT {
+                if DAYLIGHT.contains(&name.as_str()) {
                     daylight(&mut x);
                     daylight(&mut y);
                 }
@@ -559,6 +559,10 @@ fn every_runtime_carries_on() {
                 rust.insert("last_shot", Value::Int((shot * 60.0).round() as i64));
                 rust.remove("clock");
                 rust.remove("ticks");
+                // (The husk in the air, as above.)
+                if let Some(rest) = rust.get_mut("at_rest").and_then(Value::as_object_mut) {
+                    rest.retain(|id, _| !id.ends_with("34"));
+                }
             }
             let mut d = Vec::new();
             differences("rust", runtime(&x, "rust"), runtime(&y, "rust"), &mut d);

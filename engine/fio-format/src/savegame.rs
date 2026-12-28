@@ -261,9 +261,10 @@ pub const GUI_ELEMENT_KEYS: [&str; 5] = ["text", "visible", "enabled", "selected
 /// A brush record's GUI screens as play left them (`GUI_STATE_KEY`).
 pub const GUI_STATE_KEY: &str = "gui_state";
 /// `_BRUSH_OVERLAY_KEYS`: the brush keys a restore may write (sorted; the
-/// two first are not gravity's).
-pub const BRUSH_OVERLAY_KEYS: [&str; 6] =
-    ["hidden", "tint", "gravity_blend_time", "gravity_direction", "gravity_enabled", "gravity_strength"];
+/// three first are not gravity's; `glow_off`, a glow switched off in play, is
+/// Rust Fio's own).
+pub const BRUSH_OVERLAY_KEYS: [&str; 7] =
+    ["glow_off", "hidden", "tint", "gravity_blend_time", "gravity_direction", "gravity_enabled", "gravity_strength"];
 
 /// `_BRUSH_GRAVITY_KEYS`.
 pub fn is_gravity_key(key: &str) -> bool {
