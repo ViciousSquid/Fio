@@ -33,6 +33,9 @@ pub const DEFAULT_THICKNESS: f64 = 2.0;
 /// Black rubber; with a texture, white (the picture as it is).
 pub const DEFAULT_COLOUR: [f64; 3] = [0.05, 0.05, 0.055];
 
+/// How much the air moves it, 0 (the default: it hangs still) to 1.
+pub const SWAY: &str = "cable_sway";
+
 /// The most pieces a cable is made of.
 const MOST: usize = 32;
 
@@ -66,6 +69,7 @@ pub struct Cable {
     pub texture: Box<str>,
     /// It is a string of these, and has nothing of the three above.
     pub flags: Option<Flags>,
+    pub sway: f64,
 }
 
 fn text<'a>(p: &'a Map, key: &str) -> &'a str {
@@ -104,6 +108,7 @@ impl Cable {
             thickness: number(THICKNESS, DEFAULT_THICKNESS).clamp(0.1, 256.0),
             colour: colour.map(|c| c.clamp(0.0, 1.0) as f32),
             texture: texture.into(),
+            sway: number(SWAY, 0.0).clamp(0.0, 1.0),
             flags: text(p, LOOK).eq_ignore_ascii_case(BUNTING).then(|| {
                 match text(p, FLAGS).eq_ignore_ascii_case(VINTAGE) {
                     true => Flags::Vintage,
@@ -111,6 +116,61 @@ impl Cable {
                 }
             }),
         })
+    }
+}
+
+/// How far a cable with [`SWAY`] 1 swings to either side, in radians.
+const SWING: f64 = 0.3;
+/// Units a second a second, as the world pulls.
+const PULL: f64 = 800.0;
+
+/// A hanging cable in moving air: a pendulum about the straight line between
+/// its two ends. So it turns as a mover does and is never made again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swing {
+    /// The middle between its ends, and the way from the one to the other.
+    pub home: [f64; 3],
+    pub axis: [f64; 3],
+    far: f64,
+    /// Radians a second: a loose cable's are few.
+    pace: f64,
+    /// Where in its swing it is at first, by its node: no two alike.
+    phase: f64,
+}
+
+impl Swing {
+    /// How `hung` swings; `None` for one that hangs still.
+    pub fn of(hung: &Hung) -> Option<Swing> {
+        let c = &hung.cable;
+        let (a, b) = (hung.from, hung.to);
+        let deep = c.deep(a, b);
+        if c.sway <= 0.0 || deep < 0.5 || (b - a).length() < 1.0 {
+            return None;
+        }
+        let seed = hung.ids[0].bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+        let share = |by: u32| f64::from((seed >> by) as u16) / 65536.0;
+        // (A parabola swings as a weight at four fifths of its depth does;
+        // one a little heavier or lighter than the next.)
+        let pace = (PULL / (0.8 * deep)).sqrt() * (0.92 + 0.16 * share(0));
+        Some(Swing {
+            home: ((a + b) * 0.5).to_array(),
+            axis: (b - a).normalize_or_zero().to_array(),
+            far: c.sway * SWING * (0.85 + 0.3 * share(16)),
+            pace,
+            phase: std::f64::consts::TAU * share(32),
+        })
+    }
+
+    /// How far round it is at `clock` seconds, in radians. One slow gust
+    /// passes over all of them, a little later here than there; under it
+    /// each swings at its own pace.
+    pub fn angle(&self, clock: f64) -> f64 {
+        let gust = 0.65 + 0.35 * (clock * 0.55 + self.phase * 0.12).sin();
+        let own = (clock * self.pace + self.phase).sin();
+        let other = (clock * self.pace * 0.61 + self.phase * 2.3).sin();
+        self.far * gust * (0.72 * own + 0.28 * other)
     }
 }
 
@@ -546,6 +606,7 @@ mod tests {
                 colour: [0.1; 3],
                 texture: "".into(),
                 flags: None,
+                sway: 0.0,
             };
             let l = line(A, b, c.deep(A, b));
             let (mut v, mut i) = (Vec::new(), Vec::new());
@@ -654,5 +715,49 @@ mod tests {
             (odd.tension, odd.thickness, odd.colour),
             (LOOSEST, DEFAULT_THICKNESS, [1.0; 3])
         );
+    }
+
+    /// A loose cable swings slower and farther than a tight one, no two in
+    /// step, its ends where they are; and one without sway not at all.
+    #[test]
+    fn a_cable_sways_by_how_it_hangs() {
+        let hung = |tension: f64, sway: f64, id: &str| Hung {
+            cable: Cable {
+                tension,
+                length: None,
+                thickness: 5.0,
+                colour: [0.1; 3],
+                texture: "".into(),
+                flags: None,
+                sway,
+            },
+            from: A,
+            to: B,
+            ids: [id.into(), "b".into()],
+            parked: false,
+        };
+        assert_eq!(Swing::of(&hung(0.4, 0.0, "a")), None);
+        assert_eq!(Swing::of(&hung(1.0, 0.5, "a")), None);
+        let (loose, tight) = (hung(0.3, 0.5, "a"), hung(0.8, 0.5, "a"));
+        let deep = |h: &Hung| h.cable.deep(A, B);
+        let (l, t) = (Swing::of(&loose).unwrap(), Swing::of(&tight).unwrap());
+        assert!(l.pace < 0.5 * t.pace, "{} {}", l.pace, t.pace);
+        let most = |s: &Swing| {
+            (0..6000)
+                .map(|i| s.angle(f64::from(i) * 0.05).abs())
+                .fold(0.0, f64::max)
+        };
+        assert!(
+            most(&l) <= 0.5 * SWING * 1.15 && most(&l) > 0.05,
+            "{}",
+            most(&l)
+        );
+        assert!(most(&l) * deep(&loose) > 3.0 * most(&t) * deep(&tight));
+        // The next one beside it goes its own way.
+        let other = Swing::of(&hung(0.3, 0.5, "c")).unwrap();
+        let apart = (0..200).map(|i| (l.angle(f64::from(i)) - other.angle(f64::from(i))).abs());
+        assert!(apart.fold(0.0, f64::max) > 0.05);
+        // (It turns about the line between its ends: they stay.)
+        assert_eq!(l.home, ((A + B) * 0.5).to_array());
     }
 }

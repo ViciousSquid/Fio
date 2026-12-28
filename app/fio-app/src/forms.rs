@@ -2183,6 +2183,18 @@ const CABLE: &[Field] = &[
         store: Store::Float,
         tip: "1.0: a straight line between the two nodes.\n0.1: fully loose, it hangs half as deep as it is long.",
     },
+    Field::Spin {
+        key: cables::SWAY,
+        label: "Sway",
+        min: 0.0,
+        max: 1.0,
+        step: 0.05,
+        decimals: 2,
+        suffix: "",
+        default: 0.0,
+        store: Store::Float,
+        tip: "How much the air moves it in Play. 0: it hangs still.\nA loose cable swings slowly and far, a tight one fast and little.\nExample: 0.4 beside a large fan.",
+    },
     Field::Choice {
         key: cables::LOOK,
         label: "Appearance",
@@ -5984,6 +5996,7 @@ mod tests {
         let all = [
             cables::LINK,
             cables::TENSION,
+            cables::SWAY,
             cables::LOOK,
             cables::THICKNESS,
             cables::COLOUR,
@@ -5992,9 +6005,9 @@ mod tests {
         assert_eq!(of(&b), all);
         b.insert(cables::TEXTURE, s("rope.png"));
         assert_eq!(of(&b), all);
-        // Bunting has flags to choose, and nothing of a cable but its tension.
+        // Bunting has flags to choose, and nothing of a cable but its tension and sway.
         set(&mut b, cables::LOOK, s(cables::BUNTING)).unwrap();
-        let flags = [cables::LINK, cables::TENSION, cables::LOOK, cables::FLAGS];
+        let flags = [cables::LINK, cables::TENSION, cables::SWAY, cables::LOOK, cables::FLAGS];
         assert_eq!(of(&b), flags);
         set(&mut b, cables::LINK, s("path")).unwrap();
         assert_eq!(of(&b), [cables::LINK]);

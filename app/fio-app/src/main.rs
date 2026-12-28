@@ -1275,6 +1275,8 @@ impl App {
                 .map(|r| r as &dyn fio_physics::MoverRuntime)
                 .or(self.ui.drawn_elsewhere()),
         );
+        let clock = self.session.as_ref().map(|s| s.render_clock());
+        self.scene.sway_cables(clock);
         // The terrains: their chunks built in the background as the camera
         // nears them; with nothing to do, a few compares.
         let seen = self.watching.at().and(self.play_cam);

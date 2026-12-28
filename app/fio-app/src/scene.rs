@@ -3180,6 +3180,45 @@ impl Scene {
         wrote
     }
 
+    /// Swing the cables that the air moves (`cables::Swing`) to where they
+    /// are at `clock`, Play's seconds; `None` (while editing) they hang
+    /// still. Each is turned as a mover is: four numbers' rows, none of its
+    /// corners. Its shadow stays where it hangs at rest, so that no light
+    /// draws its shadows again for it. Returns whether anything was written.
+    /// Call after [`Scene::sync`].
+    pub fn sway_cables(&mut self, clock: Option<f64>) -> bool {
+        let mut wrote = false;
+        for (hung, it) in self.strung.values_mut() {
+            if hung.cable.sway <= 0.0 && it.pose.is_none() {
+                continue;
+            }
+            let swing = clock.and_then(|t| Some((crate::cables::Swing::of(hung)?, t)));
+            let Some((swing, t)) = swing else {
+                if it.pose.is_some() {
+                    self.pools.write_pose(it, None);
+                    wrote = true;
+                }
+                continue;
+            };
+            let rt = fio_geometry::placement::Runtime {
+                centre: swing.home,
+                axis: swing.axis,
+                angle: swing.angle(t).to_degrees(),
+            };
+            let pose = crate::see_through::Pose::new(swing.home, &rt);
+            self.pools.write_pose(it, Some(pose.rows()));
+            wrote = true;
+        }
+        if wrote {
+            // (No cable is a mirror.)
+            if self.mirrors.seen == Some(self.generation) {
+                self.mirrors.seen = Some(self.generation + 1);
+            }
+            self.generation += 1;
+        }
+        wrote
+    }
+
     /// The sky the 3D view draws this frame: the map's panorama (read again
     /// only when a PlayerStart changed), or in Play its sky cycle's, faded
     /// as Python fades it. Call after [`Scene::sync_look`].
