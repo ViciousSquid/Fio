@@ -2914,6 +2914,7 @@ fn a_flyer_that_is_watched_has_a_players_hud() {
     assert!(hud.aims() && hud.state.health > 0.0);
     assert_eq!(hud.counts(), own.counts());
     assert!(!hud.counts().is_empty() && hud.state.keys.is_empty());
+    assert!(!hud.shows_weapon() && !own.shows_weapon(), "the mouth");
     let icon = "assets/sprites/multiplayer/haste.png";
     command(&mut a, &format!("give {bot} key {icon}"));
     frames(&mut a, 5);
@@ -2925,6 +2926,14 @@ fn a_flyer_that_is_watched_has_a_players_hud() {
     let hud = &a.play_hud;
     assert_eq!(hud.state.active, Some(2));
     assert_eq!(hud.counts(), [hud.state.ammo.to_string()]);
-    assert!(hud.state.ammo >= 6 && hud.aims());
+    assert!(hud.state.ammo >= 6 && hud.aims() && hud.shows_weapon());
+    // So does the one who plays a flyer.
+    tap(&mut a, KeyCode::KeyV);
+    frames(&mut a, 30);
+    command(&mut a, "give !player gun2");
+    frames(&mut a, SECOND);
+    let flies = a.session.as_ref().unwrap().players[0].body.flies;
+    assert!(flies && !a.watching.on());
+    assert!(a.play_hud.state.active == Some(1) && a.play_hud.shows_weapon());
     std::fs::remove_dir_all(dir).unwrap();
 }

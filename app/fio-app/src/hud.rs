@@ -747,8 +747,6 @@ pub(crate) struct PlayHud {
     /// As of the last hand-off.
     pub(crate) state: fio_sim::hud::Hud,
     items: [Option<ItemLook>; 5],
-    /// A flyer: there are no hands to hold a weapon.
-    no_hands: bool,
     /// A flyer with its own mouth ready to shoot: it aims with no weapon.
     mouth: bool,
     clock: Instant,
@@ -784,7 +782,6 @@ impl Default for PlayHud {
             packaged: false,
             state: Default::default(),
             items: Default::default(),
-            no_hands: false,
             mouth: false,
             clock: Instant::now(),
             health: HealthFade::default(),
@@ -868,6 +865,12 @@ impl PlayHud {
         )
     }
 
+    /// Whether the weapon taken up is seen: a flyer's too, though it has no
+    /// hands (owner), but none while it shoots with its mouth.
+    pub(crate) fn shows_weapon(&self) -> bool {
+        self.state.active.is_some() && !self.mouth
+    }
+
     /// Whether there is anything to aim with.
     pub(crate) fn aims(&self) -> bool {
         self.mouth || self.state.active.is_some()
@@ -902,7 +905,6 @@ impl PlayHud {
             return;
         }
         let player = s.players.get(place);
-        self.no_hands = player.is_some_and(|p| p.body.flies);
         self.mouth = player.is_some_and(|p| p.arms.uses_mouth());
         let now = self.now();
         if self.state.switch_serial != self.switch_seen {
@@ -935,7 +937,7 @@ impl PlayHud {
         (s.dead, s.death) = (false, None);
         s.keys = has.keys;
         s.keys.sort();
-        (self.no_hands, self.mouth) = (has.flies, has.flies && has.slot.is_none());
+        self.mouth = has.flies && has.slot.is_none();
     }
 
     /// Whether something on the HUD is moving (a fade, a flash, a mark).
@@ -1254,7 +1256,7 @@ impl PlayHud {
             0.0
         };
         if let (Some(_), Some(_), Some(item)) = (active, shown_slot, shown.as_ref()) {
-            if drop < 1.0 && mode == CameraMode::FirstPerson && !self.no_hands {
+            if drop < 1.0 && mode == CameraMode::FirstPerson && self.shows_weapon() {
                 if let Some([pw, ph]) = self.pictures.size(root, &item.hud_sprite) {
                     let target_h = (item.hud_height * h as f64 / 600.0) as i64;
                     let target_w = if ph > 0 {
