@@ -11,21 +11,22 @@ def maps(M):
         json.dump(d, open(f"maps/_{M}_{n}.json", "w"))
     return cut
 lamp = lambda t: t["type"] == "light"; name = lambda t: str(t["properties"].get("name")); prop = lambda t: t["type"].startswith("prop")
-cut = maps("DM_Fan"); cut("full")
-cut("no_fog", brushes=lambda b: not b.get("is_fog"))
-cut("no_lamps", lambda t: not lamp(t) or name(t).startswith("View/"))
-cut("no_props", lambda t: not prop(t)); cut("no_cables", lambda t: t["type"] != "path_node")
 cut = maps("DM_Overgrown"); cut("full")
-pics = lambda b, *w: any(x in json.dumps(b) for x in w)
-cut("no_lamps", lambda t: not lamp(t))
-old = copy.copy(json.load(open("maps/DM_Overgrown.json"))); old["things"] = [t for t in old["things"] if not lamp(t)] + json.load(open(".github/draw/lamps_before.json")); json.dump(old, open("maps/_DM_Overgrown_old_lamps.json", "w"))
+def shade(M, n, pick):
+    d = copy.deepcopy(json.load(open(f"maps/{M}.json")))
+    for t in d["things"]:
+        if pick(t): t["properties"]["casts_shadows"] = False
+    json.dump(d, open(f"maps/_{M}_{n}.json", "w"))
+shade("DM_Overgrown", "plants_no_shadow", prop)
 cut("no_plants", lambda t: not prop(t))
-cut("no_ivy", brushes=lambda b: not pics(b, "ivy_"))
-cut("no_water", brushes=lambda b: b.get("shader") != "Water")
-cut("no_decals", lambda t: t["type"] != "decal")
-cut("no_curves", brushes=lambda b: "patch" not in b)
+small = lambda t: prop(t) and any(k in name(t) for k in ("Fern", "Cover", "Calathea", "Shrub"))
+cut("no_small_plants", lambda t: not small(t))
+cut("half_plants", lambda t: not prop(t) or hash(json.dumps(t["pos"])[:9]) % 2)
+import lzma
+open("maps/_CTF_Causeway_before.json", "wb").write(lzma.open(".github/draw/causeway_before.json.xz").read())
+cut = maps("CTF_Causeway"); cut("now"); cut("no_lamps", lambda t: not lamp(t)); cut("no_loose", brushes=lambda b: b.get("brush_group") not in ("Adrift", "Burst"))
 PY
 # every part in turn, four times over, so that a computer that gets warm is as warm for each of them; at the size of this Mac's own screen
-uptime; for r in 1 2 3 4; do for m in maps/_*.json; do m=$(basename $m .json); case $m in _DM_Fan*) v="1200,160,-300,200,-6";; *) v="600,95,560,-120,8";; esac
+uptime; for r in 1 2 3 4; do for m in maps/_*.json; do m=$(basename $m .json); case $m in _CTF*) v="0,260,-300,100,-12";; *) v="600,95,560,-120,8";; esac
 t=$("$app" --no-window --play --map maps/$m.json --renderer Advanced --bench 40 --bench-size 2560x1664 --bench-rows none --shot "$v=$out/x.png" < /dev/null 2>&1 | grep -aE "Automatic|panick" | cut -d"|" -f4); echo "$r $m $t"; done; done | tee "$out/parts.txt"
 uptime; ls "$out"
