@@ -252123,8 +252123,8 @@
      230,
      194
     ],
-    "intensity": 4.2,
-    "radius": 430.0,
+    "intensity": 4.514,
+    "radius": 410.7,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252142,7 +252142,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     4.2,
+     430.0,
+     4.514,
+     410.7
+    ]
    },
    "io_connections": []
   },
@@ -252163,8 +252169,8 @@
      226,
      224
     ],
-    "intensity": 0.85,
-    "radius": 360.0,
+    "intensity": 1.027,
+    "radius": 181.8,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252182,7 +252188,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     0.85,
+     360.0,
+     1.027,
+     181.8
+    ]
    },
    "io_connections": []
   },
@@ -252283,8 +252295,8 @@
      226,
      224
     ],
-    "intensity": 0.8,
-    "radius": 420.0,
+    "intensity": 0.969,
+    "radius": 249.9,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252302,7 +252314,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     0.8,
+     420.0,
+     0.969,
+     249.9
+    ]
    },
    "io_connections": []
   },
@@ -252323,8 +252341,8 @@
      230,
      194
     ],
-    "intensity": 4.2,
-    "radius": 450.0,
+    "intensity": 4.492,
+    "radius": 429.8,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252342,7 +252360,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     4.2,
+     450.0,
+     4.492,
+     429.8
+    ]
    },
    "io_connections": []
   },
@@ -252363,8 +252387,8 @@
      230,
      194
     ],
-    "intensity": 1.2,
-    "radius": 380.0,
+    "intensity": 1.275,
+    "radius": 345.8,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252382,7 +252406,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     1.2,
+     380.0,
+     1.275,
+     345.8
+    ]
    },
    "io_connections": []
   },
@@ -252443,8 +252473,8 @@
      196,
      130
     ],
-    "intensity": 2.2,
-    "radius": 340.0,
+    "intensity": 2.317,
+    "radius": 324.7,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252462,7 +252492,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     2.2,
+     340.0,
+     2.317,
+     324.7
+    ]
    },
    "io_connections": []
   },
@@ -252483,8 +252519,8 @@
      226,
      224
     ],
-    "intensity": 0.95,
-    "radius": 450.0,
+    "intensity": 1.07,
+    "radius": 348.8,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252502,7 +252538,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     0.95,
+     450.0,
+     1.07,
+     348.8
+    ]
    },
    "io_connections": []
   },
@@ -252563,8 +252605,8 @@
      196,
      130
     ],
-    "intensity": 1.6,
-    "radius": 430.0,
+    "intensity": 1.663,
+    "radius": 410.7,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252582,7 +252624,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     1.6,
+     430.0,
+     1.663,
+     410.7
+    ]
    },
    "io_connections": []
   },
@@ -252603,8 +252651,8 @@
      196,
      130
     ],
-    "intensity": 4.4,
-    "radius": 480.0,
+    "intensity": 4.744,
+    "radius": 458.4,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252622,7 +252670,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     4.4,
+     480.0,
+     4.744,
+     458.4
+    ]
    },
    "io_connections": []
   },
@@ -252643,8 +252697,8 @@
      230,
      194
     ],
-    "intensity": 3.9,
-    "radius": 430.0,
+    "intensity": 4.199,
+    "radius": 410.7,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252662,7 +252716,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     3.9,
+     430.0,
+     4.199,
+     410.7
+    ]
    },
    "io_connections": []
   },
@@ -252683,8 +252743,8 @@
      226,
      224
     ],
-    "intensity": 1.0,
-    "radius": 460.0,
+    "intensity": 1.222,
+    "radius": 356.5,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252702,7 +252762,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     1.0,
+     460.0,
+     1.222,
+     356.5
+    ]
    },
    "io_connections": []
   },
@@ -252723,8 +252789,8 @@
      226,
      224
     ],
-    "intensity": 0.9,
-    "radius": 450.0,
+    "intensity": 0.996,
+    "radius": 369.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252742,7 +252808,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     0.9,
+     450.0,
+     0.996,
+     369.0
+    ]
    },
    "io_connections": []
   },
@@ -252763,8 +252835,8 @@
      230,
      194
     ],
-    "intensity": 3.8,
-    "radius": 450.0,
+    "intensity": 4.038,
+    "radius": 429.8,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252782,7 +252854,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     3.8,
+     450.0,
+     4.038,
+     429.8
+    ]
    },
    "io_connections": []
   },
@@ -252843,8 +252921,8 @@
      226,
      224
     ],
-    "intensity": 1.2,
-    "radius": 410.0,
+    "intensity": 1.34,
+    "radius": 354.7,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252862,7 +252940,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     1.2,
+     410.0,
+     1.34,
+     354.7
+    ]
    },
    "io_connections": []
   },
@@ -252883,8 +252967,8 @@
      196,
      130
     ],
-    "intensity": 3.2,
-    "radius": 380.0,
+    "intensity": 3.423,
+    "radius": 362.9,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252902,7 +252986,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     3.2,
+     380.0,
+     3.423,
+     362.9
+    ]
    },
    "io_connections": []
   },
@@ -252923,8 +253013,8 @@
      238,
      214
     ],
-    "intensity": 1.6464,
-    "radius": 655.0,
+    "intensity": 2.047,
+    "radius": 448.7,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252942,7 +253032,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     1.6464,
+     655.0,
+     2.047,
+     448.7
+    ]
    },
    "io_connections": []
   },
@@ -252963,8 +253059,8 @@
      238,
      214
     ],
-    "intensity": 1.1172,
-    "radius": 560.0,
+    "intensity": 1.259,
+    "radius": 459.2,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -252982,7 +253078,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     1.1172,
+     560.0,
+     1.259,
+     459.2
+    ]
    },
    "io_connections": []
   },
@@ -253003,8 +253105,8 @@
      196,
      130
     ],
-    "intensity": 2.6,
-    "radius": 390.0,
+    "intensity": 2.748,
+    "radius": 372.5,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -253022,7 +253124,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     2.6,
+     390.0,
+     2.748,
+     372.5
+    ]
    },
    "io_connections": []
   },
@@ -253083,8 +253191,8 @@
      230,
      194
     ],
-    "intensity": 3.4,
-    "radius": 620.0,
+    "intensity": 3.679,
+    "radius": 592.1,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -253102,7 +253210,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     3.4,
+     620.0,
+     3.679,
+     592.1
+    ]
    },
    "io_connections": []
   },
@@ -259547,8 +259661,8 @@
      190,
      116
     ],
-    "intensity": 3.2,
-    "radius": 180.0,
+    "intensity": 3.361,
+    "radius": 171.9,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -259566,7 +259680,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     3.2,
+     180.0,
+     3.361,
+     171.9
+    ]
    },
    "io_connections": []
   },
@@ -259627,8 +259747,8 @@
      190,
      116
     ],
-    "intensity": 3.0,
-    "radius": 190.0,
+    "intensity": 3.191,
+    "radius": 181.5,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -259646,7 +259766,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     3.0,
+     190.0,
+     3.191,
+     181.5
+    ]
    },
    "io_connections": []
   },
@@ -259667,7 +259793,7 @@
      190,
      116
     ],
-    "intensity": 3.0,
+    "intensity": 3.042,
     "radius": 200.0,
     "state": "on",
     "casts_shadows": false,
@@ -259686,7 +259812,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     3.0,
+     200.0,
+     3.042,
+     200.0
+    ]
    },
    "io_connections": []
   },
@@ -259707,8 +259839,8 @@
      190,
      116
     ],
-    "intensity": 2.6,
-    "radius": 190.0,
+    "intensity": 2.739,
+    "radius": 181.5,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -259726,7 +259858,13 @@
     ],
     "path_target": "",
     "path_speed": 64.0,
-    "path_start_on": true
+    "path_start_on": true,
+    "less_overlap": [
+     2.6,
+     190.0,
+     2.739,
+     181.5
+    ]
    },
    "io_connections": []
   },
