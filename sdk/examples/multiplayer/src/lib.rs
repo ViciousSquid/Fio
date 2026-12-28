@@ -156,7 +156,7 @@ const FLYERS: [(&str, &str); 2] = [("Flyer", "Flyer"), ("Angel", "Angel")];
 pub const CASTS: [&[(&str, &str)]; 4] = [&CHARACTERS, &UNIFORMS, &FLYERS, &FLYERS];
 /// A bot on foot, one that flies and an Angel: what it is, how wide and high.
 const BODIES: [[&str; 4]; 3] = [
-    ["human", "<None>", "128", "192"],
+    ["human", "<None>", "73", "110"],
     ["flying", "<None>", "160", "160"],
     ["flying", "angel", "192", "132"],
 ];
@@ -289,9 +289,10 @@ fn pits(fio: &Fio) -> Vec<flags::Pit> {
 
 /// The farthest a flag falls.
 const DEEP: f64 = 4096.0;
-/// How high the middle of a bot, a player, a supply and a flag is over the
-/// floor it is on.
-const BOT_UP: f64 = 96.0;
+/// How high the middle of a bot that walks (as tall as a player looks), one
+/// that flies, a player, a supply and a flag is over the floor it is on.
+const BOT_UP: f64 = 55.0;
+const FLYER_UP: f64 = 96.0;
 const PLAYER_UP: f64 = 50.0;
 const SUPPLY_UP: f64 = 50.0;
 const FLAG_UP: f64 = 50.0;
@@ -396,8 +397,17 @@ impl Fighter {
         n.map_or(0, |n| n.saturating_sub(1))
     }
 
+    /// How high its middle is over the floor.
+    fn up(&self) -> f64 {
+        match (self.bot, self.flies) {
+            (true, true) => FLYER_UP,
+            (true, false) => BOT_UP,
+            _ => PLAYER_UP,
+        }
+    }
+
     fn floor(&self) -> [f64; 3] {
-        lower(self.at, if self.bot { BOT_UP } else { PLAYER_UP })
+        lower(self.at, self.up())
     }
 }
 
@@ -1271,7 +1281,7 @@ impl Multiplayer {
             Some(start) if !self.guest || !f.bot => start,
             // (A Player Start may be too low for a bot, which is taller.)
             _ => {
-                let up = if f.bot { BOT_UP - PLAYER_UP } else { 0.0 };
+                let up = f.up() - PLAYER_UP;
                 let [x, y, z] = lower(spot.at, -up);
                 format!("{x} {y} {z}")
             }
@@ -2544,7 +2554,8 @@ impl Multiplayer {
     fn order(&mut self, fio: &Fio, i: usize, wants: Want) {
         self.fighters[i].wants = wants;
         // Where its middle is when it stands there.
-        let spot = |[x, y, z]: [f64; 3]| format!("{x} {} {z}", y + BOT_UP);
+        let up = self.fighters[i].up();
+        let spot = |[x, y, z]: [f64; 3]| format!("{x} {} {z}", y + up);
         let (task, at) = self.task(fio, i);
         let mind = &self.fighters[i].mind;
         let (to, runs) = match wants {
@@ -2678,7 +2689,7 @@ impl Multiplayer {
         if !flies || up == 0.0 {
             return place;
         }
-        let roof = lower(place, -up - 2.0 * BOT_UP);
+        let roof = lower(place, -up - 2.0 * FLYER_UP);
         match fio.ray(lower(place, -FLAG_UP), roof, Object::NONE) {
             Some(_) => place,
             None => lower(place, -up),

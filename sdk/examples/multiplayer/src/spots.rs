@@ -69,7 +69,7 @@ const TALL: f64 = 112.0;
 /// there are enough of them.
 const FLYERS: (f64, f64) = (84.0, 180.0);
 const ENOUGH: usize = 4;
-/// A bot's middle, as high as `BOT_UP`: a wall may lean.
+/// A flyer's middle, as high as `FLYER_UP`: a wall may lean.
 const MIDDLE: f64 = 96.0;
 /// Nor does it stand on a slope, or on an edge.
 const LEVEL: f64 = 24.0;
