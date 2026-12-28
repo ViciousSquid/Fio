@@ -5,7 +5,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
-- **CTF_Tunnel's north cave is new.** A low rock vault with a narrow hole full of blinding light, a shaft of sun and hanging green. The crane and its tower are gone, and stones from the floor and the roof stand where the fence was: see and shoot between them, but not walk through. The boring machine is closed in by rock, every pickup has a lamp on the wall pointing at it, and one health and one ammo pickup float high up for flyers
+- **CTF_Tunnel's north cave is new.** A low rock vault with a narrow hole full of blinding light, a shaft of sun that turns slowly, and hanging green. The crane and its tower are gone, and stones from the floor and the roof stand where the fence was: see and shoot between them, but not walk through. The boring machine is closed in by rock, every pickup has a lamp on the wall pointing at it, and one health and one ammo pickup float high up for flyers
 - Scouts go round solid curved surfaces, as players do. Before, a flying scout went straight through a curved ceiling
 - CTF_Tunnel: the invisible "Clip roof" brushes that hung far below the ceilings are gone, so flyers can use the whole height
 - **Bodies, shots and signs are drawn in the right order.** What is nearer covers what is behind it, however many bodies lie about. Example: a body at the far end of a corridor no longer shows in front of the bot before you.
