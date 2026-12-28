@@ -2283,6 +2283,11 @@ faf8a2ea assets/textures/anodised_black.png
 62df18e0 assets/textures/astroturf.png
 b42b32a8 assets/textures/astroturf_m.webp
 09bc6b6a assets/textures/astroturf_n.webp
+be97e304 assets/textures/atrium/floor_1.png
+0f873927 assets/textures/atrium/floor_2.png
+a90d3526 assets/textures/atrium/floor_3.png
+ab7054e6 assets/textures/atrium/floor_4.png
+3d2dff7c assets/textures/atrium/floor_g.png
 df04ef47 assets/textures/black.jpeg
 d5630d88 assets/textures/books/cover_01.png
 12cdcc68 assets/textures/books/cover_02.png

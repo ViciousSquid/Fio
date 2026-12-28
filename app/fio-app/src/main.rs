@@ -1271,6 +1271,10 @@ impl App {
         // (A lift with a scout on it, while its way is shown.)
         let lifts = self.ui.nav.watch.lifts();
         self.scene.carried_lights = lifts.map_or_else(Vec::new, |l| l.lights());
+        match &self.session {
+            Some(s) => s.pits(&self.ed.world, &mut self.scene.sprites.pits),
+            None => self.scene.sprites.pits.clear(),
+        }
         // Play's movers, doors and brush bodies drawn where they are now.
         let runtime = self.session.as_ref().map(|s| s.drawn_runtime());
         self.scene.sync_brush_poses(

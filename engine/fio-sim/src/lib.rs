@@ -84,6 +84,7 @@ pub mod pil_resize;
 pub mod sky_cycle;
 pub mod sounds;
 pub mod splitflap;
+pub mod swallow;
 pub mod swaps;
 pub mod texture_light;
 mod unseen;

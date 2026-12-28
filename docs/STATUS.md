@@ -3905,6 +3905,7 @@ of its own). `cable_tension` from 0.1 to 1, 1 a straight line; `cable_thickness`
 * **What draws it**: the scene's own tables, as a brush's triangles (`Scene::string`), so its light, fog, texture, reflections,
   portals and mirrors are a brush's in both renderers with no pass of its own, and its shadow the lamps' and the sun's
   (`scene::CABLE_CASTER`). It keeps no sky out (`gfx::sync_env`).
+* **Deletes what falls in** (`trigger_deletes`, default off; 2026-12-28): `fio_sim::swallow`. Moving physics bodies whose middle is in the trigger's box are removed as the console's delete does (Stop and saves know of it); respawning barrels are away for their time, respawning pickups go home; sprites draw no dead there
 * **Sway** (`cable_sway` 0 to 1, default 0; 2026-12-28): in Play a cable swings as a pendulum about the straight line between its ends
   (`cables::Swing`), at the pace its depth gives it (`sqrt(800 / 0.8 deep)` radians a second, up to 8 % off by its node's id), up to
   17 degrees at 1, under one slow gust for all. `Scene::sway_cables` writes the rows of its transform, as for a mover: no corner is

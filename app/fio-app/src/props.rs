@@ -399,6 +399,7 @@ pub fn skipped(class: Class, key: &str) -> bool {
             "next_node",
             crate::cables::LINK,
             crate::cables::TENSION,
+            "cable_sway",
             crate::cables::THICKNESS,
             crate::cables::COLOUR,
             crate::cables::TEXTURE,

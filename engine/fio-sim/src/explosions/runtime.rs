@@ -1562,6 +1562,27 @@ impl Explosions {
 
     // -- going off --------------------------------------------------------
 
+    /// The explosive prop `h` is lost (it fell into a pit): away without a
+    /// bang until it respawns.
+    pub(crate) fn lose_prop(&mut self, cx: &mut Cx<'_>, h: Handle) {
+        let Some(props) = props_of(cx.parts.world, h) else {
+            return;
+        };
+        let was_hidden = truthy(props, "hidden");
+        let after = finite(props.get("explosive_respawn"), 0.0);
+        self.put_out(cx, h);
+        self.exploded.push((h, was_hidden));
+        self.damage_taken.retain(|e| e.0 != h);
+        self.coming.retain(|c| c.0 != h);
+        self.coming.push((h, cx.now + after));
+        self.drop_explosive(h);
+        self.take_blame(h);
+        self.thrown.retain(|t| t.0 != h);
+        set_hidden(&mut cx.parts, h, true);
+        cx.gameplay.state.things_touched = true;
+        self.sync_bodies(cx, &[h], &[]);
+    }
+
     /// `explode_prop(prop, now)`: the model is removed (or left a husk)
     /// and, at the same moment, an EXPLOSION Effect is spawned where it was
     /// and explodes. Returns the Effect.

@@ -474,6 +474,8 @@ pub struct PlaySession {
     /// its game says to be as chosen there (`Player`), and is only seen as one
     /// elsewhere.
     pub flyer_in_settings: [bool; 2],
+    /// Scratch for [`PlaySession::pits`].
+    pub(crate) pits: Vec<crate::swallow::Pit>,
     /// Explosive Props, Effect explosions and blasts
     /// (`logic.explosion_runtime`, with the Effects' rows, the shake, the
     /// sounds and the scorch marks).
@@ -810,6 +812,7 @@ impl PlaySession {
             gui: crate::gui_runtime::GuiRuntime::new(root),
             gui_views: Default::default(),
             flyer_in_settings: Default::default(),
+            pits: Vec::new(),
             explosions: Default::default(),
             nav: Default::default(),
         };
@@ -1127,6 +1130,11 @@ impl PlaySession {
         let now = self.clock;
         self.explosions
             .restore(&mut blast_cx!(self, world, now), saved);
+    }
+
+    /// An explosive prop that respawns has fallen into a pit.
+    pub(crate) fn explosion_lost(&mut self, world: &mut World, h: Handle, now: f64) {
+        self.explosions.lose_prop(&mut blast_cx!(self, world, now), h);
     }
 
     /// `toggle_model_collision()` (F6 in Play): the scenery models are
@@ -2364,6 +2372,7 @@ impl PlaySession {
                 .update_projectiles(&mut combat_cx!(self, world, now), TICK_DT)
         );
         self.motion.flew = true;
+        self.swallow(world, now);
         tally::stage("explosions");
         // Explosive Props that shots or blasts have finished off go up now
         // (`explosion_runtime.update()`).
