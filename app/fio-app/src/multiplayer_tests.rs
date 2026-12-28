@@ -764,7 +764,7 @@ fn the_settings_page_is_the_player_s_alone() {
     a.choose_quality(Some(fio_app::quality::Quality::Low));
     assert_eq!(shown(&mut a), ["Low", "100 %", "100 %", "On", "On"]);
     press(&mut a, "QualityMore");
-    press_at(&mut a, "MusicSlider", 0.9);
+    press_at(&mut a, "MusicSlider", 0.88);
     press_at(&mut a, "SoundSlider", 0.0);
     press(&mut a, "ShadowsMore");
     assert_eq!(shown(&mut a), ["Medium", "90 %", "0 %", "Off", "On"]);

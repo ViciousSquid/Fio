@@ -141,10 +141,10 @@ fn a_map_of_ones_own_is_chosen_in_the_menu() {
     let mut a = game(&dir, &["_SHOWCASE", "Simple_Map_Test"], &own, &[]);
     run(&mut a, 10);
     press(&mut a, "Host");
-    // Five arenas; one's own called as one of them is not among the rest.
+    // Six arenas; one's own called as one of them is not among the rest.
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("COURTYARD"));
     let all = arenas(&mut a);
-    assert_eq!(all.len(), 8, "{all:?}");
+    assert_eq!(all.len(), 9, "{all:?}");
     choose_arena(&mut a, "SIMPLE MAP TEST");
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("SIMPLE MAP TEST"));
     choose_arena(&mut a, "MY HALL");
@@ -186,7 +186,7 @@ fn a_map_of_ones_own_is_chosen_in_the_menu() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// The list has the five arenas, each once.
+/// The list has the six arenas, each once.
 #[test]
 fn the_list_goes_along_the_arenas_too() {
     let _one = one_package();
@@ -194,7 +194,7 @@ fn the_list_goes_along_the_arenas_too() {
     let mut a = game(&dir, &[], &[], &[]);
     run(&mut a, 10);
     press(&mut a, "Host");
-    assert_eq!(arenas(&mut a).len(), 5);
+    assert_eq!(arenas(&mut a).len(), 6);
     choose_arena(&mut a, "DM RETRO");
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("DM RETRO"));
     std::fs::remove_dir_all(dir).unwrap();

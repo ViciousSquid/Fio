@@ -44,11 +44,11 @@ const TAU: f64 = 6.2831853;
 /// Somebody blown to pieces within so many units of the camera, before it,
 /// spatters it with blood: less from farther off.
 const BLOOD_NEAR: f64 = 420.0;
-const BLOOD_DROPS: [f64; 2] = [10.0, 34.0];
+const BLOOD_DROPS: [f64; 2] = [12.0, 42.0];
 /// The small ones about each large one, and how large that is.
 const BLOOD_ABOUT: usize = 3;
-const BLOOD_LARGE: f64 = 0.014;
-const BLOOD_RADIUS: [f64; 2] = [0.003, 0.05];
+const BLOOD_LARGE: f64 = 0.017;
+const BLOOD_RADIUS: [f64; 2] = [0.003, 0.034];
 const BLOOD_SECONDS: f64 = 5.0;
 
 /// `wets_bottom_half`: waist deep or more, the eye above the surface.

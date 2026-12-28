@@ -2727,7 +2727,7 @@ const IMPLODES: f64 = 0.6;
 /// The soft round shadow under everybody who lives.
 const BLOB: &str = "assets/sprites/blob_shadow.png";
 /// Its strength on the ground, and how far above that nothing is left of it.
-const BLOB_DARK: f64 = 0.75;
+const BLOB_DARK: f64 = 0.85;
 const BLOB_HIGH: f64 = 420.0;
 /// It lies so far above the floor, and on a slope no farther than this.
 const BLOB_LIFT: f64 = 1.2;
