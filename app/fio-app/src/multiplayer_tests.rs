@@ -797,15 +797,16 @@ fn the_settings_page_is_the_player_s_alone() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// DM Atrium's lifts have a Speaker each inside, which plays their music from
-/// the beginning on and goes wherever its lift goes.
+/// DM_Atrium's lifts take their Speakers along, and their music and the song
+/// are never both to be heard: mixed as in a match, with an ear carried about.
 #[test]
 fn the_atriums_lifts_take_their_music_along() {
     let _one = one_package();
     let dir = folder("multiplayer-lifts");
-    let rules = [("menu", "no"), ("bots", "0")];
-    let mut a = package(&dir, "DM_Atrium", &rules);
-    run(&mut a, 5);
+    let mut a = package(&dir, "DM_Atrium", &[("menu", "no"), ("bots", "0")]);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (view, mut mixer) = fio_audio::AudioView::offline(&root, 48_000);
+    a.audio.view = view;
     let at = |a: &App, name: &str| {
         let ObjectRef::Thing(h) = named(a, name) else {
             panic!("{name}")
@@ -813,37 +814,83 @@ fn the_atriums_lifts_take_their_music_along() {
         let t = &a.ed.world.things;
         t.pos[t.row(h).unwrap()]
     };
-    // Beside the closed doors nothing of it is heard, and at open ones it is.
     let tell = |a: &mut App, name: &str, input: &str, with: &str| {
         let o = named(a, name);
         let id = a.uuid_of(o);
         let s = a.session.as_mut().unwrap();
         s.fire_input_to(&mut a.ed.world, name, &id, input, with);
     };
-    let clear = |a: &App| {
-        let v = fio_math::Vec3::from_array;
-        let grid = &a.session.as_ref().unwrap().grid;
-        let (lobby, lift) = ([-290.0, 100.0, -650.0], [-290.0, 100.0, -847.0]);
-        grid.has_line_of_sight(v(lobby), v(lift), true)
+    let doors = |a: &mut App, input: &str| {
+        for door in ["N", "S"] {
+            tell(a, &format!("Lift East door G {door}"), input, "");
+        }
     };
-    assert!(!clear(&a), "its doors are closed");
-    for door in ["N", "S"] {
-        tell(&mut a, &format!("Lift East door G {door}"), "Open", "");
+    // So many ticks with the ear there: how loud the last of them was.
+    let song = "assets/music/Track 05.ogg";
+    let mut hear = |a: &mut App, ticks: usize, ear: [f64; 3]| {
+        let mut out = vec![0.0f32; 2 * 48_000 / 60];
+        let mut loud = 0.0f32;
+        for n in 0..ticks {
+            run(a, 1);
+            a.session.as_mut().unwrap().music = Some((song.to_string(), 0.5));
+            let ear = fio_app::sound::listener(ear.map(|v| v as f32), [0.0, 0.0, -1.0]);
+            a.audio.frame(a.session.as_mut(), &a.ed.world, &[ear]);
+            mixer.render(&mut out);
+            if n + 20 >= ticks {
+                loud = out.iter().fold(loud, |l, s| l.max(s.abs()));
+            }
+        }
+        loud
+    };
+    let (far, lobby) = ([600.0, 100.0, 200.0], [-290.0, 100.0, -650.0]);
+    let cab = [-290.0, 90.0, -847.0];
+    // The song, once it is loaded. Beside the lift's closed doors it goes on.
+    let begun = std::time::Instant::now();
+    while a.audio.music().is_none() {
+        assert!(begun.elapsed().as_secs() < 60, "the song does not load");
+        hear(&mut a, 1, far);
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    run(&mut a, 2 * SECOND);
-    assert!(clear(&a), "its doors are open");
-    for (lift, stop) in [("East", "4"), ("West", "2")] {
+    hear(&mut a, SECOND, lobby);
+    assert_eq!(a.audio.music(), Some(song));
+    // They open before one: the song comes to its end, the lift is heard.
+    doors(&mut a, "Open");
+    hear(&mut a, 2 * SECOND, lobby);
+    assert_eq!(a.audio.music(), None, "the doors are open");
+    // (The song's end is a few seconds long.)
+    hear(&mut a, 12 * SECOND, lobby);
+    assert_eq!(a.audio.view.playing(), 1, "the lift's music");
+    // In and out as fast as one likes begins no song.
+    for _ in 0..20 {
+        hear(&mut a, SECOND, far);
+        assert_eq!(a.audio.music(), None);
+        hear(&mut a, 2, cab);
+    }
+    // Away for longer it does, and in the lift that goes it is gone at once.
+    hear(&mut a, 2 * SECOND, far);
+    assert_eq!(a.audio.music(), Some(song));
+    let floors = [("East", "4"), ("West", "2")];
+    for (lift, stop) in floors {
         let speaker = format!("Lift {lift} Music");
         let from = at(&a, &speaker);
         let car = format!("Lift {lift} Car");
         tell(&mut a, &car, "SetPathTarget", &format!("Lift {lift} Stop {stop}"));
         tell(&mut a, &car, "MoveToPathNode", "");
-        run(&mut a, 15 * SECOND);
+        for tick in 0..12 * SECOND {
+            let s = at(&a, &speaker);
+            let loud = hear(&mut a, 1, [s.x, s.y - 60.0, s.z]);
+            assert_eq!(a.audio.music(), None, "{lift} {tick}");
+            if tick > SECOND {
+                assert_eq!(a.audio.view.playing(), 1, "{lift} {tick}: only the lift's");
+                assert!(loud >= 0.0);
+            }
+        }
         let gone = at(&a, &speaker) - from;
         assert!(
             gone.y > 200.0 && gone.x == 0.0 && gone.z == 0.0,
             "{lift}: {gone:?}"
         );
+        assert!(hear(&mut a, SECOND, [cab[0], -9000.0, cab[2]]) < 0.01, "far off: nothing");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

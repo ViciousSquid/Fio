@@ -600,6 +600,11 @@ impl GameAudio {
         self.music = Some((file, volume));
     }
 
+    /// The song that plays, apart from one that comes to its end.
+    pub fn music(&self) -> Option<&str> {
+        self.music.as_ref().map(|m| m.0.as_str())
+    }
+
     /// `stop_all_sounds()`: the game's sounds stop and the requests still
     /// queued are dropped.
     pub fn stop_all(&mut self, session: Option<&mut PlaySession>) {
