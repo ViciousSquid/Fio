@@ -276,6 +276,10 @@ c2b45d30 assets/models/Excavator_Metal_Black.png
 95cdd2b9 assets/models/Executive_Chair.obj
 5d41492f assets/models/Flat_Panel_Monitor.mtl
 3f0eede8 assets/models/Flat_Panel_Monitor.obj
+83b41ca9 assets/models/Gib.mtl
+b1dde794 assets/models/Gib_Texture.mat.json
+2329669f assets/models/Gib_Texture.webp
+95ed5b7e assets/models/Gib_Texture_n.webp
 b141725d assets/models/Hoist_Chain.mtl
 3461ca3d assets/models/Hoist_Chain.obj
 6753f351 assets/models/Info_Kiosk.mtl
@@ -382,6 +386,9 @@ e5b046a1 assets/models/catwalk_straight_160.obj
 a2d2e9d1 assets/models/catwalk_straight_stairs_320.obj
 f5a1508d assets/models/catwalks.mtl
 37671da0 assets/models/conference.mtl
+ad68de74 assets/models/gib_1.obj
+04bc7892 assets/models/gib_2.obj
+113422e7 assets/models/gib_3.obj
 b83727cf assets/models/map2/Atrium_Fig.obj
 b79c6894 assets/models/map2/Atrium_Locust.obj
 bee46147 assets/models/map2/Atrium_Magnolia.obj
@@ -942,10 +949,10 @@ cb0e1a9e assets/sprites/gun1_neon.png
 fee89e06 assets/sprites/gun2HUD.png
 0dd832a5 assets/sprites/gun2HUD_flash.png
 b1f27494 assets/sprites/gun2_neon.png
-4f2b327b assets/sprites/gun3.png
+3327db63 assets/sprites/gun3.png
 491cefef assets/sprites/gun3HUD.png
 a68eb8a2 assets/sprites/gun3HUD_flash.png
-0a5eff0a assets/sprites/gun3_neon.png
+a0b078ca assets/sprites/gun3_neon.png
 e51ebbb8 assets/sprites/health.png
 97a4c8b4 assets/sprites/levelchanger.png
 ed7571ef assets/sprites/light.png
@@ -1881,6 +1888,7 @@ cd5bcbf5 assets/sprites/monsters/monster_flesh_eye.png
 bc6fda9c assets/sprites/multiplayer/blue_flag.webp
 33f6f96f assets/sprites/multiplayer/blue_flag_stand.webp
 4e0635f8 assets/sprites/multiplayer/haste.webp
+4e308c28 assets/sprites/multiplayer/rage.webp
 85fcc004 assets/sprites/multiplayer/red_flag.webp
 4e1d8baf assets/sprites/multiplayer/red_flag_stand.webp
 8365d44a assets/sprites/pickup.png
@@ -2522,6 +2530,7 @@ c9971851 assets/textures/decals/scorch_01_m.webp
 6c94a23c assets/textures/decals/scorch_01_n.webp
 36da7b72 assets/textures/decals/sign_wc.png
 37e35256 assets/textures/decals/sign_wc_blank.png
+c31aaa70 assets/textures/decals/spray_x.webp
 10672991 assets/textures/decals/staindecal01.mat.json
 74ae7170 assets/textures/decals/staindecal01.png
 a1506056 assets/textures/decals/staindecal01_m.webp

@@ -16,7 +16,8 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `game/data/maps.txt` | Empty: Fio puts the names of the player's own maps in it |
 | `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
 | `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
-| `assets/sprites/multiplayer` | The flags, their pictures for the stands, Haste and its numbers |
+| `assets/sprites/multiplayer` | The flags, their pictures for the stands, Haste, Rage and their numbers |
+| `assets/sounds/multiplayer` | What whoever has Rage screams: two for who walks, two for flyers |
 | `assets/textures/multiplayer` | The menu's frame, its two figures and the cog |
 | `src/lib.rs` | The match: who is in it, the scores, the screens, orders for the bots, saved games |
 | `src/flags.rs` | The flags' rules |
@@ -64,6 +65,8 @@ All of them, with the numbers, are in [RULES.md](RULES.md).
   bite, which comes by itself when it touches somebody. The shotgun and the rocket launcher lie in the map, if it has them.
 * **Haste** (a Prop called `Haste`, *Collect as* **Event only**): twice as fast on foot, in the air and with a weapon, for 10 seconds. It
   is back after its **Respawn time**, 60 seconds here, and its place counts them.
+* **Rage** (a Prop called `Rage`, *Collect as* **Event only**, picture `assets/sprites/multiplayer/rage.webp`): three times the damage for 8
+  seconds, with a scream. The game makes it shine red. The arenas here have none yet.
 * `skill` is `easy`, `normal` or `hard`, `mixed` says whether half of the bots fly in the modes on foot.
 * The bots know the weapons: the pistol never runs out, the shotgun is for close by, rockets are for far away. They fetch
   a weapon they lack, health when hurt, and shells or rockets when those run low and they have the weapon for them.

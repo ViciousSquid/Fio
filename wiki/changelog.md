@@ -5,6 +5,11 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Rage**, a red power-up for Multiplayer: for 8 seconds three times the damage, and whoever has it screams until it is over. They glow red, and it goes together with Haste. Put a Prop called `Rage` in your map
+- **Blown to pieces.** In Multiplayer a hit that far exceeds what would have killed leaves no body: pieces fly, there is a lot of blood and the view shakes. Example: a rocket's direct hit
+- **Somebody can glow, have a voice or burst**: the console's `glow`, `voice` and `gib`. Example: `glow Goblin 255 31 26` makes the Goblin light up the room in red
+- **Sounds that loop can have a beginning and an end.** Mark the loop in a WAV with a sound editor. Fio plays the beginning once, repeats the middle, and plays the end when it stops. Example: an engine that starts, runs and dies away
+- The rocket launcher's icon is white
 - **One renderer that scales.** Classic and Advanced are gone. Fio has one renderer with four levels of **Quality**: Low, Medium, High and Ultra. It starts at the one that suits your computer. Change it in **View > Quality**, in **Settings > Advanced** or with `r_quality`. Example: Intel UHD Graphics start at Low
 - **Low is as low as it goes**: half the pixels each way, simple lighting, hard shadows from the nearest lamp alone, and no decals, particles, fog brushes, mirrors or clouds. Monsters and what you can pick up are always drawn. Switch on what you miss
 - **Settings > Advanced has a slider for every graphics setting**, more to the right. **Detect** sets them all to what suits your computer, and **Reset** gives them back to the level of quality. A double click gives back one

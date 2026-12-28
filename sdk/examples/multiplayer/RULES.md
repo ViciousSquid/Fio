@@ -85,6 +85,21 @@ There is a number over the place of whatever was taken: the seconds until it is 
 
 Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from shot to shot, and a flyer bites twice a second.
 
+## Rage
+
+A red power-up that shines red. An arena can have one; the arenas that come with Multiplayer do not have it yet.
+
+- **It lasts 8 seconds**, and ends when you die. You can have it together with Haste.
+- **Three times the damage** to others, with every weapon and the bite. Your own rockets hurt you as much as ever.
+- **Whoever has it screams the whole time**, glows red and lights up what is near. The seconds left are above their head in red. Flyers roar like a dragon. Players have different screams.
+- **Whoever you give more damage than they have health left is blown to pieces.** No body is left, and the view shakes.
+
+Example: with Rage a pistol shot takes 51, so two of them kill somebody with full health.
+
+## Blown to pieces
+
+It happens without Rage too, as in Quake: a hit that leaves somebody at **40 below zero** or lower leaves no body. Example: a rocket's direct hit takes 150, so it blows up even somebody with full health. With **Gore** off there are only bodies.
+
 ## The flags
 
 - **Take** the enemy's flag by touching it. Everybody sees it on you.

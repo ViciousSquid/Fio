@@ -66,6 +66,7 @@ Everything else gets a score. It does what has the highest one.
 | Fetch **ammo** | how little it has left | distance, somebody nearer to it |
 | Fetch a **weapon** | having only the pistol | distance, somebody nearer to it |
 | Fetch **Haste** | always worth a lot | having it, distance, somebody nearer to it |
+| Fetch **Rage** | always worth a lot | having it, distance, somebody nearer to it |
 | Do its **job for the flag** | how close it is to doing it | |
 | **Visit a busy place** | how busy it is, how its fights went there | distance, being hurt, a bot that is there already |
 
@@ -96,6 +97,10 @@ The power-up with the winged foot. Who has it walks, flies and shoots twice as f
 - **They make use of it.** A bot that has it goes for fights and flags it would leave alone otherwise, because it will not last.
 - **They reckon with it.** In working out who would win, one with Haste counts as shooting twice for each shot of the other. So a bot that is hurt gets out of the way of an enemy who has it.
 - **They learn when it is back.** Its place counts down for all to see. A bot that has looked at the number sets out so as to be there when it comes, and defends itself while it waits. One that has not seen it does not know.
+
+## Rage
+
+The red power-up: three times the damage for 8 seconds. Bots want it as much as Haste and make use of it in the same way. In working out who would win they count each hit of whoever has it three times. So a bot keeps away from somebody who screams, unless it is sure of itself.
 
 ## The weapons
 

@@ -89,7 +89,7 @@ each red hide
 each player give ammo 50
 ```
 
-It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give`, `take`, `hurt`, `push`, `respawn`, `clone`, `speed`, `firing`, `trail` and `above`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
+It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give`, `take`, `hurt`, `push`, `respawn`, `clone`, `speed`, `firing`, `trail`, `above`, `glow`, `voice` and `gib`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
 
 ## I/O
 
@@ -187,6 +187,9 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `firing` | | `<who> <times>` | See [firing](#firing-trail-and-above). |
 | `trail` | | `<who> [on\|off]` | See [trail](#firing-trail-and-above). |
 | `above` | | `<who> [picture] [\| picture]` | See [above](#firing-trail-and-above). |
+| `glow` | | `<who> [red green blue]` | See [glow](#firing-trail-and-above). |
+| `voice` | | `<who> [sound]` | See [voice](#firing-trail-and-above). |
+| `gib` | | `<who> [by <whom>]` | See [gib](#gib). |
 | `alert_marks` | | `on` or `off` | In Play: whether ! and ? show over the heads of Monsters. Example: `alert_marks off`. |
 | `damage_numbers` | | `on` or `off` | In Play: shows over whoever is hit what it cost them, the newest on top. Example: `damage_numbers on`. |
 | `deathcam` | | `<killer> [\| what is said]`, or `off` | In Play: the camera follows this Monster and the mouse turns it, as for a player it has killed. Example: `deathcam Gooch \| Killed by Gooch with Pistol`. |
@@ -266,7 +269,7 @@ Flag.OnCollected   → Cmd.RunCommand   (parameter: "sound flag.wav Base")
 
 ### firing, trail and above
 
-*New in 4.0.* Three more for a power-up, for a player or a Monster. Save games keep them.
+*New in 4.0.* More for a power-up, for a player or a Monster. Save games keep them.
 
 | Command | Example | Effect |
 | --- | --- | --- |
@@ -274,9 +277,24 @@ Flag.OnCollected   → Cmd.RunCommand   (parameter: "sound flag.wav Base")
 | `trail <who> [on\|off]` | `trail Goblin` | The waves in the air that flying monsters leave behind them, for somebody who walks too |
 | `above <who> [picture]` | `above !player assets/sprites/health.png` | A picture over their head. Without a picture: nothing |
 
+| `glow <who> [red green blue]` | `glow !player 255 31 26` | They give off light in that colour, 0 to 255 each. Without a colour: no more. A pickup shines too, if you give it the property `glow` with three such numbers; its light is out while it is away |
+| `voice <who> [sound]` | `voice Goblin engine-room.wav` | A sound goes along with them, over and over. Without a sound it comes to its end. Save games do not keep it |
+
+A sound that is played over and over can have a beginning and an end of its own. Mark the part that repeats as a **loop** in a sound editor and save it as WAV. Fio plays the beginning once, repeats the marked part, and plays the rest when the sound is stopped. A looping Speaker does the same.
+
 Pictures called by a number, `9.png` in the same folder as `10.png`, are loaded one ahead, so a countdown does not flicker.
 
 A player can also hold a "key" that is only a picture: `give !player key assets/sprites/health.png` shows it on the HUD where keys are, and `take !player key assets/sprites/health.png` takes it away.
+
+### gib
+
+*New in 4.0.* `gib <who> [by <whom>]` blows a dead player or Monster to pieces: they fly, there is a lot of blood, the view shakes and no body is left. `by !player` shakes that player's view wherever they are. Whoever comes back to life is whole again. With `gore` at 0 only the view shakes.
+
+Example, for a boss that bursts when it dies:
+
+```
+Boss.OnDeath  → Cmd.RunCommand   (parameter: "gib Boss", delay 0.1)
+```
 
 ## Physics (dynamic bodies)
 
