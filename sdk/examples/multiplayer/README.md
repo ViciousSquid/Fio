@@ -1,6 +1,6 @@
 # Multiplayer
 
-Deathmatch, Team Deathmatch and Capture the Flag in five arenas, all but the second in the air as well, against bots, against a friend at the same computer, or
+Deathmatch, Team Deathmatch and Capture the Flag in six arenas, all but the third in the air as well, against bots, against a friend at the same computer, or
 both. Everything in it is a map, its navigation, a table or code: nothing of it is in Fio.
 
 | | |
@@ -43,7 +43,7 @@ mouse turns the camera, and to free flight. When you die the camera follows your
 
 Export it (**Tools > Export Game Package**) or play it in Fio: copy this folder to a place outside Fio's own, and
 `assets/sprites/multiplayer` and `assets/textures/multiplayer` into the same places in Fio's `assets`; then open `maps/courtyard.json` and press F5. The package
-has all five arenas, whichever it is made from.
+has all six arenas, whichever it is made from.
 
 ## Rules worth knowing
 
@@ -108,7 +108,7 @@ better left off here: the menu opens at once, and would wait until that view is 
 
 For the flying modes it needs a second navigation mesh, for **Flying** monsters, with nodes up in the air as well as low over the floor;
 and, if it is open to the sky, a lid: a brush over the walls with `tools/clip.jpg` on every face. It stops whoever flies, and no shots,
-and is not seen in Play. The five arenas have both.
+and is not seen in Play. The six arenas have both.
 
 ## To build it
 
@@ -137,7 +137,7 @@ FIO_TRAIN=train FIO_TRAIN_OUT=/tmp/brain.txt cargo test --release -p fio-app --b
 |---|---|
 | `train` | Looks for better numbers and writes them to `FIO_TRAIN_OUT` after each generation |
 | `compare` | Plays the numbers in `FIO_TRAIN_WITH` against `brain.txt`, each match both ways round, and says by how much they are better in each arena, with how far that may be off |
-| `practice` | Has the bots play the five arenas and writes what they have learned to `FIO_TRAIN_OUT`: `practice.json` |
+| `practice` | Has the bots play the six arenas and writes what they have learned to `FIO_TRAIN_OUT`: `practice.json` |
 
 | Setting | |
 |---|---|

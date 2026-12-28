@@ -2,7 +2,7 @@
 
 # Multiplayer
 
-Fio's first official extension: five kinds of match on five arenas, or on maps of your own, with up to 8 bots. This page has how to play and all the rules, with the numbers.
+Fio's first official extension: five kinds of match on six arenas, or on maps of your own, with up to 8 bots. This page has how to play and all the rules, with the numbers.
 
 **To play it:** open `packages/Multiplayer.fiopak`, or double-click it in the Asset Browser. **START**, choose the match, choose your character.
 
@@ -13,6 +13,7 @@ Fio's first official extension: five kinds of match on five arenas, or on maps o
 | Arena | Made for | Bots | |
 | :--- | :--- | :--- | :--- |
 | **DM Retro** | Deathmatch | 7 | An office tower of 1976, two floors |
+| **DM Fan** | Deathmatch | 7 | A building site over a bottomless pit, before a giant fan |
 | **CTF Tunnel** | Capture the Flag | 7 | A boring machine broke into a cave |
 | **Courtyard** | Deathmatch | 4 | Open, everyone against everyone |
 | **Crossfire** | Capture the Flag | 5 | Small, a flag at each end |

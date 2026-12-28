@@ -20,6 +20,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Every entity's icon shows in the 3D view.** LogicState, LogicDice, Shake, Goal and Receptacle had none there, only their handles. The 2D and 3D views now take their icons from one list
 - **LogicStates with the same store name stay in step.** What one writes, the others have at once. Before, each kept a copy from when Play began, and could write old values over new ones. Ticking **Persistent** on one ticks it on all of that name, at once
 - What a game's bots remember moved from the saves to `persistence`, by itself. Nothing is forgotten
+- **Autocaulk's command line is explained**: hide faces and add clip brushes in many maps at once. [Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk#from-the-command-line)
+- **DM Fan is in Multiplayer**: a building site on two floors over a pit full of fog, before a giant fan. Whoever falls in is gone
 - **Bottomless pits.** Tick **Deletes what falls in** on a trigger, and physics objects that fall into it are gone until you stop playing. The dead leave no body there. Barrels and pickups that respawn still come back
 - **Monsters look where they run.** Walkers no longer run off an edge into something that hurts them, such as a pit with a `hurt` trigger, to get at an enemy on the other side
 - **Reverse works on movers that turn**, such as a fan or a wheel. Example: a LogicSwap whose `OnSwapped_2` is wired to a fan's `Reverse` makes it turn the other way in some Plays

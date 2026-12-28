@@ -2136,6 +2136,22 @@
    },
    "io_connections": []
   },
+  {
+   "type": "logic_command",
+   "pos": [
+    288.0,
+    -160.0,
+    128.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To DM Fan",
+    "id": "7b40a0b5-e8a8-5738-b76e-03574d86cce8",
+    "io_enabled": true,
+    "command": "map DM_Fan"
+   },
+   "io_connections": []
+  },
 
   {
    "type": "logic_command",

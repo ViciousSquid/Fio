@@ -81,7 +81,7 @@ What the program is called:
 | :--- | :--- |
 | Windows | `Fio.exe --autocaulk in.json out.json` |
 | Mac | `Fio.app/Contents/MacOS/Fio --autocaulk in.json out.json` |
-| Linux | `./Fio --autocaulk in.json out.json`, in the folder Fio was unpacked to |
+| Linux | `./fio --autocaulk in.json out.json`, in the folder Fio was unpacked to |
 | From the source | `cargo run --release -p fio-app -- --autocaulk in.json out.json` |
 
 On Windows the finished program does not write to the console by itself. Add `| more` to read what it says: `Fio.exe --autocaulk in.json out.json | more`.
