@@ -42,7 +42,7 @@ enum TitleAct {
     Select(DockId),
     StartDrag(DockId, egui::Pos2),
     ToggleFloat(DockId),
-    /// Navigation's Expand and Shrink.
+    /// Expand and Shrink: Navigation's, and a LogicSwap's page's.
     Expand,
     /// Its "?".
     Guide,
@@ -79,7 +79,8 @@ impl App {
             return;
         }
         self.ui.scene_visible = self.ui.docks.is_showing(DockId::View3D);
-        self.nav_size();
+        let held = ui.input(|i| i.pointer.any_down());
+        self.nav_size(held);
         let arr = self.ui.docks.arrange(full);
         for area in AREAS {
             if let Some(r) = arr.areas[area as usize] {
@@ -100,6 +101,10 @@ impl App {
             self.floating_dock(ui.ctx(), id, r);
         }
         self.title_drag(ui.ctx(), full);
+        // The page is another one now (a LogicSwap's, or no more).
+        if !held && self.wide_page() != self.ui.docks.expanded {
+            self.request_redraw();
+        }
     }
 
     /// A panel's own window: its title bar and what it holds.
@@ -187,7 +192,7 @@ impl App {
             }
         }
         let nav = shown == DockId::Properties && self.ui.nav.tab && !self.playing();
-        let expand = if nav && !floating { self.nav_expand_word() } else { None };
+        let expand = if shown == DockId::Properties && !floating { self.nav_expand_word() } else { None };
         if let Some(word) = expand {
             let (hit, left) = self.nav_expand_button(ui, pos2(bx - 2.0, r.center().y), word);
             if hit {
@@ -243,7 +248,7 @@ impl App {
             }
             act = self.grip(ui, grip, shown, floating, act);
             // The title of the tab that expands does so at a double click.
-            if expand.is_some() && matches!(act, TitleAct::ToggleFloat(_)) && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) {
+            if nav && expand.is_some() && matches!(act, TitleAct::ToggleFloat(_)) && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) {
                 act = TitleAct::Expand;
             }
         }

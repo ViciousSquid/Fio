@@ -186,6 +186,11 @@ impl Has {
         }
     }
 
+    /// It opens by itself until something is swapped.
+    fn guided(&self, page: &SwapPage) -> bool {
+        page.guide || page.guide_itself && (self.rows == 0 || self.alone())
+    }
+
     /// Whether [`Has::advice`] is of something that is wrong.
     pub fn trouble(&self) -> bool {
         self.gone > 0
@@ -376,12 +381,17 @@ fn questions(ui: &mut Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
     }
 }
 
+/// Whether the guide is open on the page, rather than a line of advice.
+pub(crate) fn guiding(b: &Map, page: &SwapPage) -> bool {
+    Has::of(b, page).guided(page)
+}
+
 /// Over the page: "Start here", or what is most useful next.
 pub(crate) fn draw(ui: &mut Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
     let page = &mut st.swap;
     let has = Has::of(b, page);
     let next = has.next();
-    let guiding = page.guide || page.guide_itself && (has.rows == 0 || has.alone());
+    let guiding = has.guided(page);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
     let title = if guiding { "Start here" } else { "What next" };
     let at = pos2(r.min.x + 8.0, r.center().y);
@@ -439,6 +449,7 @@ pub(crate) fn draw(ui: &mut Ui, enabled: bool, b: &mut Map, st: &mut FormState) 
             word: if enabled { word } else { "" },
             about,
         };
+        let from = ui.cursor().min;
         let (clicked, _) = guide_step(ui, "swap-step", row, |ui| match step {
             Step::Targets if groups && enabled => {
                 if or(ui, &["The other time, nothing is there"]).is_some() {
@@ -470,7 +481,16 @@ pub(crate) fn draw(ui: &mut Ui, enabled: bool, b: &mut Map, st: &mut FormState) 
             }
             _ => {}
         });
-        if !clicked || state != Ordering::Equal {
+        if state != Ordering::Equal {
+            continue;
+        }
+        // Another step than before: it comes into view.
+        let was = st.swap.at_step.replace(step).unwrap_or(Step::Targets);
+        if was != step {
+            let to = pos2(ui.max_rect().max.x, ui.cursor().min.y);
+            ui.scroll_to_rect(Rect::from_min_max(from, to), None);
+        }
+        if !clicked {
             continue;
         }
         let page = &mut st.swap;

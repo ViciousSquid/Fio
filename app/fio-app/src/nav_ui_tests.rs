@@ -58,7 +58,7 @@ impl Window {
         let app = &mut self.app;
         let page = Rect::from_min_size(pos2(20.0, 700.0), vec2(700.0, 270.0));
         let mut out = self.ctx.run_ui(input, |ui| {
-            app.nav_size();
+            app.nav_size(false);
             app.nav_page(ui, page);
             app.nav_help_button(ui, pos2(720.0, 680.0));
             if let Some(word) = app.nav_expand_word() {
@@ -157,7 +157,7 @@ fn it_opens_expanded_and_remembers_being_shrunk() {
     let mut w = Window::new("size");
     let full = Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 900.0));
     let assets = |w: &mut Window| {
-        w.app.nav_size();
+        w.app.nav_size(false);
         w.app.ui.docks.arrange(full).areas[Area::Bottom as usize].is_some()
     };
     assert!(assets(&mut w));

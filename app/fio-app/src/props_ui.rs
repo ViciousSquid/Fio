@@ -109,9 +109,29 @@ enum Edit {
     Refused(String),
 }
 
+impl Page {
+    /// It is the page of a LogicSwap.
+    fn is_swap(&self) -> bool {
+        self.target.is_some() && matches!(self.kind.as_str(), "logic_swap" | "logicswap")
+    }
+
+    /// Its tabs stand beside the name on a page `wide` enough: what is below
+    /// has the height.
+    fn tabs_beside(&self, wide: f32) -> bool {
+        wide >= 900.0 && self.is_swap()
+    }
+}
+
 impl App {
     /// The Properties tab.
+    /// The Properties tab shows the page of a LogicSwap.
+    pub(crate) fn swap_in_front(&self) -> bool {
+        self.page.is_swap() && !(self.ui.nav.tab || self.ui.curves.tab || self.ui.console_tab)
+    }
+
     pub(crate) fn property_page(&mut self, ui: &mut egui::Ui) {
+        // Down to here is seen, before anything is scrolled.
+        self.page.form.swap.seen_to = ui.cursor().min.y + ui.clip_rect().height();
         let focus_free = ui.ctx().memory(|m| m.focused().is_none());
         self.refresh_page(focus_free);
         let Some((o, _)) = self.page.target else {
@@ -154,7 +174,9 @@ impl App {
             }
         }
         ui.add_space(4.0);
-        self.page_tabs(ui);
+        if !self.page.tabs_beside(ui.available_width()) {
+            self.page_tabs(ui);
+        }
         if playing {
             ui.disable();
         }
@@ -669,7 +691,9 @@ impl App {
             );
             let id = ui.make_persistent_id("page-name");
             let focused = ui.memory(|m| m.has_focus(id));
-            let field_w = (width - label_w - 32.0 - 16.0).max(60.0);
+            let beside = self.page.tabs_beside(width);
+            let tabs_w = if beside { width * 0.6 } else { 0.0 };
+            let field_w = (width - label_w - 32.0 - 16.0 - tabs_w).max(60.0);
             let edit = egui::TextEdit::singleline(&mut self.page.name)
                 .id(id)
                 .hint_text("Enter name...")
@@ -717,6 +741,10 @@ impl App {
             );
             if b.on_hover_text("Show/hide UUID").clicked() {
                 self.page.show_id = !self.page.show_id;
+            }
+            if beside {
+                ui.add_space(14.0);
+                self.page_tabs(ui);
             }
         });
         let across = egui::Rect::from_x_y_ranges(
