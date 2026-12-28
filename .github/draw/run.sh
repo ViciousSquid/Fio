@@ -1,14 +1,8 @@
-out=$1; export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
-tar -xJf .github/draw/scene.tar.xz; export HOME="$RUNNER_TEMP/home"
-cargo build --release -p fio-app 2>&1 | tail -1; app="$CARGO_TARGET_DIR/release/fio-app"
-draw(){ m=$1; shift; a=(); i=0; for s in "$@"; do a+=(--shot "$s=$out/${m}_$i.png"); i=$((i+1)); done
-  cp "navigation/$N.json" "navigation/$m.json" 2>/dev/null
-  "$app" --no-window --play --map "maps/$m.json" --renderer Advanced --view-size 1920x1080 --frames ${FR:-6} "${a[@]}" < /dev/null 2>&1 | grep -iE "panick|error" || true; }
-python3 - <<'PY'
-import json
-d = json.load(open("maps/DM_Atrium.json")); mine = lambda q: (q.get("name") or q.get("properties", {}).get("name", "")).startswith("Greens ")
-for k in ("brushes", "things"): d[k] = [q for q in d[k] if not mine(q)]
-json.dump(d, open("maps/DM_Atrium_before.json", "w"))
-PY
-N=DM_Atrium; draw DM_Atrium "-340,470,-260,46,-10" "-300,650,-60,5,-14" "-20,600,-300,185,-3" "-380,110,470,-75,-6" "120,120,460,190,-6" "-300,830,380,60,-8" "400,636,-330,-35,-6" "-256,640,650,105,-12" "420,120,-520,170,-4" "440,110,330,-10,-6" "60,300,-160,170,-2" "430,460,-420,-35,-8" "-60,284,520,80,-6" "520,284,440,0,-8"
-draw DM_Atrium_before "-340,470,-260,46,-10" "-300,650,-60,5,-14" "-20,600,-300,185,-3" "-380,110,470,-75,-6" "120,120,460,190,-6" "-300,830,380,60,-8" "400,636,-330,-35,-6" "-256,640,650,105,-12" "420,120,-520,170,-4" "440,110,330,-10,-6" "60,300,-160,170,-2" "430,460,-420,-35,-8" "-60,284,520,80,-6" "520,284,440,0,-8"
+out=$1; export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 RUST_MIN_STACK=8388608
+export HOME="$RUNNER_TEMP/home"; [ -f .github/draw/state.txt ] && cp .github/draw/state.txt "$out/state.txt"
+cargo test --release -p fio-app --bin fio-app --no-run > "$out/build.txt" 2>&1 || { grep -E "^error" -A12 "$out/build.txt" | head -80; exit 1; }
+bin=$(grep Executable "$out/build.txt" | sed 's/.*(\(.*\))/\1/'); case $bin in /*) ;; *) bin=$PWD/$bin;; esac
+n=$(sysctl -n hw.ncpu); hand=$PWD/.github/draw/hand.txt; echo "cores $n"
+cd app/fio-app; export CARGO_MANIFEST_DIR=$PWD
+# 36 tries in 7 places, both ways round: 504 matches a generation; ten: 5,040.
+time FIO_TRAIN=train FIO_TRAIN_FROM=$hand FIO_TRAIN_OUT="$out/brain.txt" FIO_TRAIN_STATE="$out/state.txt" FIO_TRAIN_MINUTES=${MIN:-50} FIO_TRAIN_TRIES=36 FIO_TRAIN_GENERATIONS=10 FIO_TRAIN_PLAYERS=$((n>3?n-2:n)) nice -n 10 "$bin" --exact multiplayer_training::trains_the_bots --ignored --nocapture 2>&1 | tee "$out/train.txt" | grep -aE "generation|panick|SCORE"
