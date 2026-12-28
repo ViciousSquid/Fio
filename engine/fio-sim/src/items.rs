@@ -169,7 +169,7 @@ pub fn bite() -> WeaponSpec {
     let mouth = mouth();
     WeaponSpec {
         mode: Mode::Melee,
-        damage: 30,
+        damage: 15,
         cooldown: 1.0,
         range: bite_reach(0.0),
         sound: BITE_SOUND.into(),

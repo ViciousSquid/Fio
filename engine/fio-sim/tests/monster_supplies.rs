@@ -204,7 +204,7 @@ fn a_flyer_bites_whom_it_touches() {
 }
 
 /// One that takes up weapons, as the bots do, bites as a player who flies:
-/// 30, one a second, with a shotgun as well.
+/// 15, one a second, with a shotgun as well.
 #[test]
 fn an_armed_flyer_bites_once_a_second() {
     let more = r#","monster_type":"flying","damage":25,"uses_weapons":true,"inventory_enabled":true,"inventory":{"gun2":1}"#;
@@ -220,7 +220,7 @@ fn an_armed_flyer_bites_once_a_second() {
         health = now;
     }
     assert!(hurts.len() >= 2, "{hurts:?}");
-    assert_eq!((hurts[0].1, hurts[1].1), (30.0, 30.0), "{hurts:?}");
+    assert_eq!((hurts[0].1, hurts[1].1), (15.0, 15.0), "{hurts:?}");
     assert!((59..=62).contains(&(hurts[1].0 - hurts[0].0)), "{hurts:?}");
 }
 
