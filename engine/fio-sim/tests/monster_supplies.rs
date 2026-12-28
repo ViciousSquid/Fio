@@ -241,7 +241,7 @@ fn bites(more: &str, ticks: std::ops::RangeInclusive<i32>) {
 /// of one that flies: 17 each.
 #[test]
 fn six_shots_of_the_pistol_kill() {
-    let armed = r#","damage":25,"uses_weapons":true,"shoots_every":0.5,"inventory_enabled":true"#;
+    let armed = r#","speed_scale":0.0,"damage":25,"uses_weapons":true,"shoots_every":0.5,"inventory_enabled":true"#;
     for more in [r#","inventory":{"gun1":1}"#, r#","monster_type":"flying""#] {
         let (mut w, mut s) = play(&[monster([400, 0], &format!("{armed}{more}"))]);
         let (mut hurts, mut health) = (Vec::new(), s.player_health());

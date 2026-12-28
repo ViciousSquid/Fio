@@ -114,7 +114,7 @@ fn a_flyer_shoots_from_its_mouth() {
 fn six_shots_kill_a_monster() {
     for who in ["Marine", "Flyer"] {
         let doc = format!(
-            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","name":"Start","primary":true,"angle":0,"character":"{who}"}}}},{{"type":"monster","pos":[-300,64,0],"properties":{{"id":"m","name":"M","monster_type":"human","health":100,"non_hostile":true}}}}]}}"#
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","name":"Start","primary":true,"angle":0,"character":"{who}"}}}},{{"type":"monster","pos":[-300,64,0],"properties":{{"id":"m","name":"M","monster_type":"human","health":100,"speed_scale":0.0,"non_hostile":true}}}}]}}"#
         );
         let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
         let mut s = PlaySession::start(&mut w).unwrap();

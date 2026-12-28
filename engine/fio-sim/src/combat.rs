@@ -2969,7 +2969,7 @@ mod tests {
         }
         let health = |w: &World| w.things.props[1].get("health").and_then(Value::as_i64);
         shoot(&mut s, &mut w);
-        assert_eq!(health(&w), Some(35));
+        assert_eq!(health(&w), Some(43));
         assert_eq!(
             w.things.props[1].get("_wounds").and_then(Value::as_i64),
             Some(2)
@@ -2980,12 +2980,13 @@ mod tests {
         );
         assert!(s.gunfire.marks.is_empty());
         assert!(s.monsters.combat.noise.events.is_empty());
-        shoot(&mut s, &mut w);
-        shoot(&mut s, &mut w);
-        assert_eq!(health(&w), Some(-15));
+        for _ in 0..3 {
+            shoot(&mut s, &mut w);
+        }
+        assert_eq!(health(&w), Some(-8));
         assert_eq!(w.things.props[1].get("dead"), Some(&Value::Bool(true)));
         shoot(&mut s, &mut w);
-        assert_eq!(health(&w), Some(-15));
+        assert_eq!(health(&w), Some(-8));
         assert_eq!(s.gunfire.marks.len(), 1);
         assert_eq!(s.monsters.combat.noise.events.len(), 1);
         s.stop(&mut w);

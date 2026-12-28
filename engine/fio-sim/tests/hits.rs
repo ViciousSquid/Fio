@@ -115,7 +115,7 @@ fn hunter(id: &str, z: i32, more: &str) -> String {
 
 fn barrel(x: i32, z: i32, more: &str) -> String {
     format!(
-        r#",{{"type":"prop_physics","pos":[{x},40,{z}],"properties":{{"type":"prop_physics","name":"{B}","id":"{B}","explosive":true,"explosive_health":20,"explosion_damage":400,"explosion_radius":200.0,"explosion_force":0.0,"burn_time":0.0,"debris":0,"scorch":false{more}}}}}"#
+        r#",{{"type":"prop_physics","pos":[{x},40,{z}],"properties":{{"type":"prop_physics","name":"{B}","id":"{B}","explosive":true,"explosive_health":15,"explosion_damage":400,"explosion_radius":200.0,"explosion_force":0.0,"burn_time":0.0,"debris":0,"scorch":false{more}}}}}"#
     )
 }
 
@@ -154,13 +154,13 @@ fn a_shot_is_asked_about_once_a_pellet_and_its_killer_told() {
     fire(&mut s, &mut w, 0);
     let hits = taken(&asked);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert!(hit(M, "!player", "bullet", "gun1", 25.0, 60.0)(&hits[0]), "{hits:?}");
+    assert!(hit(M, "!player", "bullet", "gun1", 17.0, 60.0)(&hits[0]), "{hits:?}");
     assert_eq!((hits[0].from[0], hits[0].from[2]), (0.0, 0.0), "from the player");
     // The game may make it worse.
     judge(&mut s, |_| 1000.0);
     run(&mut s, &mut w, 60);
     fire(&mut s, &mut w, 0);
-    assert_eq!(health(&w, M), 35 - 1000);
+    assert_eq!(health(&w, M), 43 - 1000);
     // Who did it goes to the wire that asks; the blank one runs its own.
     assert_eq!(said(&mut s), ["OnDeath=!player", "own"]);
     s.stop(&mut w);
@@ -258,7 +258,7 @@ fn a_blow_turned_to_nothing_leaves_no_trace() {
     fire(&mut s, &mut w, 0);
     let hits = taken(&asked);
     assert_eq!(hits.len(), 1);
-    assert!(hit(B, "!player", "bullet", "gun1", 25.0, 20.0)(&hits[0]), "{hits:?}");
+    assert!(hit(B, "!player", "bullet", "gun1", 17.0, 15.0)(&hits[0]), "{hits:?}");
     run(&mut s, &mut w, 60);
     assert!(!s.explosions.is_exploded(at(&w, B)) && s.explosions.blame.is_empty());
 }
@@ -340,14 +340,14 @@ fn a_game_may_keep_players_from_each_other() {
     let other = format!("!player{id}");
     let hits = taken(&asked);
     assert_eq!(hits.len(), 1);
-    assert!(hit(&other, "!player", "bullet", "gun1", 25.0, 100.0)(&hits[0]), "{hits:?}");
+    assert!(hit(&other, "!player", "bullet", "gun1", 17.0, 100.0)(&hits[0]), "{hits:?}");
     assert_eq!(s.players[1].vitals.health, 100.0);
     s.hurt_player(id, 10, order());
     run(&mut s, &mut w, 1);
     assert_eq!(s.players[1].vitals.health, 90.0, "nobody's blow lands");
     // Without the game's say it does; the last one's killer is told.
     s.game = None;
-    for _ in 0..4 {
+    for _ in 0..6 {
         run(&mut s, &mut w, 40);
         fire(&mut s, &mut w, 0);
     }
@@ -413,7 +413,7 @@ fn an_explosion_is_whoevers_set_it_off() {
     let (mut w, mut s) = play("", "", &things);
     let asked = judge(&mut s, |h| h.damage);
     s.fire_input(&mut w, B, "Damage", "30");
-    assert!(hit(B, "", "command", "", 30.0, 20.0)(&taken(&asked)[0]));
+    assert!(hit(B, "", "command", "", 30.0, 15.0)(&taken(&asked)[0]));
     run(&mut s, &mut w, 10);
     assert_eq!(said(&mut s), [format!("OnDeath={B}"), "own".into()]);
 }
