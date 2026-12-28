@@ -120,6 +120,12 @@ pub fn saves_dir(root: &Path) -> PathBuf {
     writable_dir(root, "saves")
 }
 
+/// The folder of what is kept from one session to the next
+/// (`persistence.rs`): a file for each store, named by a UUID.
+pub fn persistence_dir(root: &Path) -> PathBuf {
+    writable_dir(root, "persistence")
+}
+
 /// The folder autosaves are written in.
 pub fn maps_dir(root: &Path) -> PathBuf {
     writable_dir(root, "maps")

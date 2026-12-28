@@ -1310,6 +1310,12 @@ impl PlaySession {
         self.index.kept_stores(world)
     }
 
+    /// The store `name` holds `values` from now on, for every LogicState of
+    /// that name.
+    pub fn set_store(&mut self, name: &str, values: fio_logic::StateMap) {
+        self.index.registry.set(name, values);
+    }
+
     /// The write log used by systems before mutating authored world records.
     pub fn write_log_mut(&mut self) -> &mut WriteLog {
         &mut self.write_log

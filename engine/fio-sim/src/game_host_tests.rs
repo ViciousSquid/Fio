@@ -158,6 +158,29 @@ fn game_part(save: &Map) -> Option<&Value> {
     save.get("runtime")?.get("rust")?.get("game")
 }
 
+/// Two LogicStates of one store name: whichever is written to, the other has
+/// it at once, and writes on from there.
+#[test]
+fn logic_states_of_one_name_stay_in_step() {
+    let more = r#",{"type":"logic_state","pos":[0,0,0],"properties":{"type":"logic_state","name":"twin","id":"s-twin","store_name":"game_notes","initial_data":{}}}"#;
+    let mut w = world(more);
+    let mut s = PlaySession::start(&mut w).unwrap();
+    let held = |s: &PlaySession, w: &World, id: &str| {
+        let kept = s.kept_stores(w);
+        let n = |key| kept.own[id].get(key).map(fio_logic::values::format_value);
+        (n("a"), n("b"))
+    };
+    let both = |a: &str, b: &str| (Some(a.to_string()), Some(b.to_string()));
+    s.fire_input(&mut w, "twin", "SetValue", "a=1");
+    s.fire_input(&mut w, "notes", "SetValue", "b=2");
+    s.fire_input(&mut w, "twin", "Increment", "b");
+    s.fire_input(&mut w, "notes", "Increment", "a");
+    for id in ["s-notes", "s-twin"] {
+        assert_eq!(held(&s, &w, id), both("2", "3"), "{id}");
+    }
+    s.stop(&mut w);
+}
+
 /// The stores an earlier session left are there for the first output and as
 /// the game's code starts; what another LogicState held is that one's.
 #[test]
@@ -205,12 +228,11 @@ fn stores_kept_from_another_session_are_there_from_the_start() {
         "one no LogicState of this world shows"
     );
     assert_eq!(left.own["s-notes"].len(), 2);
-    // (It took the store as Play began, before the start's output.)
-    assert_eq!(left.own["s-twin"].len(), 1);
+    // One store of one name: what the one was given, the other has.
+    assert_eq!(left.own["s-twin"].len(), 2);
     s.stop(&mut w);
-    // In the same world each has what it had; in another, its store's.
     let s = start(&mut w, &left);
-    assert_eq!(s.kept_stores(&w).own["s-twin"].len(), 1);
+    assert_eq!(s.kept_stores(&w).own["s-twin"].len(), 2);
     s.stop(&mut w);
     let s = start(&mut w, &left.to_next_world());
     assert_eq!(s.kept_stores(&w).own["s-twin"].len(), 2);

@@ -38,11 +38,9 @@ impl Desk {
         let mut app = headless_app(ed.unwrap(), dir.clone());
         app.egui_ctx = ctx.clone();
         if let Some(said) = said {
-            let saves = saves_dir(&app.root);
-            std::fs::create_dir_all(&saves).unwrap();
-            let all = format!(r#"{{"version": 1, "remembered": {said}, "heat": {{}}}}"#);
-            std::fs::write(saves.join("game-My Game-0011aabb-memory.json"), all).unwrap();
-            std::fs::write(saves.join("game-My Game-0011aabb-slot.json"), "{}").unwrap();
+            let all = persistence_dir(&app.root);
+            crate::persistence::remember(&all.join("game-My Game-0011aabb"), said);
+            std::fs::create_dir_all(all.join("game-Forgetful-0011aabb")).unwrap();
         }
         app.toggle_bot_brains();
         Desk {
@@ -187,11 +185,11 @@ fn there_may_be_nothing_to_show() {
 fn a_memory_is_called_by_its_game() {
     let of = |n: &str| title(Path::new(n));
     assert_eq!(
-        of("/s/game-My Game-0011aabb-memory.json").as_deref(),
+        of("/s/game-My Game-0011aabb/m.json").as_deref(),
         Some("My Game")
     );
-    assert_eq!(of("game--0011aabb-memory.json").as_deref(), Some("Game"));
-    assert_eq!(of("game-My Game-0011aabb-slot.json"), None);
+    assert_eq!(of("game--0011aabb/m.json").as_deref(), Some("Game"));
+    assert_eq!(of("My Game-0011aabb/m.json"), None);
     assert_eq!(
         [0, -5, 999, 1000, 1_234_567].map(thousands),
         ["0", "-5", "999", "1,000", "1,234,567"]

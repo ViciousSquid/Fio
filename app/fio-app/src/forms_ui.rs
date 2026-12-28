@@ -52,6 +52,8 @@ pub(crate) struct FormState {
     pub hd_sky: Option<(Map, String)>,
     /// The 3D view is Classic's.
     pub classic: bool,
+    /// A LogicState of the same store name is persistent, so this one is.
+    pub persistent: bool,
     /// Its Primary box was ticked.
     pub make_primary: bool,
     /// The Sky cycle dialog's text, while it is open.
@@ -3128,6 +3130,16 @@ fn key_value(
             );
         }
     });
+    let on = st.persistent || b.get("persistent").is_some_and(Value::truthy);
+    let tip = "Keep the values when Fio is closed: they are written to a file in the folder \"persistence\", \
+               and are there again the next time. Goes for every LogicState of this store name.\n\
+               In the editor it counts only while Settings > Restore the world when leaving Play is off.";
+    if check(ui, "Persistent", on, enabled)
+        .on_hover_text(tip)
+        .clicked()
+    {
+        put(st.thing, b, "persistent", Value::Bool(!on), refused);
+    }
     let cap = forms::capacity(b);
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Capacity:").strong());

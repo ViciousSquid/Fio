@@ -59,7 +59,7 @@ All of them, with the numbers, are in [RULES.md](RULES.md).
   sees nobody goes where it is busy and where it won before. A bot knows only what it saw or heard itself, and nothing goes
   through walls; of the flags a team tells each other, by the LogicStates `Red knows` and `Blue knows`. What each knows is in
   its inventory (`knows Health West`), and is kept for the next play: the longer they play the better they get.
-  **Debug > Bot Brains** shows it. To have them forget, delete `game-Multiplayer-...-memory.json` from Fio's saves.
+  **Debug > Bot Brains** shows it. To have them forget, delete the folder `game-Multiplayer-...` from Fio's `persistence`.
 * Who walks begins with a pistol, who flies with their mouth. There is no other weapon to begin with, and none for close by but a flyer's
   bite, which comes by itself when it touches somebody. The shotgun and the rocket launcher lie in the map, if it has them.
 * **Haste** (a Prop called `Haste`, *Collect as* **Event only**): twice as fast on foot, in the air and with a weapon, for 10 seconds. It

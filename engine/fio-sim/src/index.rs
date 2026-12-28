@@ -15,19 +15,30 @@ use fio_json::{Map, Value};
 use fio_logic::connection::deserialize_connections;
 use fio_logic::groups::{Visgroup, GROUP_KEY};
 use fio_logic::pystr::py_str;
-use fio_logic::store::{apply_logic_state_defaults, LogicStateMut};
+use fio_logic::store::{apply_logic_state_defaults, store_name_of, LogicStateMut};
 use fio_logic::{EntityKind, EntityRef, OutputConnection, StateMap, StoreRegistry};
 use fio_world::fasthash::{FastMap, FastSet};
 use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::writes::WriteLog;
 
+/// What a LogicState holds. The values of a store with a name are those of
+/// the registry, which every LogicState of that name writes to; `data` is a
+/// copy of them, taken anew when somebody else wrote.
+#[derive(Debug, Default)]
+struct Held {
+    data: StateMap,
+    store: String,
+    /// [`StoreRegistry::written`] when `data` was taken.
+    at: Option<u64>,
+}
+
 /// Rows from which [`EntityIndex::rebuild`] reads the records on every core.
 const REBUILD_PARALLEL_MIN: usize = 512;
 
-/// The LogicState values one Play leaves to the next, as Python's outlive a
-/// session: every store by name, whichever world it is of, and what each
-/// LogicState itself holds, by its UUID.
+/// The LogicState values one Play leaves to the next: every store by name,
+/// whichever world it is of, and what each LogicState holds, by its UUID
+/// (which counts for one whose store has no name).
 #[derive(Clone, Debug, Default)]
 pub struct KeptStores {
     pub registry: StoreRegistry,
@@ -90,7 +101,7 @@ pub struct EntityIndex {
     /// tell an editor's change to them from nothing.
     conn_source: Vec<Vec<Value>>,
     /// LogicState runtime data by entity.
-    logic_data: HashMap<EntityRef, StateMap>,
+    logic_data: HashMap<EntityRef, Held>,
     /// [`EntityIndex::init_logic_states`] has been: one made after it is
     /// given its values as it is indexed.
     states_ready: bool,
@@ -337,22 +348,26 @@ impl EntityIndex {
         }
     }
 
-    /// A LogicState's first values: `own` if it had some, else those of the
-    /// store of its name, else its `initial_data`. Its store is in the
+    /// A LogicState's first values: those of the store of its name, else
+    /// `own` if it had some, else its `initial_data`. Its store is in the
     /// registry from then on, for `CopyFrom`, `CopyValue` and the GUIs'
-    /// `state.`; two entities of one name share the first's values.
+    /// `state.`; all entities of one name share its values.
     fn open_store(&mut self, props: &Map, e: EntityRef, own: Option<&StateMap>) {
         let mut props = props.clone();
         apply_logic_state_defaults(&mut props);
+        let name = store_name_of(&props);
         let mut data = own.cloned().unwrap_or_default();
         let mut store = LogicStateMut::new(&props, &mut data, &mut self.registry);
-        if own.is_none() {
+        let there = store.registry.contains(&name);
+        if own.is_none() || there {
             store.sync_from_persistent();
         }
-        if !store.registry.contains(&store.store_name()) {
+        if !there {
             store.sync_to_persistent();
         }
-        self.logic_data.insert(e, data);
+        let at = self.registry.written(&name);
+        let store = name;
+        self.logic_data.insert(e, Held { data, store, at });
     }
 
     /// The thing `h` has just been added to the world: [`EntityIndex::rebuild`]
@@ -494,9 +509,9 @@ impl EntityIndex {
 
     /// What the LogicStates of this session leave to the next.
     pub fn kept_stores(&self, world: &World) -> KeptStores {
-        let own = self.logic_data.iter().filter_map(|(&e, data)| {
+        let own = self.logic_data.keys().filter_map(|&e| {
             let id = self.props(world, e)?.get("id")?.as_str()?;
-            Some((id.to_string(), data.clone()))
+            Some((id.to_string(), self.logic_data(e)?.clone()))
         });
         KeptStores {
             registry: self.registry.clone(),
@@ -504,15 +519,29 @@ impl EntityIndex {
         }
     }
 
-    /// The LogicState view of an entity (its props from the world).
+    /// The LogicState view of an entity (its props from the world), with
+    /// what the others of its store's name have written.
     pub fn logic_state<'a>(
         &'a mut self,
         world: &'a World,
         e: EntityRef,
     ) -> Option<LogicStateMut<'a>> {
         let props = self.props(world, e)?;
-        let data = self.logic_data.get_mut(&e)?;
-        Some(LogicStateMut::new(props, data, &mut self.registry))
+        let held = self.logic_data.get_mut(&e)?;
+        let name = store_name_of(props);
+        if !name.is_empty() {
+            let at = self.registry.written(&name);
+            if let Some(now) = self.registry.get(&name).filter(|_| at != held.at) {
+                held.data.clone_from(now);
+            }
+            held.at = at;
+        }
+        held.store = name;
+        Some(LogicStateMut::new(
+            props,
+            &mut held.data,
+            &mut self.registry,
+        ))
     }
 
     /// `_restore_store`: a saved LogicState's values put back on the store
@@ -521,12 +550,19 @@ impl EntityIndex {
         let Some(props) = self.props(world, e) else {
             return;
         };
-        let data = self.logic_data.entry(e).insert_entry(data).into_mut();
-        LogicStateMut::new(props, data, &mut self.registry).sync_to_persistent();
+        let held = self.logic_data.entry(e).or_default();
+        held.data = data;
+        held.store = store_name_of(props);
+        LogicStateMut::new(props, &mut held.data, &mut self.registry).sync_to_persistent();
+        held.at = self.registry.written(&held.store);
     }
 
+    /// What a LogicState holds now.
     pub fn logic_data(&self, e: EntityRef) -> Option<&StateMap> {
-        self.logic_data.get(&e)
+        let held = self.logic_data.get(&e)?;
+        let shared = Some(&held.store).filter(|name| !name.is_empty());
+        let now = shared.and_then(|name| self.registry.get(name));
+        Some(now.unwrap_or(&held.data))
     }
 
     /// `find_entity_by_name` in play (the cache).

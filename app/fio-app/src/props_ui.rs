@@ -574,6 +574,11 @@ impl App {
                 if props::token(&kind) == "decal" {
                     page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
                 }
+                if class == props::Class::LogicState {
+                    page.form.persistent = props::same_store(w, h)
+                        .iter()
+                        .any(|&(_, on)| on == Some(true));
+                }
                 if class == props::Class::Portal {
                     page.form.portals = (w.things.of_kind(Kind::Portal))
                         .filter(|&o| o != r)
@@ -966,9 +971,20 @@ impl App {
                         o,
                         &key,
                     ));
+                    // The LogicStates of one store name are persistent all or none.
+                    if key == "persistent" {
+                        for t in targets.clone() {
+                            let ObjectRef::Thing(h) = t else { continue };
+                            for (twin, _) in props::same_store(&self.ed.world, h) {
+                                if !targets.contains(&ObjectRef::Thing(twin)) {
+                                    targets.push(ObjectRef::Thing(twin));
+                                }
+                            }
+                        }
+                    }
                     let mut cmds = Vec::new();
                     let fill = self.big_world_terrain(o, &key, &value);
-                    for t in targets {
+                    for &t in &targets {
                         let unchanged =
                             match t {
                                 ObjectRef::Brush(h) => self.ed.world.brushes.row(h).map(|r| {
@@ -1007,6 +1023,9 @@ impl App {
                         );
                     }
                     cmds.extend(self.portal_sync(o, &key, &value));
+                    if key == "store_name" && !cmds.is_empty() {
+                        cmds.extend(props::joins_store(&self.ed.world, &targets, &value));
+                    }
                     let edited = !cmds.is_empty();
                     let (made, open) = fill;
                     cmds.extend(made.filter(|_| edited));
@@ -1856,6 +1875,51 @@ mod tests {
             p.insert("terrain_stream_radius", Value::Float(512.0));
         });
         assert!(!a.ui.terrain.open && fio_sim::terrain::records(&a.ed.world).is_empty());
+    }
+
+    /// The box goes for every LogicState of the store's name, in one step.
+    #[test]
+    fn logic_states_of_one_store_are_persistent_together() {
+        let state = |name: &str, store: &str| {
+            format!(
+                r#", {{"type": "logicstate", "pos": [0, 0, 0], "properties": {{"name": "{name}", "id": "t-{name}", "store_name": "{store}"}}}}"#
+            )
+        };
+        let all = [
+            state("one", "s"),
+            state("two", "s"),
+            state("late", "other"),
+            state("bare", ""),
+            state("empty", ""),
+        ];
+        let mut a = app_with("persistent", &all.concat());
+        let on = |a: &App| {
+            ["one", "two", "late", "bare", "empty"]
+                .map(|n| props(a, n).get("persistent").is_some_and(Value::truthy))
+        };
+        let tick = |a: &mut App, name: &str, to: bool| {
+            edit_page(a, &[name], |b, _| {
+                forms::set_thing(b, "persistent", Value::Bool(to))
+            })
+        };
+        edit_page(&mut a, &["late"], |_, _| ());
+        edit_page(&mut a, &["one"], |_, _| ());
+        let before = level(&a);
+        tick(&mut a, "one", true);
+        assert_eq!(on(&a), [true, true, false, false, false]);
+        undo(&mut a);
+        assert_eq!(level(&a), before, "one step");
+        tick(&mut a, "two", true);
+        // Whoever takes the name is too.
+        edit_page(&mut a, &["late"], |b, _| {
+            forms::set_thing(b, "store_name", Value::Str("s".into()))
+        });
+        assert_eq!(on(&a), [true, true, true, false, false]);
+        tick(&mut a, "late", false);
+        assert_eq!(on(&a), [false; 5]);
+        // Those of no name are each alone.
+        tick(&mut a, "bare", true);
+        assert_eq!(on(&a), [false, false, false, true, false]);
     }
 
     #[test]

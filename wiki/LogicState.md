@@ -4,7 +4,7 @@
 
 <img width="45" height="45" alt="LogicState" title="LogicState" src="https://github.com/user-attachments/assets/fec15fb9-afa8-4b7b-8bd2-b3bf3e7e723f" />
 
-`LogicState` is Fio's state primitive: a named store of typed key/value pairs that is read, written, compared and modified only through [I/O](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) inputs, and that reports every write and every test as an output. It is never evaluated per frame. Stores are identified by `store_name`; all `LogicState` entities with the same store name, in any world, are views of one store, kept for as long as Fio runs.
+`LogicState` is Fio's state primitive: a named store of typed key/value pairs that is read, written, compared and modified only through [I/O](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) inputs, and that reports every write and every test as an output. It is never evaluated per frame. Stores are identified by `store_name`; all `LogicState` entities with the same store name, in any world, are views of one store: what one writes, the others have at once. A store is kept for as long as Fio runs, and for good if it is **Persistent**.
 
 | | |
 | :--- | :--- |
@@ -17,10 +17,11 @@
 | :--- | :--- | :--- | :--- |
 | `store_name` | string | the entity's name when it was created | Which store this entity is a view of. Not updated when the entity is renamed |
 | `initial_data` | object | `{}` | Designer defaults: `{key: value}` with JSON-native values. Used only when no store of this name exists yet (see *Persistence*) |
+| `persistent` | bool | absent | **Persistent**: the store is kept in a file and is there again the next time Fio runs (see *Persistence*). Goes for every LogicState of the same store name. *New in 4.0* |
 | `capacity` | int | absent → 100 | Maximum number of keys; never below 1. (Before 4.0 the default was 25.) The editor's spin box allows 1–4096 |
 | `name`, `id`, `io_enabled` | | | Common to all Things |
 
-The Properties tab shows a **Store** field, a **Capacity** spin box and a table with columns *Key*, *Type* (inferred, read-only), *Value* and *State*. Editing the table writes `initial_data` only; live values are displayed, not edited. *State* is `default` (a designer default nothing has written), `set` (written, equal to the default), `changed` (written, different from the default) or `runtime` (created at run time, no default). To watch them in Play, [pin the console](https://github.com/ViciousSquid/Fio/wiki/Debug-console) and choose its Properties tab. **Refresh Live Values** redraws the table, **Add Key** appends `new_key` (`new_key_2`, …), **Remove Selected** deletes a row, and a **Preset key** row appears when a plugin suggests keys for the store.
+The Properties tab shows a **Store** field, a **Persistent** checkbox, a **Capacity** spin box and a table with columns *Key*, *Type* (inferred, read-only), *Value* and *State*. Editing the table writes `initial_data` only; live values are displayed, not edited. *State* is `default` (a designer default nothing has written), `set` (written, equal to the default), `changed` (written, different from the default) or `runtime` (created at run time, no default). To watch them in Play, [pin the console](https://github.com/ViciousSquid/Fio/wiki/Debug-console) and choose its Properties tab. **Refresh Live Values** redraws the table, **Add Key** appends `new_key` (`new_key_2`, …), **Remove Selected** deletes a row, and a **Preset key** row appears when a plugin suggests keys for the store.
 
 ## Value types
 
@@ -153,6 +154,21 @@ A store holds only numbers it can save. Integers must lie in the signed 64-bit r
 * **The store** outlives its world: when Play goes on in another world, every store goes along, and one that world has no LogicState for is kept until Play is back where there is one. With **Restore the world when leaving Play** on, each Play you start begins with the authored values; with it off, Stop leaves the stores as they are and the next Play of the open world goes on from there. Opening a world in the editor clears them. That is how state crosses a [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger): the next world's LogicState of the same store name adopts it.
 * **At the start** of a world, a store that already exists is used as it is, even one that `ClearAll` left empty; otherwise `initial_data` is copied. An entity with an empty `store_name` keeps its values to itself.
 * **Loading a save game** puts each store's saved values back, exactly as they were.
+
+### Persistent stores
+
+Tick **Persistent** and the store outlasts Fio itself. Example: a player who took the left door last week finds the office changed today.
+
+* **All of one name, or none.** Ticking or clearing the box does the same to every LogicState in the world with that store name, in one undo step. One that takes the name of a persistent store is ticked too.
+* **In other worlds too.** A LogicState with the same store name in another world of the same game reads and writes the same file, without the box being ticked there. To keep it out of it, tick its box and clear it again. Worlds that belong to no game share their stores with each other in the same way.
+* **An empty store name** keeps the values to that one LogicState.
+* **In the editor** nothing is read or written while **Settings > Restore the world when leaving Play** is on: every Play begins as authored. Switch it off to try out persistent stores. A game package that is played always keeps them.
+* **When.** The files are read as Play begins, and written when Play ends, when it goes on in another world, when a game is saved and when Fio closes.
+* **Saved games** take all the persistence files of their game along. Loading one puts the stores back to what they were when it was saved, and brings back files that are missing. What a game's bots have learned since is kept.
+* **In a networked game** the host's files count.
+* Once there is a file, `initial_data` is no longer used. Example: add a key to it later, and those who have played before do not get it.
+
+**The files** are in the folder `persistence`, beside `saves`. Each is called by the UUID of the LogicState that made it, such as `persistence/0b7e….json`, and says inside which store it is. A game's are in a folder of its own there, such as `persistence/game-Lost_Hills-1a2b3c4d`. To have a store begin again, delete its file while the world is not being played, or send it `ClearAll`. What the bots of a game remember is kept there in the same way.
 
 ```json
 {

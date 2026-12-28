@@ -98,6 +98,8 @@ enum Job {
         path: PathBuf,
         full: Map,
         kept: KeptApart,
+        /// The folder of the stores that go along (`persistence.rs`).
+        lasting: Option<PathBuf>,
         mode: String,
         base: Base,
         root: PathBuf,
@@ -351,6 +353,7 @@ fn run(job: Job, bases: &mut Bases) -> Done {
             path,
             full,
             kept,
+            lasting,
             mode,
             base,
             root,
@@ -361,6 +364,9 @@ fn run(job: Job, bases: &mut Bases) -> Done {
             let result = caught(&mut || {
                 let (mut full, kept) = full.take().expect("the snapshot");
                 kept.put_in(&mut full);
+                if let Some(dir) = &lasting {
+                    crate::persistence::put_in(&mut full, dir);
+                }
                 if let Base::World(base, identity) = &base {
                     let save = doc::bigworld_save(full, base, identity.clone());
                     used = format!("{}/{}", doc::SAVE_MODE_DELTA, doc::WORLD_MODE_BIGWORLD);
@@ -726,6 +732,7 @@ impl App {
         self.sim_home();
         let (map, mode) = (self.world_name(), self.save_mode());
         let saved_at = local_time::local(SystemTime::now()).iso();
+        let lasting = self.persistence_for_save();
         let Some(s) = self.session.as_mut() else {
             self.log("Error", "save: no active play session.");
             return false;
@@ -745,6 +752,7 @@ impl App {
             path,
             full,
             kept,
+            lasting,
             mode,
             base,
             root: self.root.clone(),
@@ -1005,7 +1013,9 @@ impl App {
         let Some(s) = self.session.as_mut() else {
             return self.load_failed("Enter play mode before loading a session.".into(), origin);
         };
+        let lasting = crate::persistence::in_save(&plan.runtime);
         s.restore_save(&mut self.ed.world, plan);
+        self.persistence_from_save(lasting);
         self.scene.sprites.forget_bodies();
         // What the player was doing belongs to the session left behind.
         self.clear_play_input();

@@ -430,7 +430,7 @@ pub fn skipped(class: Class, key: &str) -> bool {
             "spawn_count",
             "spawn_radius",
         ]),
-        Class::LogicState => any(&["store_name", "initial_data", "_runtime_data"]),
+        Class::LogicState => any(&["store_name", "persistent", "initial_data", "_runtime_data"]),
         _ => false,
     }
 }
@@ -1353,6 +1353,58 @@ pub const PER_OBJECT_KEYS: [&str; 10] = [
     "creation_index",
     "targetname",
 ];
+
+/// The other LogicStates whose store has the name of `h`'s, and whether each
+/// is persistent (`None`: it does not say). One of no name is alone.
+pub fn same_store(
+    world: &fio_world::World,
+    h: fio_world::Handle,
+) -> Vec<(fio_world::Handle, Option<bool>)> {
+    let own = world.things.row(h).map(|r| &world.things.props[r]);
+    let name = own.map(fio_logic::store::store_name_of).unwrap_or_default();
+    let mut all = stores_called(world, &name);
+    all.retain(|(o, _)| *o != h);
+    all
+}
+
+fn stores_called(world: &fio_world::World, name: &str) -> Vec<(fio_world::Handle, Option<bool>)> {
+    let states = world.things.of_kind(fio_world::Kind::LogicState);
+    let of = states.filter(|_| !name.is_empty()).filter_map(|r| {
+        let props = &world.things.props[r];
+        let on = props.get("persistent").map(Value::truthy);
+        (fio_logic::store::store_name_of(props) == name).then(|| (world.things.handle(r), on))
+    });
+    of.collect()
+}
+
+/// The LogicStates `these` are given the store name `name`: if any of that
+/// name is persistent then, all are.
+pub fn joins_store(
+    world: &fio_world::World,
+    these: &[fio_world::ObjectRef],
+    name: &Value,
+) -> Vec<fio_editor::Command> {
+    let name = name.as_str().unwrap_or_default();
+    let mut all = stores_called(world, name);
+    for t in these {
+        let fio_world::ObjectRef::Thing(h) = *t else {
+            continue;
+        };
+        let props = world.things.row(h).map(|r| &world.things.props[r]);
+        let on = props.and_then(|p| p.get("persistent")).map(Value::truthy);
+        all.push((h, on));
+    }
+    if name.is_empty() || !all.iter().any(|(_, on)| *on == Some(true)) {
+        return Vec::new();
+    }
+    let rest = all.into_iter().filter(|(_, on)| *on != Some(true));
+    rest.map(|(thing, _)| fio_editor::Command::SetThingProperty {
+        thing,
+        key: "persistent".into(),
+        value: Value::Bool(true),
+    })
+    .collect()
+}
 
 /// `_shared_edit_targets(key)`: the other selected objects an edit of `key`
 /// on `primary` also goes to: brushes to brushes that have the key (a Glow

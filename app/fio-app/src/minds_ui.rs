@@ -11,17 +11,17 @@ use egui::{
     pos2, vec2, Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
 };
 use fio_app::minds::{Mind, Minds, Page, Plan};
-use fio_app::user_paths::saves_dir;
+use fio_app::user_paths::persistence_dir;
 
 use crate::guest_map::Guest;
 use crate::loading::Source;
+use crate::persistence::REMEMBERED;
 use crate::qt::{self, ShowDialog, PALETTE};
 use crate::App;
 
 /// How often it is looked at anew.
 const REFRESH: Duration = Duration::from_millis(1000);
 const SIZE: egui::Vec2 = vec2(1080.0, 700.0);
-const ENDS: &str = "-memory.json";
 
 /// Three hues that are told apart by those who see fewer colours too.
 const BLUE: Color32 = Color32::from_rgb(0x33, 0x8c, 0xed);
@@ -52,10 +52,10 @@ pub(crate) struct BotBrains {
     plan: Option<(PathBuf, String, Option<Plan>)>,
 }
 
-/// `game-Multiplayer-1a2b3c4d-memory.json`: Multiplayer.
+/// `game-Multiplayer-1a2b3c4d/<its memory>`: Multiplayer.
 fn title(file: &Path) -> Option<String> {
-    let name = file.file_name()?.to_str()?;
-    let name = name.strip_prefix("game-")?.strip_suffix(ENDS)?;
+    let name = file.parent()?.file_name()?.to_str()?;
+    let name = name.strip_prefix("game-")?;
     let title = name.rsplit_once('-').map_or(name, |n| n.0);
     Some(if title.is_empty() {
         "Game".into()
@@ -64,13 +64,14 @@ fn title(file: &Path) -> Option<String> {
     })
 }
 
-/// The memories in `dir`.
+/// The memories of the games in `dir` (`persistence.rs`).
 fn memories(dir: &Path) -> Vec<Game> {
     let files = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|f| f.path());
+        .map(|f| f.path().join(format!("{REMEMBERED}.json")))
+        .filter(|f| f.is_file());
     let mut all: Vec<Game> = files
         .filter_map(|f| Some((f.clone(), title(&f)?)))
         .collect();
@@ -92,7 +93,7 @@ impl App {
         }
         let own = self.memory_file();
         let now = self.world_name();
-        let mut games = memories(&saves_dir(&self.root));
+        let mut games = memories(&persistence_dir(&self.root));
         // (One that is played for the first time has no file yet.)
         if let Some(own) = own.as_ref().filter(|o| !games.iter().any(|g| g.0 == **o)) {
             games.insert(0, (own.clone(), title(own).unwrap_or_default()));
@@ -115,7 +116,7 @@ impl App {
             Some(s) => Some(s.game_memory().clone()),
             None => file
                 .as_deref()
-                .and_then(crate::game_memory::said_in)
+                .and_then(crate::persistence::said_in)
                 .map(|v| fio_json::dumps_compact(&v).into()),
         };
         if b.said != said {

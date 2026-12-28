@@ -246,6 +246,11 @@ impl App {
         self.net.net.as_ref().map_or(Stage::Off, |n| n.shown().stage)
     }
 
+    /// Whether somebody else's game is played here.
+    pub(crate) fn joined(&self) -> bool {
+        self.net_stage() == Stage::Joined
+    }
+
     pub(crate) fn toggle_networking(&mut self) {
         if self.net.open {
             return self.close_networking();

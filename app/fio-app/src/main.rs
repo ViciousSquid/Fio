@@ -109,7 +109,6 @@ mod game_code_ui;
 mod game_input;
 #[cfg(test)]
 mod game_input_tests;
-mod game_memory;
 mod game_saves;
 mod guest_map;
 #[cfg(test)]
@@ -191,6 +190,9 @@ mod page_tests;
 mod page_wants;
 mod panel_windows;
 mod passes;
+mod persistence;
+#[cfg(test)]
+mod persistence_tests;
 mod pick_ui;
 mod play_ui;
 mod player_options;
@@ -317,6 +319,8 @@ pub(crate) struct App {
     /// The LogicState values as Stop left them, when it does not restore the
     /// world: the open world's next Play has them.
     pub(crate) stores: fio_sim::index::KeptStores,
+    /// What the running Play keeps in files (`persistence.rs`); `None`: nothing.
+    pub(crate) persistent: Option<Vec<persistence::Kept>>,
     /// Whether the console command being run is the map's own.
     pub(crate) map_command: bool,
     /// The view as it was before the map's commands changed it.
@@ -561,7 +565,7 @@ impl App {
             g.stop_making();
         }
         self.save_layout();
-        self.memory_at_close();
+        self.persistence_at_close();
         self.saves.finish();
         self.wait_for_autosave();
     }
@@ -980,6 +984,7 @@ impl App {
             self.audio.stop_all(Some(&mut s));
             let walked = s.take_nav();
             let said = s.take_game_memory();
+            let lasting = self.persistent.is_some().then(|| s.kept_stores(&self.ed.world));
             let restore = self.ui.settings.prefs.restore_world;
             let policy = match restore {
                 true => fio_sim::writes::StopPolicy::RestoreAuthored,
@@ -1033,6 +1038,8 @@ impl App {
                 false => "Play stopped: the world is as Play left it".into(),
             };
             self.nav_from_play(walked);
+            self.persistence_from_play(lasting);
+            self.persistent = None;
             self.memory_from_play(said);
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
@@ -1058,6 +1065,7 @@ impl App {
             if self.ui.settings.prefs.restore_world {
                 self.stores = Default::default();
             }
+            self.persistence_to_play();
             let stores = self.next_stores.take();
             self.rest_for_play();
             // Play streams the world itself, from all of it.
@@ -2509,6 +2517,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         root,
         next_spawn: None,
         next_stores: None,
+        persistent: None,
         stores: Default::default(),
         map_command: false,
         view_hold: None,
@@ -3188,6 +3197,7 @@ fn main() {
         root,
         next_spawn: None,
         next_stores: None,
+        persistent: None,
         stores: Default::default(),
         map_command: false,
         view_hold: None,

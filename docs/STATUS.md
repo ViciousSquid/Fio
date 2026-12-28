@@ -3965,8 +3965,7 @@ says of what is learned together. Ideas from Quake III's bots only from a paper 
   the tick), and every five seconds what the inventory has is what it knows. The book is JSON, `{"about", "minds"}`.
 - What a team shares is in the LogicStates `Red knows` and `Blue knows` (`thief`, `friend`, `own`, `theirs`: `x y z tick`).
 - Practice: `before_hit` lets a share of the shots meet, and none before it has reacted; `pace` and `strays` do the rest.
-- **Debug > Bot Brains** (`minds.rs` reads, `minds_ui.rs` draws): any game whose `remember`ed text has `minds`. `game_memory` keeps such a text as
-  JSON in its file, not as a string.
+- **Debug > Bot Brains** (`minds.rs` reads, `minds_ui.rs` draws): any game whose `remember`ed text has `minds`. `persistence` keeps such a text.
 - Measured, ten minutes an arena: 47 to 111 deaths against 110 to 199 before. They no longer know where everybody is, so they meet less.
   In ten minutes of Crossfire the side that had 100 hours of practice won 113 to 52.
 - Found on the way: a pickup's `OnCollected` named the pickup as activator when a player took it (PARITY.md, "Monsters and pickups").
@@ -4035,8 +4034,8 @@ Tests: `multiplayer_tests::{everybody_flies_in_the_flying_modes, bots_can_get_ev
 - `lessons.rs`: who won and lost near each busy place, and a draw from what that allows (Thompson sampling), so that places that pay
   are gone to more and none is given up. The idea is from the README of taiyungwang/hl2_goap_bot; its code has no licence and none of it is here.
 - Where the supplies are is learned too: only one that some bot has seen (800 units, in sight) is on their minds.
-- **From one play to the next:** the sandbox has `remember` and `remembered` (a text, 256 KB), and `app::game_memory` keeps it with the heat of
-  a package's maps beside its saves, `game-<title>-<hash>-memory.json`. Not in saves, so loading one unlearns nothing.
+- **From one play to the next:** the sandbox has `remember` and `remembered` (a text, 256 KB), and `app::persistence` keeps it with the heat of
+  a package's maps (since 2026-12-28; "Persistence" below). Loading a save unlearns nothing.
 - **Weapons:** Fio's Monster chooses with which to shoot (`monster_arms`); `brain.rs` knows which it has, what each is worth at a distance, and
   what it lacks. Each arena has a rocket launcher. They do not keep a distance: a Monster closes to 85 units (a setting to ask the owner about).
 - When both flags are carried the whole side goes after the thief (`Task::Break`): with more to fetch they had stopped capturing in Crossfire.
@@ -4045,7 +4044,7 @@ Tests: `multiplayer_tests::{everybody_flies_in_the_flying_modes, bots_can_get_ev
   them learn the same, so none gains on another. A monster's own shots make no noise, so they hear players only.
 
 Tests: `fio-nav` `heat::tests`, `fio-sim/tests/navigation.rs` (the last three), `nav_ui_tests::play_leaves_its_heat_in_a_mesh_that_learns`,
-`multiplayer_tests::bots_learn_where_an_arena_is_busy` (with a restart) and `a_bot_fetches_what_it_lacks`, `game_memory`, and the example's own.
+`multiplayer_tests::bots_learn_where_an_arena_is_busy` (with a restart) and `a_bot_fetches_what_it_lacks`, `persistence`, and the example's own.
 
 ## Escape and a game's own menu (2026-12-26)
 
@@ -4114,3 +4113,24 @@ Tests: `gui::tests`, `gui_on_screen::tests`, `multiplayer_tests::a_match_is_set_
   jitter the camera, and wgpu offers neither.
 
 Tests: `quality::tests`, `graphics::tests`, `settings_ui_tests`, `scaling_tests`.
+
+## Persistence (owner, 2026-12-28)
+
+`app/fio-app/src/persistence.rs`: everything that outlasts a session is a store in a file of the folder `persistence` (`user_paths::persistence_dir`),
+one way for all of it. `game_memory.rs` is gone: what a game remembers is such a store too, under a UUID of its own (`REMEMBERED`), and its
+old file in the saves is moved the first time the game is played.
+
+- **LogicState: Persistent** (`persistent`). The file is named by the UUID of the LogicState that made it and holds its store's name, by which the
+  others find it, in other worlds too. A game's files are in `persistence/game-<title>-<hash>`: two games may each have a `Score`.
+- `props::same_store` and `props::joins_store` keep the box the same for all of one name; in Play one that is ticked speaks for all, and one
+  world's cleared box (`false`, not absent) keeps that world out of it.
+- Read as Play begins (into `next_stores`), written on Stop, on the way to another world, at a save and at close, only where something
+  changed. In the editor not at all while `restore_world_on_stop` is on; a package always; who has joined somebody's game never.
+- **A save** takes the whole folder along (`runtime` / `rust` / `persistence`), read by the thread that writes it. Loading puts LogicStates back,
+  the files of other worlds' stores too. A game's own memory is only put back where there is none.
+- **Stores of one name are one store now.** Each LogicState had a copy, taken as Play began, and its next write put that over what others
+  had written. `EntityIndex::logic_state` takes the registry's when somebody else wrote (`StoreRegistry::written`), and `logic_data` reads it there.
+  The `CopyFrom` its own store that maps used to get round this does no harm.
+
+Tests: `persistence::tests`, `persistence_tests`, `props_ui::tests::logic_states_of_one_store_are_persistent_together`,
+`game_host_tests::logic_states_of_one_name_stay_in_step`.

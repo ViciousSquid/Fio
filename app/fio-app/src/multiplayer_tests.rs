@@ -2016,7 +2016,7 @@ fn bots_learn_where_an_arena_is_busy() {
     // Its file deleted, the game has forgotten.
     let kept: Vec<PathBuf> = files_below(&dir)
         .into_iter()
-        .filter(|f| f.to_string_lossy().ends_with("-memory.json"))
+        .filter(|f| f.to_string_lossy().contains(crate::persistence::REMEMBERED))
         .collect();
     assert_eq!(kept.len(), 1, "{kept:?}");
     std::fs::remove_file(&kept[0]).unwrap();
@@ -2326,7 +2326,7 @@ fn bots_that_have_played_for_long_are_better() {
     let kept = files_below(&dir);
     let file = kept
         .iter()
-        .find(|f| f.to_string_lossy().ends_with("-memory.json"))
+        .find(|f| f.to_string_lossy().contains(crate::persistence::REMEMBERED))
         .unwrap();
     let mind = |r: &Row| {
         let knows = r#""Health West": 50, "Health East": 50, "Shotgun North": 50, "Ammo South": 50, "Rockets": 50, "Rocket Launcher": 50"#;
@@ -2336,14 +2336,8 @@ fn bots_that_have_played_for_long_are_better() {
         )
     };
     let minds: Vec<String> = red.iter().map(mind).collect();
-    std::fs::write(
-        file,
-        format!(
-            r#"{{"version": 1, "remembered": {{"minds": {{{}}}}}}}"#,
-            minds.join(",")
-        ),
-    )
-    .unwrap();
+    let said = format!(r#"{{"minds": {{{}}}}}"#, minds.join(","));
+    crate::persistence::remember(file.parent().unwrap(), &said);
     let mut a = play(&dir, &dir.join("multiplayer.fiopak"));
     run(&mut a, 300 * SECOND);
     let kills = [0, 1].map(|t| team(&mut a, t).iter().map(|r| r.frags).sum::<i32>());
@@ -2498,7 +2492,7 @@ fn bots_that_know_many_arenas_play_on() {
     let game = a.session.as_ref().unwrap().game.as_ref().unwrap();
     assert!(game.running(), "{}", a.ui.status);
     a.toggle_play();
-    let said = crate::game_memory::said_in(&a.memory_file().unwrap()).expect("it is remembered");
+    let said = crate::persistence::said_in(&a.memory_file().unwrap()).expect("it is remembered");
     let mind = said.get("minds").and_then(Value::as_object).unwrap();
     let (_, mind) = mind.iter().next().unwrap();
     let maps = mind.get("maps").and_then(Value::as_object).unwrap();

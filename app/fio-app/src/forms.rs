@@ -2641,7 +2641,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             | Field::PercentSlider { key, .. }
             | Field::Tint { key, .. } => out.push(key),
             Field::Font => out.push("font"),
-            Field::KeyValue => out.extend(["store_name", "capacity", "initial_data"]),
+            Field::KeyValue => out.extend(["store_name", "persistent", "capacity", "initial_data"]),
             Field::SpawnFire | Field::SpawnMonster => out.push(SPAWNED),
             Field::StartPrimary => out.push("primary"),
             Field::SkyImage => out.push("sky_image"),

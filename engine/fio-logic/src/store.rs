@@ -37,7 +37,17 @@ pub const MAP_TYPE: &str = "logicstate";
 /// ordered like the Python dict.
 #[derive(Clone, Debug, Default)]
 pub struct StoreRegistry {
-    stores: Vec<(String, StateMap)>,
+    stores: Vec<Named>,
+    /// How often any of them was written to.
+    writes: u64,
+}
+
+#[derive(Clone, Debug)]
+struct Named {
+    name: String,
+    data: StateMap,
+    /// [`StoreRegistry::writes`] when it was last written to.
+    at: u64,
 }
 
 impl StoreRegistry {
@@ -45,38 +55,44 @@ impl StoreRegistry {
         Self::default()
     }
     pub fn get(&self, name: &str) -> Option<&StateMap> {
-        self.stores.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+        self.stores.iter().find(|s| s.name == name).map(|s| &s.data)
     }
+    /// It counts as written to.
     pub fn get_mut(&mut self, name: &str) -> Option<&mut StateMap> {
-        self.stores.iter_mut().find(|(k, _)| k == name).map(|(_, v)| v)
+        let slot = self.stores.iter_mut().find(|s| s.name == name)?;
+        self.writes += 1;
+        slot.at = self.writes;
+        Some(&mut slot.data)
+    }
+    /// Which write to it was the last: another number after every one, and no
+    /// two stores have the same.
+    pub fn written(&self, name: &str) -> Option<u64> {
+        self.stores.iter().find(|s| s.name == name).map(|s| s.at)
     }
     pub fn contains(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
     /// `registry[name] = data`.
     pub fn set(&mut self, name: &str, data: StateMap) {
-        match self.get_mut(name) {
-            Some(slot) => *slot = data,
-            None => self.stores.push((name.to_string(), data)),
-        }
+        *self.entry(name) = data;
     }
     /// `registry.setdefault(name, {})`.
     pub fn entry(&mut self, name: &str) -> &mut StateMap {
         if !self.contains(name) {
-            self.stores.push((name.to_string(), StateMap::new()));
+            self.stores.push(Named { name: name.to_string(), data: StateMap::new(), at: 0 });
         }
         self.get_mut(name).unwrap()
     }
     pub fn remove(&mut self, name: &str) -> Option<StateMap> {
-        let i = self.stores.iter().position(|(k, _)| k == name)?;
-        Some(self.stores.remove(i).1)
+        let i = self.stores.iter().position(|s| s.name == name)?;
+        Some(self.stores.remove(i).data)
     }
     /// `registry.clear()` -- in place, because plugins hold a reference.
     pub fn clear(&mut self) {
         self.stores.clear();
     }
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.stores.iter().map(|(k, _)| k.as_str())
+        self.stores.iter().map(|s| s.name.as_str())
     }
     /// `RuntimeAPI.state_stores()`: every store name, sorted.
     pub fn sorted_names(&self) -> Vec<String> {

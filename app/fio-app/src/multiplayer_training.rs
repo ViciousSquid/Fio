@@ -139,7 +139,7 @@ fn played(
     a.toggle_play();
     (
         score,
-        crate::game_memory::said_in(&a.memory_file().unwrap()),
+        crate::persistence::said_in(&a.memory_file().unwrap()),
     )
 }
 

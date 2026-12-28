@@ -11,6 +11,9 @@ logs/
 # What a crash writes (fio-app/src/crash_log.rs).
 fio_crash.log*
 
+# What outlasts a session (fio-app/src/persistence.rs).
+/persistence/
+
 # The achievements of who plays here (fio-app/src/achievements.rs).
 /achievements.json
 

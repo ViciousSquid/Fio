@@ -271,7 +271,7 @@ impl App {
     /// How warm the open map's ways are after a play, for the next.
     pub(crate) fn nav_warmed(&mut self, heat: Arc<Navigation>) {
         if let Some(place) = self.nav_map_key() {
-            let heat = crate::game_memory::warmer(self.ui.nav.heat.get(&place), heat);
+            let heat = crate::persistence::warmer(self.ui.nav.heat.get(&place), heat);
             self.ui.nav.heat.insert(place, heat);
         }
     }

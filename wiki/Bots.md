@@ -234,7 +234,7 @@ It shows any game whose memory has this form:
 
 ### Where it is kept, and how to have them forget
 
-In Fio's saves, in `game-Multiplayer-...-memory.json`. To have them forget everything, delete that file while the game is not being played. Loading an older saved game takes nothing away.
+In Fio's folder `persistence`, where [LogicStates that are persistent](https://github.com/ViciousSquid/Fio/wiki/LogicState) are kept too: in `game-Multiplayer-...`, the file `b0750000-0000-4000-8000-000000000001.json`. To have them forget everything, delete that file while the game is not being played. What an earlier Fio kept in the saves moves there by itself. Loading an older saved game takes nothing away.
 
 The file stays small. It holds totals, not a list of what happened, so a thousand hours of play take no more room than a day. A bot remembers grudges against 16 names at most, and the bots' part of the file is never longer than 128 KB: past that (some twenty arenas) they forget the arena they have played least.
 
