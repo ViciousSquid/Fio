@@ -310,11 +310,12 @@ fn daylight(save: &mut Map) {
             p.remove("colour");
             p.remove("intensity");
         }
-        // (So do the lamps that are the sun's light in a room, by their name.)
-        let named = |p: &Value| Some(p.as_object()?.get("name")?.as_str()?.contains("_Sun_"));
-        if t.get("properties").and_then(named) == Some(true) {
+        // (So do the lamps it tints.)
+        if t.get("type").and_then(Value::as_str) == Some("light") {
             let p = t.get_mut("properties").and_then(Value::as_object_mut);
-            p.expect("properties").remove("colour");
+            let p = p.expect("properties");
+            p.remove("colour");
+            p.remove("intensity");
         }
         // (A lamp that is the sun stands and shines by the same cycle.)
         let sun = t
@@ -324,7 +325,7 @@ fn daylight(save: &mut Map) {
             t.remove("pos");
             let p = t.get_mut("properties").and_then(Value::as_object_mut);
             let p = p.expect("properties");
-            for key in ["colour", "intensity", "spot_yaw", "spot_pitch"] {
+            for key in ["spot_yaw", "spot_pitch"] {
                 p.remove(key);
             }
         }
