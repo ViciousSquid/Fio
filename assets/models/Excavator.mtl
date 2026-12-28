@@ -1,0 +1,55 @@
+# Excavator, worn paint
+newmtl Metal_Yellow
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.12 0.12 0.12
+Ns 18
+d 1
+illum 2
+map_Kd Excavator_Metal_Yellow.png
+
+newmtl Metal_Black
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.08 0.08 0.08
+Ns 10
+d 1
+illum 2
+map_Kd Excavator_Metal_Black.png
+
+newmtl Metal_Dark_Shiney
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.25 0.25 0.25
+Ns 40
+d 1
+illum 2
+map_Kd Excavator_Metal_Dark_Shiney.png
+
+newmtl Metal_Polished
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.6 0.6 0.6
+Ns 120
+d 1
+illum 2
+map_Kd Excavator_Metal_Polished.png
+
+newmtl Glass
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.35 0.35 0.35
+Ns 90
+d 1
+illum 2
+map_Kd Excavator_Glass.png
+
+newmtl Light_Emission_White
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.2 0.2 0.2
+Ns 40
+d 1
+illum 2
+map_Kd Excavator_Light_Emission_White.png
+

@@ -1,0 +1,18 @@
+newmtl Library_Planter_white
+Kd 0.860 0.850 0.820
+Pr 0.55
+Pm 0
+map_Kd Library_Planter_White.png
+
+newmtl Library_Planter_foot
+Kd 0.100 0.090 0.080
+Pr 0.80
+Pm 0
+map_Kd Library_Planter_White.png
+
+newmtl Library_Planter_soil
+Kd 0.800 0.800 0.800
+Pr 0.95
+Pm 0
+map_Kd 1970s/planting_soil.png
+

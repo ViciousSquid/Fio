@@ -1,0 +1,3 @@
+newmtl knit_zigzag
+Kd 1 1 1
+map_Kd ../../../textures/1970s/knit_zigzag.png

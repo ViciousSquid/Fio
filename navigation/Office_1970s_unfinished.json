@@ -1,0 +1,4998 @@
+{
+ "version": 1,
+ "meshes": [
+  {
+   "id": "7e6ef01d-9351-5cf7-847a-8d437a379b36",
+   "name": "The whole building",
+   "colour": [
+    255,
+    140,
+    40
+   ],
+   "visible": true,
+   "used_by": "human",
+   "wide": 56.0,
+   "tall": 104.0,
+   "step_up": 18.0,
+   "nodes": [
+    {
+     "id": "a69009f4-fc74-57f0-b25d-c6b06bc852e1",
+     "name": "Atrium, middle",
+     "pos": [
+      -200.0,
+      16.0,
+      1860.0
+     ]
+    },
+    {
+     "id": "f8dd01fb-b8c6-59f0-b639-1836386404b0",
+     "name": "Atrium, by the stairs",
+     "pos": [
+      -172.0,
+      16.0,
+      1500.0
+     ]
+    },
+    {
+     "id": "d3c21bb7-10e4-58aa-8dd1-8670e7d32b92",
+     "name": "Atrium stairs, foot",
+     "pos": [
+      -69.0,
+      16.0,
+      1473.0
+     ]
+    },
+    {
+     "id": "5716b94b-354b-5229-b262-da2afec79753",
+     "name": "Atrium, before lift E0",
+     "pos": [
+      160.0,
+      16.0,
+      1366.0
+     ]
+    },
+    {
+     "id": "afb913e1-004a-5c07-982f-4c61a942edd0",
+     "name": "Atrium, north room",
+     "pos": [
+      52.0,
+      16.0,
+      1190.0
+     ]
+    },
+    {
+     "id": "735b5e5a-51dc-5810-8e7d-174d415b2623",
+     "name": "",
+     "pos": [
+      56.0,
+      16.0,
+      1330.0
+     ]
+    },
+    {
+     "id": "63c2f338-cc52-555e-ba83-d86790ed2e49",
+     "name": "Atrium, before lift E1",
+     "pos": [
+      234.0,
+      16.0,
+      1509.0
+     ]
+    },
+    {
+     "id": "d00026c5-9fb8-537a-93b3-8cbef8017d4c",
+     "name": "Atrium, west side",
+     "pos": [
+      -940.0,
+      16.0,
+      1440.0
+     ]
+    },
+    {
+     "id": "5f1d1ab0-e49c-59a8-8a57-9cb575a6b09b",
+     "name": "Garden room steps, top",
+     "pos": [
+      -900.0,
+      16.0,
+      1150.0
+     ]
+    },
+    {
+     "id": "2a0dd0f2-ccd1-5c4e-bc74-0ebb2bf3754f",
+     "name": "",
+     "pos": [
+      -560.0,
+      16.0,
+      1700.0
+     ]
+    },
+    {
+     "id": "3dcd037e-b702-511c-8421-2b5ecfddad6c",
+     "name": "Atrium, doors to the garden",
+     "pos": [
+      30.0,
+      16.0,
+      2110.0
+     ]
+    },
+    {
+     "id": "78a3ea72-be38-5ab9-b499-65a43e2b9055",
+     "name": "",
+     "pos": [
+      165.0,
+      16.0,
+      1885.0
+     ]
+    },
+    {
+     "id": "9ccb022f-a958-5f98-805b-5bf2182904a8",
+     "name": "",
+     "pos": [
+      -365.0,
+      16.0,
+      2130.0
+     ]
+    },
+    {
+     "id": "df5a2cb7-956d-5bc7-a728-df42d6943c3f",
+     "name": "",
+     "pos": [
+      -390.0,
+      16.0,
+      2340.0
+     ]
+    },
+    {
+     "id": "4fbe4658-ac68-592c-a366-f1690e95873d",
+     "name": "Atrium, before lift W1",
+     "pos": [
+      -588,
+      16.0,
+      2100
+     ]
+    },
+    {
+     "id": "25c68be2-30e6-554e-bbc8-a2bd59cdcdd8",
+     "name": "Atrium, before lift W0",
+     "pos": [
+      -752.0,
+      16.0,
+      2010.0
+     ]
+    },
+    {
+     "id": "e71253e0-e448-54cf-bf13-72b73d6c6fd8",
+     "name": "",
+     "pos": [
+      -470.0,
+      16.0,
+      2455.0
+     ]
+    },
+    {
+     "id": "a30af554-2870-5521-9867-53687c56989b",
+     "name": "Front corridor west, by the atrium",
+     "pos": [
+      -640.0,
+      16.3,
+      2440.0
+     ]
+    },
+    {
+     "id": "dcf31101-4c8d-5a41-9a1d-8a8c026280be",
+     "name": "Front corridor west, crossing",
+     "pos": [
+      -804.0,
+      16.0,
+      2660.0
+     ]
+    },
+    {
+     "id": "79c5d551-829f-5037-94ad-a55f11622ab4",
+     "name": "Front corridor west, data prep doors",
+     "pos": [
+      -1080.0,
+      16.0,
+      2756.0
+     ]
+    },
+    {
+     "id": "f5a7a243-72c1-5535-b343-c309b8430b02",
+     "name": "",
+     "pos": [
+      -1454.0,
+      16.0,
+      3069.0
+     ]
+    },
+    {
+     "id": "0c558b5b-1034-5db1-98aa-5fb51533cefe",
+     "name": "Front corridor west, end",
+     "pos": [
+      -1790.0,
+      16.0,
+      3264.0
+     ]
+    },
+    {
+     "id": "ebd0aab8-6862-56f4-8241-bc14e1e7df19",
+     "name": "",
+     "pos": [
+      -1980.0,
+      15.8,
+      2980.0
+     ]
+    },
+    {
+     "id": "2807de23-f98e-579e-8566-06c81d94592b",
+     "name": "Break room",
+     "pos": [
+      -2030.0,
+      15.8,
+      2870.0
+     ]
+    },
+    {
+     "id": "0a408211-ac4d-55b0-9eeb-2629a0fe193b",
+     "name": "Break room, by the pit",
+     "pos": [
+      -2150.0,
+      15.8,
+      2740.0
+     ]
+    },
+    {
+     "id": "aaec4acd-25c4-5962-b1e9-8f80b43c6939",
+     "name": "Data prep, by the side door",
+     "pos": [
+      -962.0,
+      16.0,
+      2434.0
+     ]
+    },
+    {
+     "id": "f48b5ea7-1fbc-52c0-b994-115bedf2d5b3",
+     "name": "Data prep, inside the doors",
+     "pos": [
+      -1130.0,
+      16.0,
+      2620.0
+     ]
+    },
+    {
+     "id": "715486da-f245-588a-94b6-1744d54331ca",
+     "name": "Data prep",
+     "pos": [
+      -1260.0,
+      16.0,
+      2572.0
+     ]
+    },
+    {
+     "id": "342ffc71-3c95-5c72-9607-b5f0bfb55254",
+     "name": "",
+     "pos": [
+      484.0,
+      16.0,
+      1796.0
+     ]
+    },
+    {
+     "id": "de43e022-3785-5a29-aa07-50ebe5c3d096",
+     "name": "Front corridor east, by the atrium",
+     "pos": [
+      500.0,
+      16.0,
+      1660.0
+     ]
+    },
+    {
+     "id": "5ba6e51d-9d73-55ac-938d-a9c2fd56b809",
+     "name": "",
+     "pos": [
+      640.0,
+      16.0,
+      1560.0
+     ]
+    },
+    {
+     "id": "b963297a-e620-5f9c-8a4b-2cb1967e8452",
+     "name": "Front corridor east, open plan doors",
+     "pos": [
+      964.0,
+      16.0,
+      1324.0
+     ]
+    },
+    {
+     "id": "a3821413-8f61-5696-aedb-72476ded0777",
+     "name": "Front corridor east, crossing",
+     "pos": [
+      905.0,
+      16.0,
+      1712.0
+     ]
+    },
+    {
+     "id": "e6d59104-4178-5085-9663-f34a912e174f",
+     "name": "Open plan, south doors",
+     "pos": [
+      900.0,
+      16.0,
+      1220.0
+     ]
+    },
+    {
+     "id": "3c85368d-6e01-58a8-903c-8066bf1335f2",
+     "name": "",
+     "pos": [
+      1300.0,
+      16.0,
+      1100.0
+     ]
+    },
+    {
+     "id": "58129bf2-9aeb-55f6-9f4a-975035fa9264",
+     "name": "Front corridor east, north doors",
+     "pos": [
+      1727.0,
+      16.0,
+      785.0
+     ]
+    },
+    {
+     "id": "b79b7585-69b6-5532-a75d-1b963b4e541a",
+     "name": "Open plan, north doors",
+     "pos": [
+      1650.0,
+      16.0,
+      690.0
+     ]
+    },
+    {
+     "id": "7205d835-8f9f-56c5-b85b-ae2360484f4a",
+     "name": "Front corridor east, end",
+     "pos": [
+      2040.0,
+      16.0,
+      700.0
+     ]
+    },
+    {
+     "id": "73b0ad57-b0a1-5bae-932d-70fe5577a499",
+     "name": "",
+     "pos": [
+      1452.0,
+      16.0,
+      552.0
+     ]
+    },
+    {
+     "id": "ce8ff583-19a1-5d01-8dfa-1b7f6de6d4a2",
+     "name": "Open plan, by the offices",
+     "pos": [
+      1430.0,
+      16.0,
+      340.0
+     ]
+    },
+    {
+     "id": "3f910415-d07c-527b-babc-674b53fb42f0",
+     "name": "",
+     "pos": [
+      1215.0,
+      16.0,
+      240.0
+     ]
+    },
+    {
+     "id": "4aec4dee-a07a-519c-8f33-0981c229e522",
+     "name": "",
+     "pos": [
+      1175.0,
+      16.0,
+      130.0
+     ]
+    },
+    {
+     "id": "02b4497c-0788-59b2-b779-4adf382ac9e3",
+     "name": "Open plan, north end",
+     "pos": [
+      1200.0,
+      16.0,
+      60.0
+     ]
+    },
+    {
+     "id": "4358d578-33df-5f61-91f1-7e68fb5e23ca",
+     "name": "Winter garden, atrium doors",
+     "pos": [
+      40.0,
+      17.8,
+      2300.0
+     ]
+    },
+    {
+     "id": "a9a4b524-3673-567f-b29a-2199b38fa5d8",
+     "name": "Winter garden",
+     "pos": [
+      40.0,
+      17.8,
+      2557.0
+     ]
+    },
+    {
+     "id": "6c4fa928-07df-5800-b60c-27c661acc75e",
+     "name": "Winter garden, doors to the halls",
+     "pos": [
+      40.0,
+      17.8,
+      2650.0
+     ]
+    },
+    {
+     "id": "a165a6d5-9a21-518f-81bc-d9c2c54fcd1f",
+     "name": "Winter garden, west",
+     "pos": [
+      -212.0,
+      16.0,
+      2628.0
+     ]
+    },
+    {
+     "id": "f662beb6-bfe8-516e-a563-1682eb614b98",
+     "name": "Winter garden, west side door",
+     "pos": [
+      -560.0,
+      16.0,
+      2660.0
+     ]
+    },
+    {
+     "id": "9928d2ed-23d9-5022-8e7b-565231f273dd",
+     "name": "Way from the garden to the west corridor",
+     "pos": [
+      -690.0,
+      16.0,
+      2542.0
+     ]
+    },
+    {
+     "id": "b752c213-0d64-51b2-b921-cdc2488bc130",
+     "name": "Winter garden, east side door",
+     "pos": [
+      562.0,
+      16.0,
+      2690.0
+     ]
+    },
+    {
+     "id": "0f2e68c3-b586-5865-b85b-0d364d363b10",
+     "name": "Desert garden",
+     "pos": [
+      370.0,
+      16.7,
+      2490.0
+     ]
+    },
+    {
+     "id": "6d628b5b-8483-5beb-bbc5-badb7aca202e",
+     "name": "",
+     "pos": [
+      372.0,
+      16.7,
+      2330.0
+     ]
+    },
+    {
+     "id": "c7413c2b-1d81-5e0d-90bf-230a7df14f05",
+     "name": "",
+     "pos": [
+      212.0,
+      16.7,
+      2548.0
+     ]
+    },
+    {
+     "id": "e845ce73-3673-516e-8379-ec10d3937493",
+     "name": "",
+     "pos": [
+      420.0,
+      16.7,
+      2570.0
+     ]
+    },
+    {
+     "id": "89268411-b0aa-58a8-9578-78cd56238684",
+     "name": "Winter garden, east",
+     "pos": [
+      454.0,
+      16.7,
+      2310.0
+     ]
+    },
+    {
+     "id": "5fc6ae7f-ff06-5893-9458-bd21297688ee",
+     "name": "",
+     "pos": [
+      620.0,
+      16.7,
+      2150.0
+     ]
+    },
+    {
+     "id": "1f707c55-c308-5f2e-9ff3-f4785756176f",
+     "name": "Halls, west side door",
+     "pos": [
+      -560.0,
+      16.0,
+      2850.0
+     ]
+    },
+    {
+     "id": "c9b54367-01bd-5626-9738-6cf20f17c5b1",
+     "name": "Halls, under the west gallery",
+     "pos": [
+      -540.0,
+      16.0,
+      3018.0
+     ]
+    },
+    {
+     "id": "7d016d0b-87ad-57bf-a22c-27939001e291",
+     "name": "",
+     "pos": [
+      -556.0,
+      16.0,
+      3560.0
+     ]
+    },
+    {
+     "id": "1a2eb4b9-a8a3-5b32-b9c2-78a80c49c2b9",
+     "name": "",
+     "pos": [
+      -430.0,
+      16.0,
+      3642.0
+     ]
+    },
+    {
+     "id": "83746cb9-64f6-55b8-9621-1c3906196dfd",
+     "name": "",
+     "pos": [
+      -36.0,
+      16.0,
+      3644.0
+     ]
+    },
+    {
+     "id": "97a7db67-c863-5574-83e7-cc74e7e6ce89",
+     "name": "Halls, middle doors",
+     "pos": [
+      8.0,
+      16.0,
+      2850.0
+     ]
+    },
+    {
+     "id": "c40fcfae-fd0b-58f8-8fa4-a44a760962f9",
+     "name": "",
+     "pos": [
+      8.0,
+      16.0,
+      3030.0
+     ]
+    },
+    {
+     "id": "b31f9ab9-0f59-5978-a23c-a0bc4bfb93ea",
+     "name": "Halls, middle",
+     "pos": [
+      8.0,
+      16.0,
+      3250.0
+     ]
+    },
+    {
+     "id": "cc151ad8-a552-514e-856b-129e49be013b",
+     "name": "Halls, stairs to the west gallery",
+     "pos": [
+      -139.0,
+      16.0,
+      3046.0
+     ]
+    },
+    {
+     "id": "54c79940-8a86-53db-ae19-133af69e8e3c",
+     "name": "",
+     "pos": [
+      -10.0,
+      16.0,
+      3770.0
+     ]
+    },
+    {
+     "id": "8291aa37-c6d8-568c-94be-119f3dcbc399",
+     "name": "",
+     "pos": [
+      -228.0,
+      16.0,
+      3838.0
+     ]
+    },
+    {
+     "id": "0420e7c5-97c1-5d29-9f2b-0126428b9fb5",
+     "name": "",
+     "pos": [
+      226.0,
+      16.0,
+      3850.0
+     ]
+    },
+    {
+     "id": "49dbe699-0545-5545-8dfd-915707f155bc",
+     "name": "Halls, west end",
+     "pos": [
+      -300.0,
+      16.0,
+      3910.0
+     ]
+    },
+    {
+     "id": "a436c93e-55d9-58ad-bedc-f7ccf9eab27d",
+     "name": "",
+     "pos": [
+      -564.0,
+      16.0,
+      3940.0
+     ]
+    },
+    {
+     "id": "efcfbda5-76f3-529d-883a-0f17bb3e0674",
+     "name": "Halls, east end",
+     "pos": [
+      300.0,
+      16.0,
+      3910.0
+     ]
+    },
+    {
+     "id": "069c9380-4454-5ed5-955a-3b9c3f1fc0dc",
+     "name": "Halls, east side door",
+     "pos": [
+      560.0,
+      16.0,
+      2850.0
+     ]
+    },
+    {
+     "id": "6218c686-d09d-57ab-b022-2818b2e97f08",
+     "name": "",
+     "pos": [
+      596.0,
+      16.0,
+      3400.0
+     ]
+    },
+    {
+     "id": "760c419f-20d5-53c6-b600-c63bba9933cd",
+     "name": "",
+     "pos": [
+      596.0,
+      16.0,
+      3900.0
+     ]
+    },
+    {
+     "id": "ec24ed55-67c0-55ed-90ba-472be99089aa",
+     "name": "",
+     "pos": [
+      480.0,
+      16.0,
+      3985.0
+     ]
+    },
+    {
+     "id": "6d9d3f3b-ef92-5fb5-b8cd-c7b7ca2b1b2e",
+     "name": "Control room, west doors",
+     "pos": [
+      -590.0,
+      16.0,
+      4120.0
+     ]
+    },
+    {
+     "id": "59f35c42-9533-55fd-8a5a-738c971c7811",
+     "name": "Control room, east door",
+     "pos": [
+      480.0,
+      16.0,
+      4120.0
+     ]
+    },
+    {
+     "id": "d5a85f84-f71f-5383-b330-a8111410effa",
+     "name": "",
+     "pos": [
+      468.0,
+      16.0,
+      4200.0
+     ]
+    },
+    {
+     "id": "d5bc0e8d-d9b7-5e7d-8b68-6549850493d1",
+     "name": "",
+     "pos": [
+      -560.0,
+      16.0,
+      4215.0
+     ]
+    },
+    {
+     "id": "00a3bc2e-2d95-593b-95b8-b925f453f486",
+     "name": "Control room, front",
+     "pos": [
+      0.0,
+      16.0,
+      4215.0
+     ]
+    },
+    {
+     "id": "241a908e-4a7a-5e13-91a7-b12f37a4d92b",
+     "name": "",
+     "pos": [
+      232.0,
+      16.0,
+      4252.0
+     ]
+    },
+    {
+     "id": "e4070200-33f8-5bab-93d6-fa4556d054e6",
+     "name": "Control room, before the screen wall",
+     "pos": [
+      60.0,
+      16.0,
+      4330.0
+     ]
+    },
+    {
+     "id": "85ed0906-ca37-5543-8a27-664bf28d2672",
+     "name": "",
+     "pos": [
+      410.0,
+      16.0,
+      4325.0
+     ]
+    },
+    {
+     "id": "4b3ea978-e7b2-5e71-b079-e16d99245cc3",
+     "name": "",
+     "pos": [
+      -560.0,
+      16.0,
+      4380.0
+     ]
+    },
+    {
+     "id": "d449c646-3bc3-594b-bc99-8d4ceb8ca76a",
+     "name": "Control room, middle of the desks",
+     "pos": [
+      -70.0,
+      16.0,
+      4970.0
+     ]
+    },
+    {
+     "id": "407b7c26-beba-590f-b016-dbc8e63a5fd0",
+     "name": "",
+     "pos": [
+      -560.0,
+      16.0,
+      4970.0
+     ]
+    },
+    {
+     "id": "98a92a9e-03af-5fdd-9d4c-18f7d36ffdc6",
+     "name": "",
+     "pos": [
+      400.0,
+      16.0,
+      4970.0
+     ]
+    },
+    {
+     "id": "fd194851-97b5-540f-bc34-1b5391456384",
+     "name": "",
+     "pos": [
+      400.0,
+      16.0,
+      5230.0
+     ]
+    },
+    {
+     "id": "17a5d739-000c-5caa-a150-64b666be957c",
+     "name": "Control room, back",
+     "pos": [
+      -70.0,
+      16.0,
+      5230.0
+     ]
+    },
+    {
+     "id": "ec3c8d2c-0399-5b65-88de-a700c97e2469",
+     "name": "",
+     "pos": [
+      -560.0,
+      16.0,
+      5230.0
+     ]
+    },
+    {
+     "id": "85c86b1e-fbdb-5637-9c3b-b8f7d94dd125",
+     "name": "Control room, stairs to the east gallery",
+     "pos": [
+      0.0,
+      16.0,
+      5470.0
+     ]
+    },
+    {
+     "id": "fa709bb0-9a04-59b1-af0a-f7af101957d9",
+     "name": "",
+     "pos": [
+      400.0,
+      16.0,
+      5760.0
+     ]
+    },
+    {
+     "id": "4a5fe7a5-f7b3-5def-bea3-d64bf5d1c024",
+     "name": "Control room, far end",
+     "pos": [
+      -50.0,
+      16.0,
+      5760.0
+     ]
+    },
+    {
+     "id": "27151f61-ef4a-55dd-a31c-1dcac5c9d265",
+     "name": "",
+     "pos": [
+      -560.0,
+      16.0,
+      5760.0
+     ]
+    },
+    {
+     "id": "2ee69e02-2e2c-5c46-96ad-9c4cda95dfa4",
+     "name": "Corridor west",
+     "pos": [
+      -830.0,
+      16.0,
+      3000.0
+     ]
+    },
+    {
+     "id": "98ffefa1-8dfd-59f1-8c60-11efc9c60838",
+     "name": "Corridor west, offices branch",
+     "pos": [
+      -840.0,
+      16.0,
+      3880.0
+     ]
+    },
+    {
+     "id": "eb9b2c5a-7f88-52e0-8e58-b1d3819abdfb",
+     "name": "",
+     "pos": [
+      -1110.0,
+      16.0,
+      3890.0
+     ]
+    },
+    {
+     "id": "2fe53170-90ad-5428-a89a-aa52a38c7878",
+     "name": "Offices west, by W26",
+     "pos": [
+      -1565.0,
+      16.0,
+      3900.0
+     ]
+    },
+    {
+     "id": "5e0aa453-17a4-5bf3-8d16-52820d6627fd",
+     "name": "Offices west, by W24",
+     "pos": [
+      -2092.0,
+      16.0,
+      3900.0
+     ]
+    },
+    {
+     "id": "f1389a3d-3b88-5220-bba4-9e887ca3d2d0",
+     "name": "Office W26",
+     "pos": [
+      -1565.0,
+      16.0,
+      4070.0
+     ]
+    },
+    {
+     "id": "9448fbea-1f32-5464-be7c-fbf5b43ca125",
+     "name": "Office W24",
+     "pos": [
+      -2092.0,
+      16.0,
+      4070.0
+     ]
+    },
+    {
+     "id": "2a4e71c9-721a-598c-8ddf-52d01395ac4a",
+     "name": "Corridor west, south end",
+     "pos": [
+      -1090.0,
+      16.0,
+      5060.0
+     ]
+    },
+    {
+     "id": "d951690c-2e87-5e63-9cc7-b54a80e509dc",
+     "name": "Cleaners' room west",
+     "pos": [
+      -1070.0,
+      16.0,
+      5250.0
+     ]
+    },
+    {
+     "id": "10935247-fc4e-5afd-a899-66d793300541",
+     "name": "Service corridor west, car park lift",
+     "pos": [
+      -1716.0,
+      16.0,
+      5080.0
+     ]
+    },
+    {
+     "id": "98a96a05-c3d2-5e55-80c3-6ff3b589aae3",
+     "name": "Service corridor west, stairs door",
+     "pos": [
+      -1932.0,
+      16.0,
+      5084.0
+     ]
+    },
+    {
+     "id": "f995b8bf-b44e-53ed-9444-646295f36b10",
+     "name": "Stairs west, top landing",
+     "pos": [
+      -1932.0,
+      16.0,
+      5250.0
+     ]
+    },
+    {
+     "id": "460a41f7-e18f-5a49-b5c9-a47457e37869",
+     "name": "",
+     "pos": [
+      -2200.0,
+      16.0,
+      5280.0
+     ]
+    },
+    {
+     "id": "6693c217-9f57-51cf-808c-a52c588d49ce",
+     "name": "",
+     "pos": [
+      -840.0,
+      16.0,
+      5060.0
+     ]
+    },
+    {
+     "id": "487cd4a6-9063-5a9c-8600-3309137091f9",
+     "name": "",
+     "pos": [
+      -840.0,
+      16.0,
+      5560.0
+     ]
+    },
+    {
+     "id": "f7fc53f7-cf92-5166-bb78-409b14041022",
+     "name": "",
+     "pos": [
+      -1335.0,
+      16.0,
+      5560.0
+     ]
+    },
+    {
+     "id": "205bbe2b-abeb-5a8f-8647-cdb5665178a2",
+     "name": "Link corridor, basement lift",
+     "pos": [
+      -1335.0,
+      16.0,
+      6720.0
+     ]
+    },
+    {
+     "id": "b992b928-5722-5c8c-954e-f64d7064438f",
+     "name": "Corridor east, by the garden",
+     "pos": [
+      820.0,
+      17.8,
+      1960.0
+     ]
+    },
+    {
+     "id": "eb370681-3b67-572f-a839-ae810fad0296",
+     "name": "",
+     "pos": [
+      1080.0,
+      16.0,
+      1735.0
+     ]
+    },
+    {
+     "id": "e44b07c6-da8f-5c1f-aed5-128db5f21347",
+     "name": "Corridor east, library doors",
+     "pos": [
+      1080.0,
+      16.0,
+      2050.0
+     ]
+    },
+    {
+     "id": "c1c7cf8b-17b8-54e2-9a67-e65bfb1370e8",
+     "name": "Corridor east, anteroom doors",
+     "pos": [
+      1100.0,
+      16.0,
+      2590.0
+     ]
+    },
+    {
+     "id": "325ab195-b5ec-5506-b74f-b6855845a2a3",
+     "name": "",
+     "pos": [
+      850.0,
+      17.8,
+      2700.0
+     ]
+    },
+    {
+     "id": "c3931250-f5e0-5b23-aa9d-e52a5f83aa83",
+     "name": "",
+     "pos": [
+      1070.0,
+      16.0,
+      2800.0
+     ]
+    },
+    {
+     "id": "3dfeaf19-7fbb-5615-8c32-e3c45b5db214",
+     "name": "Corridor east, boardroom crossing",
+     "pos": [
+      844.0,
+      16.0,
+      2960.0
+     ]
+    },
+    {
+     "id": "3e39ba0d-ca98-5d4c-bcdd-e65192f8a49d",
+     "name": "",
+     "pos": [
+      1060.0,
+      16.0,
+      2985.0
+     ]
+    },
+    {
+     "id": "e5f9e45e-663f-59ce-903c-28114cd7040a",
+     "name": "Boardroom lobby",
+     "pos": [
+      1313.0,
+      16.0,
+      2990.0
+     ]
+    },
+    {
+     "id": "c107f8a5-4860-5290-b3b2-36439c5b661d",
+     "name": "",
+     "pos": [
+      1630.0,
+      16.0,
+      2920.0
+     ]
+    },
+    {
+     "id": "aba79cbc-056d-55d0-9be6-44b513806cc3",
+     "name": "Boardroom, inside the door",
+     "pos": [
+      1313.0,
+      16.0,
+      3190.0
+     ]
+    },
+    {
+     "id": "8f2b9c8a-3136-5754-aa36-3d3d98271c31",
+     "name": "Boardroom",
+     "pos": [
+      1684.0,
+      16.0,
+      3284.0
+     ]
+    },
+    {
+     "id": "a744cf9c-374f-5b12-9fd4-08bca0e3adf4",
+     "name": "Corridor east, systems office doors",
+     "pos": [
+      844.0,
+      16.0,
+      3830.0
+     ]
+    },
+    {
+     "id": "06e4f86f-91f1-53e5-95ec-5d50aa54a5d8",
+     "name": "Corridor east, systems office side door",
+     "pos": [
+      844.0,
+      16.0,
+      4206.0
+     ]
+    },
+    {
+     "id": "ddbf9dc4-0680-55d4-b72d-6900142d9e41",
+     "name": "Systems office, main doors",
+     "pos": [
+      1010.0,
+      16.0,
+      3830.0
+     ]
+    },
+    {
+     "id": "25c25f46-a782-5fa6-a934-35a768cc081e",
+     "name": "Systems office, side door",
+     "pos": [
+      1080.0,
+      16.0,
+      4262.0
+     ]
+    },
+    {
+     "id": "115a9d6b-d311-5b45-aa83-028cd877158c",
+     "name": "",
+     "pos": [
+      1020.0,
+      16.0,
+      4240.0
+     ]
+    },
+    {
+     "id": "8858ac51-2c8d-52b1-884c-cdddefb3bc29",
+     "name": "Systems office",
+     "pos": [
+      1620.0,
+      16.0,
+      4260.0
+     ]
+    },
+    {
+     "id": "fbf4db77-6245-5c2d-9ced-b36d821df879",
+     "name": "Corridor east, offices branch",
+     "pos": [
+      844.0,
+      16.0,
+      4764.0
+     ]
+    },
+    {
+     "id": "d0dbc85d-ce9a-57b5-9fe0-3b95598e00d7",
+     "name": "",
+     "pos": [
+      1132.0,
+      16.0,
+      4764.0
+     ]
+    },
+    {
+     "id": "18eef499-7c3e-527b-a36c-e3ad897e8d05",
+     "name": "Offices east, by E11",
+     "pos": [
+      1541.0,
+      16.0,
+      4764.0
+     ]
+    },
+    {
+     "id": "a3520eb4-651f-551a-819a-79bd8b447eca",
+     "name": "Offices east, end",
+     "pos": [
+      1805.0,
+      16.0,
+      4764.0
+     ]
+    },
+    {
+     "id": "abc34db6-ec10-53e4-af1a-515e5a0da8bf",
+     "name": "Office E11",
+     "pos": [
+      1541.0,
+      16.0,
+      4570.0
+     ]
+    },
+    {
+     "id": "6e351973-b41d-5498-9505-e93f30e0e98a",
+     "name": "Corridor east, south end",
+     "pos": [
+      1090.0,
+      16.0,
+      5320.0
+     ]
+    },
+    {
+     "id": "628c9048-97c3-5385-b495-183e393dc047",
+     "name": "Cleaners' room east",
+     "pos": [
+      1083.0,
+      16.0,
+      5500.0
+     ]
+    },
+    {
+     "id": "f0703f08-304d-5e75-910c-aa15c951b8b0",
+     "name": "Service corridor east",
+     "pos": [
+      1388.0,
+      16.0,
+      5320.0
+     ]
+    },
+    {
+     "id": "59b093a8-e857-5629-a8b7-905d5bc684fa",
+     "name": "Service corridor east, stairs door",
+     "pos": [
+      1932.0,
+      16.0,
+      5324.0
+     ]
+    },
+    {
+     "id": "3a2aa6e6-3e79-564a-87c7-a81664c39f63",
+     "name": "Stairs east, top landing",
+     "pos": [
+      1932.0,
+      16.0,
+      5500.0
+     ]
+    },
+    {
+     "id": "ffee9a01-450a-5f3a-9934-c57150887adf",
+     "name": "",
+     "pos": [
+      2200.0,
+      16.0,
+      5540.0
+     ]
+    },
+    {
+     "id": "4c9fce62-4c89-5ddc-b72c-bf9c665e75c5",
+     "name": "Anteroom",
+     "pos": [
+      1320.0,
+      16.0,
+      2590.0
+     ]
+    },
+    {
+     "id": "2ed1ad53-c593-5fc8-b55b-bd4eb4740ea2",
+     "name": "",
+     "pos": [
+      1420.0,
+      16.0,
+      2596.0
+     ]
+    },
+    {
+     "id": "7d215f3c-9073-5251-aaf4-f3e43b8a6586",
+     "name": "",
+     "pos": [
+      1452.0,
+      16.0,
+      2724.0
+     ]
+    },
+    {
+     "id": "5e39d8c0-3cc6-5224-8ecf-b5a49682ed84",
+     "name": "Anteroom, director's door",
+     "pos": [
+      1650.0,
+      16.0,
+      2706.0
+     ]
+    },
+    {
+     "id": "49cb1893-a607-5f8f-9d81-1b724b90e089",
+     "name": "Director's office",
+     "pos": [
+      1800.0,
+      16.0,
+      2690.0
+     ]
+    },
+    {
+     "id": "b95cbdee-c61f-5a78-a7be-87667e6be2e2",
+     "name": "Library, inside the doors",
+     "pos": [
+      1350.0,
+      16.0,
+      2052.0
+     ]
+    },
+    {
+     "id": "654c4f1e-9679-5719-82b5-692d0461fc1b",
+     "name": "Library, reading room",
+     "pos": [
+      1850.0,
+      16.0,
+      2052.0
+     ]
+    },
+    {
+     "id": "1d95f7ea-f38d-5a0f-b69c-3118e3b85f9b",
+     "name": "Library, by the round shelves",
+     "pos": [
+      1915.0,
+      16.0,
+      1806.0
+     ]
+    },
+    {
+     "id": "ffd607e5-c114-5d34-8748-1de3f78d2c08",
+     "name": "Library stairs, foot",
+     "pos": [
+      1964.0,
+      16.0,
+      1484.0
+     ]
+    },
+    {
+     "id": "59633943-abaf-5b32-b549-4fe4db7b27ac",
+     "name": "Library, south bay",
+     "pos": [
+      2052.0,
+      16.0,
+      2180.0
+     ]
+    },
+    {
+     "id": "10446222-70ab-519c-b512-3eb010fa10be",
+     "name": "",
+     "pos": [
+      2290.0,
+      16.0,
+      2150.0
+     ]
+    },
+    {
+     "id": "70e59e8d-c807-5994-92dc-c9de6ae309b2",
+     "name": "Library, upper floor, stairs",
+     "pos": [
+      2470.0,
+      152.0,
+      1395.0
+     ]
+    },
+    {
+     "id": "44b8d190-f7de-5545-9110-0d9564997fc6",
+     "name": "",
+     "pos": [
+      2670.0,
+      160.0,
+      1560.0
+     ]
+    },
+    {
+     "id": "ef335ce0-2c9d-5f95-bc8f-dbe5430d40cc",
+     "name": "Library, upper floor",
+     "pos": [
+      2736.0,
+      160.0,
+      1800.0
+     ]
+    },
+    {
+     "id": "c42287cc-482f-51dc-a4ff-f724df417a28",
+     "name": "",
+     "pos": [
+      2652.0,
+      160.0,
+      2092.0
+     ]
+    },
+    {
+     "id": "1b8f38b4-8c96-5169-add6-de9eb4863ba1",
+     "name": "",
+     "pos": [
+      2460.0,
+      160.0,
+      2240.0
+     ]
+    },
+    {
+     "id": "41297601-f093-5f5b-b865-3b8f18de79ff",
+     "name": "",
+     "pos": [
+      2250.0,
+      160.0,
+      2272.0
+     ]
+    },
+    {
+     "id": "7db9691b-bb95-55ab-99e7-f114828e3af9",
+     "name": "Library, upper floor, end",
+     "pos": [
+      2070.0,
+      160.0,
+      2200.0
+     ]
+    },
+    {
+     "id": "32d5af4f-e952-5dc2-8b20-fe2124f60ec0",
+     "name": "",
+     "pos": [
+      2050.0,
+      32.0,
+      1400.0
+     ]
+    },
+    {
+     "id": "aff045f2-60bb-5f17-a556-c5838ac01efa",
+     "name": "",
+     "pos": [
+      2160.0,
+      64.0,
+      1370.0
+     ]
+    },
+    {
+     "id": "f351add7-c179-5e64-81d4-b9a9d3073285",
+     "name": "",
+     "pos": [
+      2270.0,
+      96.0,
+      1355.0
+     ]
+    },
+    {
+     "id": "97237428-6e14-5531-bfc1-6ba843924c39",
+     "name": "",
+     "pos": [
+      2380.0,
+      128.0,
+      1370.0
+     ]
+    },
+    {
+     "id": "6e98f5b8-cbf2-54bb-88d1-ded02432a4a6",
+     "name": "First gallery, stairs from below",
+     "pos": [
+      130.0,
+      220.5,
+      1754.0
+     ]
+    },
+    {
+     "id": "bdea283f-084b-5b30-ae5d-77b940d405c5",
+     "name": "First gallery, east",
+     "pos": [
+      332.0,
+      208.0,
+      1770.0
+     ]
+    },
+    {
+     "id": "4a9a0bfa-f034-5a91-a85d-d3c591deca0a",
+     "name": "",
+     "pos": [
+      332.0,
+      208.0,
+      1636.0
+     ]
+    },
+    {
+     "id": "a9f648e2-5ed4-5cb4-b847-ebff80eff63d",
+     "name": "First gallery, north",
+     "pos": [
+      109.0,
+      208.0,
+      1362.0
+     ]
+    },
+    {
+     "id": "d760e2ca-2569-5bd4-9ba0-1f46d923f6bb",
+     "name": "First gallery, stairs up",
+     "pos": [
+      -40.0,
+      208.0,
+      1477.0
+     ]
+    },
+    {
+     "id": "b67714fe-043a-5ec8-998f-4326cc58fbb5",
+     "name": "First gallery, north room",
+     "pos": [
+      60.0,
+      208.0,
+      1180.0
+     ]
+    },
+    {
+     "id": "337a8b1b-ebfb-5e99-813d-a597cd8b3620",
+     "name": "",
+     "pos": [
+      116.0,
+      208.0,
+      1940.0
+     ]
+    },
+    {
+     "id": "769d47bd-2e9d-5584-9a96-dea9f90e4b0a",
+     "name": "",
+     "pos": [
+      -36.0,
+      208.0,
+      1964.0
+     ]
+    },
+    {
+     "id": "c10e515b-0498-5b89-a637-67117423fff2",
+     "name": "First gallery, middle",
+     "pos": [
+      -450.0,
+      208.0,
+      2323.0
+     ]
+    },
+    {
+     "id": "95f9ebdd-8515-5bab-960d-fc44f022b82b",
+     "name": "",
+     "pos": [
+      -548.0,
+      208.0,
+      2262.0
+     ]
+    },
+    {
+     "id": "ff575576-2586-5a1b-8b35-499ab52dae26",
+     "name": "",
+     "pos": [
+      -580.0,
+      208.0,
+      2090.0
+     ]
+    },
+    {
+     "id": "c4badeb9-b6c5-511e-a9d7-a9fdbbfa8607",
+     "name": "First gallery, west",
+     "pos": [
+      -836.0,
+      208.0,
+      1836.0
+     ]
+    },
+    {
+     "id": "a1031ee5-0adb-58b0-af9d-e18697666349",
+     "name": "First gallery, bridge to the garden room",
+     "pos": [
+      -1000.0,
+      208.0,
+      1780.0
+     ]
+    },
+    {
+     "id": "8ad5a965-3ef9-5114-8540-1228282ce67f",
+     "name": "Second gallery, stairs from below",
+     "pos": [
+      130.0,
+      396.5,
+      1754.0
+     ]
+    },
+    {
+     "id": "caa1447f-7f18-5b18-b413-5f3ee6711d22",
+     "name": "Second gallery, east",
+     "pos": [
+      332.0,
+      384.0,
+      1770.0
+     ]
+    },
+    {
+     "id": "0b2cc6f2-18ab-55bd-8a3e-4b96c9ad3f34",
+     "name": "",
+     "pos": [
+      332.0,
+      384.0,
+      1636.0
+     ]
+    },
+    {
+     "id": "e9da5f08-f348-5d5b-aee3-743b0fe38f7b",
+     "name": "Second gallery, north",
+     "pos": [
+      109.0,
+      384.0,
+      1362.0
+     ]
+    },
+    {
+     "id": "e33b2b03-e1be-5fb8-98da-dfd4df1841d0",
+     "name": "Second gallery, stairs up",
+     "pos": [
+      -40.0,
+      384.0,
+      1477.0
+     ]
+    },
+    {
+     "id": "c2bf119f-15aa-5390-a766-c058df5e7dc4",
+     "name": "Second gallery, north room",
+     "pos": [
+      60.0,
+      384.0,
+      1180.0
+     ]
+    },
+    {
+     "id": "12fbdc6e-bb9e-50ae-a697-4fc71d2cc812",
+     "name": "",
+     "pos": [
+      116.0,
+      384.0,
+      1940.0
+     ]
+    },
+    {
+     "id": "220c35cd-9069-5dd1-a593-db8b77deed76",
+     "name": "",
+     "pos": [
+      -36.0,
+      384.0,
+      1964.0
+     ]
+    },
+    {
+     "id": "2b4f0508-adbf-5b5c-84d9-2b73641e20be",
+     "name": "Second gallery, middle",
+     "pos": [
+      -450.0,
+      384.0,
+      2323.0
+     ]
+    },
+    {
+     "id": "523cb72a-8f85-5c15-96b1-3153d31a2f2e",
+     "name": "",
+     "pos": [
+      -548.0,
+      384.0,
+      2262.0
+     ]
+    },
+    {
+     "id": "a93c6e62-bce9-5716-ad74-b91346b53a76",
+     "name": "",
+     "pos": [
+      -580.0,
+      384.0,
+      2090.0
+     ]
+    },
+    {
+     "id": "1ffedff4-d85b-5991-b9ff-55b1f5fa1871",
+     "name": "Second gallery, west",
+     "pos": [
+      -836.0,
+      384.0,
+      1836.0
+     ]
+    },
+    {
+     "id": "43c38d08-8f16-5832-859a-3301ed182dd1",
+     "name": "Second gallery, bridge to the garden room",
+     "pos": [
+      -1000.0,
+      384.0,
+      1780.0
+     ]
+    },
+    {
+     "id": "53cf6f93-5849-5612-856d-7ba447433b3a",
+     "name": "Third gallery, stairs from below",
+     "pos": [
+      130.0,
+      572.5,
+      1754.0
+     ]
+    },
+    {
+     "id": "a27e0fac-0a19-530f-b475-ab87a3820d72",
+     "name": "Third gallery, east",
+     "pos": [
+      332.0,
+      560.0,
+      1770.0
+     ]
+    },
+    {
+     "id": "c7029ca0-18aa-569f-ac58-2971a966aad1",
+     "name": "",
+     "pos": [
+      332.0,
+      560.0,
+      1636.0
+     ]
+    },
+    {
+     "id": "84084dc2-6d06-54e5-9853-f862bf4b7e98",
+     "name": "Third gallery, north",
+     "pos": [
+      109.0,
+      560.0,
+      1362.0
+     ]
+    },
+    {
+     "id": "55ece5b2-0d7a-5611-9c5b-a8fdba788bb8",
+     "name": "Third gallery, stairs up",
+     "pos": [
+      -40.0,
+      560.0,
+      1477.0
+     ]
+    },
+    {
+     "id": "ad43b3c0-5719-5ec3-89f2-d377396c7b30",
+     "name": "Third gallery, north room",
+     "pos": [
+      60.0,
+      560.0,
+      1180.0
+     ]
+    },
+    {
+     "id": "768c7374-fd19-59c6-b0fd-b55a1f8990aa",
+     "name": "",
+     "pos": [
+      116.0,
+      560.0,
+      1940.0
+     ]
+    },
+    {
+     "id": "95cb359d-a280-5cb8-b20f-dc58b47dd041",
+     "name": "",
+     "pos": [
+      -36.0,
+      560.0,
+      1964.0
+     ]
+    },
+    {
+     "id": "f513abef-0d1d-5157-bc6b-6a4936d3907b",
+     "name": "Third gallery, middle",
+     "pos": [
+      -450.0,
+      560.0,
+      2323.0
+     ]
+    },
+    {
+     "id": "d0ea6cba-da67-5e08-972b-feef28398240",
+     "name": "",
+     "pos": [
+      -548.0,
+      560.0,
+      2262.0
+     ]
+    },
+    {
+     "id": "bb40ae09-d26b-5746-a05d-b8f54ea84fcb",
+     "name": "",
+     "pos": [
+      -580.0,
+      560.0,
+      2090.0
+     ]
+    },
+    {
+     "id": "c46781a5-5702-564a-898d-fd7f32dbbc83",
+     "name": "Third gallery, west",
+     "pos": [
+      -836.0,
+      560.0,
+      1836.0
+     ]
+    },
+    {
+     "id": "67bf3302-297b-5f3b-bc8c-c10b1edb1cb4",
+     "name": "Third gallery, bridge to the garden room",
+     "pos": [
+      -1000.0,
+      560.0,
+      1780.0
+     ]
+    },
+    {
+     "id": "3e55348c-dd43-5b2e-b31f-b3c233faa267",
+     "name": "Garden room, foot of the steps",
+     "pos": [
+      -1247.0,
+      -200.0,
+      637.0
+     ]
+    },
+    {
+     "id": "ebdc40bf-8dec-5ca2-a073-431efdefebdc",
+     "name": "",
+     "pos": [
+      -1356.0,
+      -200.0,
+      774.0
+     ]
+    },
+    {
+     "id": "a30f4edb-bba8-5c41-8c80-d3b2b9aaab1d",
+     "name": "Garden room",
+     "pos": [
+      -1764.0,
+      -200.0,
+      1148.0
+     ]
+    },
+    {
+     "id": "993a6d09-2207-53bb-bf1f-ef18bc0d2271",
+     "name": "Garden room, far end",
+     "pos": [
+      -1970.0,
+      -200.0,
+      1354.0
+     ]
+    },
+    {
+     "id": "b666529e-7cbb-532b-b186-82e001610ef8",
+     "name": "Garden room, far steps landing",
+     "pos": [
+      -2384.0,
+      -43.0,
+      1510.0
+     ]
+    },
+    {
+     "id": "4f3fc75c-7d9a-5810-91d2-f6b6b40eff60",
+     "name": "Garden room gallery, far steps",
+     "pos": [
+      -2140.0,
+      192.5,
+      1868.0
+     ]
+    },
+    {
+     "id": "53c8ba2f-a74b-5c2a-9c30-6132fbce68e2",
+     "name": "",
+     "pos": [
+      -1980.0,
+      208.0,
+      1880.0
+     ]
+    },
+    {
+     "id": "998ff588-cf76-51fb-9180-034bf36dab32",
+     "name": "Garden room gallery",
+     "pos": [
+      -1580.0,
+      208.0,
+      1596.0
+     ]
+    },
+    {
+     "id": "5201a0ea-594a-5c27-980a-8b9075da8f69",
+     "name": "Garden room gallery, stairs up",
+     "pos": [
+      -1690.0,
+      208.0,
+      1500.0
+     ]
+    },
+    {
+     "id": "b2821c52-ef1d-5aec-84ac-558a78f113e1",
+     "name": "",
+     "pos": [
+      -1300.0,
+      208.0,
+      1420.0
+     ]
+    },
+    {
+     "id": "758d504a-2002-593d-922b-7ab417ecce7e",
+     "name": "",
+     "pos": [
+      -1080.0,
+      208.0,
+      1660.0
+     ]
+    },
+    {
+     "id": "7ef087fa-5b89-54ce-b2af-908cb4b6e1de",
+     "name": "Garden room, upper gallery, stairs",
+     "pos": [
+      -1390.0,
+      384.0,
+      1130.0
+     ]
+    },
+    {
+     "id": "4faff718-53ae-5945-afda-fbda0c37a040",
+     "name": "",
+     "pos": [
+      -1080.0,
+      384.0,
+      1660.0
+     ]
+    },
+    {
+     "id": "8f2abc81-3f87-580a-8585-21744ae1dfad",
+     "name": "Garden room, top gallery",
+     "pos": [
+      -1080.0,
+      560.0,
+      1660.0
+     ]
+    },
+    {
+     "id": "fd5368fc-5b95-54a5-9dde-77a15ba84ea9",
+     "name": "Halls, west gallery, top of the stairs",
+     "pos": [
+      -492.0,
+      208.0,
+      2990.0
+     ]
+    },
+    {
+     "id": "c51d3a9f-6fb4-578c-8fa1-382074cc6d79",
+     "name": "Halls, west gallery",
+     "pos": [
+      -560.0,
+      208.0,
+      3100.0
+     ]
+    },
+    {
+     "id": "1bceae41-7f8d-5be4-8ee8-9340d512a714",
+     "name": "",
+     "pos": [
+      -548.0,
+      208.0,
+      3900.0
+     ]
+    },
+    {
+     "id": "9655dd42-59cd-5738-88a2-5232d810a785",
+     "name": "Halls, west gallery, pass door",
+     "pos": [
+      -610.0,
+      208.0,
+      3960.0
+     ]
+    },
+    {
+     "id": "54892fde-2a15-5eb1-9dce-061b96a7f544",
+     "name": "Control room, west gallery",
+     "pos": [
+      -602.0,
+      208.0,
+      4110.0
+     ]
+    },
+    {
+     "id": "c3c68527-7409-5c6a-bea2-b078d03660fe",
+     "name": "",
+     "pos": [
+      -600.0,
+      208.0,
+      4262.0
+     ]
+    },
+    {
+     "id": "793cd780-f0a9-5da9-ac76-e9bea69e6dfe",
+     "name": "",
+     "pos": [
+      -545.0,
+      208.0,
+      4310.0
+     ]
+    },
+    {
+     "id": "d361ace2-139a-5a3b-86a9-b162420817aa",
+     "name": "Control room, west gallery, end",
+     "pos": [
+      -556.0,
+      208.0,
+      5760.0
+     ]
+    },
+    {
+     "id": "e0e66659-186d-5214-a26f-c311256d11ad",
+     "name": "Control room, east gallery, stairs",
+     "pos": [
+      350.0,
+      208.0,
+      5540.0
+     ]
+    },
+    {
+     "id": "5f093477-56bc-5134-b3cd-dea63fa5788d",
+     "name": "",
+     "pos": [
+      420.0,
+      208.0,
+      5450.0
+     ]
+    },
+    {
+     "id": "f2d37b13-bc9c-5410-9af5-17f2f5a40aa0",
+     "name": "Control room, east gallery, north end",
+     "pos": [
+      431.0,
+      208.0,
+      4141.0
+     ]
+    },
+    {
+     "id": "0a84ef10-8152-57f9-b71d-4e1b008aef7b",
+     "name": "",
+     "pos": [
+      420.0,
+      208.0,
+      5650.0
+     ]
+    },
+    {
+     "id": "ed281b1b-faa0-54a1-90c4-6d0399f5d329",
+     "name": "Control room, east gallery, end",
+     "pos": [
+      420.0,
+      208.0,
+      5760.0
+     ]
+    },
+    {
+     "id": "f611718a-3bd6-55c8-99a0-2d3499eccd08",
+     "name": "Ramp west, top",
+     "pos": [
+      -1230.0,
+      16.0,
+      1860.0
+     ]
+    },
+    {
+     "id": "905d3db6-645a-54f6-8a63-fe5d281269e6",
+     "name": "Atrium, way to ramp west",
+     "pos": [
+      -1010.0,
+      16.0,
+      1740.0
+     ]
+    },
+    {
+     "id": "8880a325-6834-5bad-b99b-b07c5efca653",
+     "name": "",
+     "pos": [
+      195.0,
+      16.0,
+      890.0
+     ]
+    },
+    {
+     "id": "511a3046-48a6-539b-911c-1ca99f40c816",
+     "name": "Ramp west, landing",
+     "pos": [
+      -1071.0,
+      -112.0,
+      2230.0
+     ]
+    },
+    {
+     "id": "8c553fb0-d191-5343-9d99-0469ba7a9dc7",
+     "name": "Ramp west, foot",
+     "pos": [
+      -1420.0,
+      -192.0,
+      2440.0
+     ]
+    },
+    {
+     "id": "3dca4d59-65f1-575c-8df6-c607d8a46945",
+     "name": "Ramp west, way to the basement",
+     "pos": [
+      -1489.0,
+      -192.0,
+      2523.0
+     ]
+    },
+    {
+     "id": "0319c7ec-2520-552a-a602-0d51a20fabf5",
+     "name": "Ramp east, top",
+     "pos": [
+      260.0,
+      16.0,
+      810.0
+     ]
+    },
+    {
+     "id": "6f3714ba-d12d-5c88-af91-8b58f7a0cfed",
+     "name": "Ramp east, landing",
+     "pos": [
+      494.0,
+      -112.0,
+      1133.0
+     ]
+    },
+    {
+     "id": "d3c632a1-b25f-5f25-9a92-198303a08463",
+     "name": "Ramp east, foot",
+     "pos": [
+      843.0,
+      -192.0,
+      924.0
+     ]
+    },
+    {
+     "id": "ac4f4c31-585e-5a4f-836e-226a817183dd",
+     "name": "Ramp east, way to the basement",
+     "pos": [
+      912.0,
+      -192.0,
+      841.0
+     ]
+    },
+    {
+     "id": "d1bcde0d-e4ab-5ce4-b9df-a31b23b914c9",
+     "name": "Basement, way to ramp west",
+     "pos": [
+      -1700.0,
+      -192.0,
+      5546.0
+     ]
+    },
+    {
+     "id": "c5703490-710e-5a26-b746-ba5368540781",
+     "name": "Basement, way to ramp east",
+     "pos": [
+      1664.0,
+      -192.0,
+      5942.0
+     ]
+    },
+    {
+     "id": "0348053b-1a50-55de-9c04-aa89b837dc90",
+     "name": "Basement, foot of stairs east",
+     "pos": [
+      1970.0,
+      -192.0,
+      5820.0
+     ]
+    },
+    {
+     "id": "7b511cc2-b9db-54df-8ac5-d4976b97857d",
+     "name": "Below the stairs west",
+     "pos": [
+      -1970.0,
+      -192.0,
+      5230.0
+     ]
+    },
+    {
+     "id": "925da76e-b99d-5c07-8202-7b7208e09ed9",
+     "name": "Basement, foot of stairs west",
+     "pos": [
+      -1970.0,
+      -192.0,
+      5620.0
+     ]
+    },
+    {
+     "id": "49bfd485-7b60-5f4c-8b10-92bf09ce9b6a",
+     "name": "Basement, janitor's door",
+     "pos": [
+      -1661.0,
+      -192.0,
+      5640.0
+     ]
+    },
+    {
+     "id": "6d2dc1c1-31ee-5848-a300-d0d9df86cb74",
+     "name": "Janitor's room",
+     "pos": [
+      -1690.0,
+      -192.0,
+      5810.0
+     ]
+    },
+    {
+     "id": "c19ad827-a96e-52af-bc50-0124cb4ff517",
+     "name": "Basement, car park door",
+     "pos": [
+      -1520.0,
+      -192.0,
+      5580.0
+     ]
+    },
+    {
+     "id": "7f09f3c1-88a7-561b-96e8-a6cf2b8c05a9",
+     "name": "",
+     "pos": [
+      -1520.0,
+      -192.0,
+      5400.0
+     ]
+    },
+    {
+     "id": "7a390007-7c32-5d8a-a7f7-609734928147",
+     "name": "Car park, corridor door",
+     "pos": [
+      -1520.0,
+      -192.0,
+      5070.0
+     ]
+    },
+    {
+     "id": "cb3cb059-67c4-51f4-8fdc-7fc4def64d3e",
+     "name": "Car park",
+     "pos": [
+      -1700.0,
+      -192.0,
+      4640.0
+     ]
+    },
+    {
+     "id": "6e0714e5-a6f9-5fce-89ca-6e93aa97b9ae",
+     "name": "Car park, far side",
+     "pos": [
+      -1700.0,
+      -192.0,
+      4250.0
+     ]
+    },
+    {
+     "id": "d620d56b-2fa3-5c74-8062-e2849a3f1c39",
+     "name": "Car park, west side",
+     "pos": [
+      -2300.0,
+      -192.0,
+      4300.0
+     ]
+    },
+    {
+     "id": "ac9990e8-6288-5a99-b694-a4e9dfd90cf3",
+     "name": "Car park, stairs door",
+     "pos": [
+      -1970.0,
+      -192.0,
+      5080.0
+     ]
+    },
+    {
+     "id": "7a5cd4da-2a6f-5801-a1b7-993ff3f16a38",
+     "name": "Car park, lift",
+     "pos": [
+      -1716.0,
+      -192.0,
+      5080.0
+     ]
+    },
+    {
+     "id": "9e71f2ae-5b23-5780-a0e1-f1e5676cfd05",
+     "name": "Stairs west, half landing",
+     "pos": [
+      -2200.0,
+      -96.0,
+      5620.0
+     ]
+    },
+    {
+     "id": "c6aa9f6f-8b8d-5678-bd7b-541a8476d1f7",
+     "name": "The man's round, near end",
+     "pos": [
+      -1152.0,
+      -192.0,
+      5768.0
+     ]
+    },
+    {
+     "id": "99737866-9ee9-57e1-a34c-c76ab4ba2b3a",
+     "name": "",
+     "pos": [
+      -1200.0,
+      -192.0,
+      6170.0
+     ]
+    },
+    {
+     "id": "7e4d75e5-9e22-5c30-a41a-d0244f6cfd9f",
+     "name": "Basement, lift",
+     "pos": [
+      -1440.0,
+      -192.0,
+      6720.0
+     ]
+    },
+    {
+     "id": "b531b1f2-ab90-50ea-96aa-cc3487766725",
+     "name": "",
+     "pos": [
+      -1450.0,
+      -192.0,
+      6900.0
+     ]
+    },
+    {
+     "id": "b261aa4d-4fc8-5c9e-b10d-5683a28cd692",
+     "name": "",
+     "pos": [
+      -1236.0,
+      -192.0,
+      7348.0
+     ]
+    },
+    {
+     "id": "04b837ba-c0e5-560f-be07-62e71d02a950",
+     "name": "Basement, curved corridor",
+     "pos": [
+      -1000.0,
+      -192.0,
+      7600.0
+     ]
+    },
+    {
+     "id": "5a2631d9-87b0-537d-a525-23d81506e358",
+     "name": "Basement security, door",
+     "pos": [
+      -760.0,
+      -192.0,
+      7440.0
+     ]
+    },
+    {
+     "id": "298c6a4b-809f-56d5-8e92-6f053ecb1d72",
+     "name": "Basement security",
+     "pos": [
+      -640.0,
+      -192.0,
+      7460.0
+     ]
+    },
+    {
+     "id": "d3e9823b-0a27-512f-b02d-74e89e2fd1f1",
+     "name": "",
+     "pos": [
+      -540.0,
+      -192.0,
+      7780.0
+     ]
+    },
+    {
+     "id": "11d3deeb-20c7-58f5-ad28-41bec23e9635",
+     "name": "The man's round, glass door",
+     "pos": [
+      -128.0,
+      -192.0,
+      7840.0
+     ]
+    },
+    {
+     "id": "70b63ff7-544b-5266-8e6b-7869c2fe4163",
+     "name": "",
+     "pos": [
+      250.0,
+      -192.0,
+      7760.0
+     ]
+    },
+    {
+     "id": "57cb5be9-7eae-5042-8ca9-799fbff8ef57",
+     "name": "Basement, store",
+     "pos": [
+      604.0,
+      -191.38,
+      7548.0
+     ]
+    },
+    {
+     "id": "f8f61540-0078-5c54-bcf0-bbd9deee4fa8",
+     "name": "",
+     "pos": [
+      756.0,
+      -188.94,
+      7148.0
+     ]
+    },
+    {
+     "id": "fb159f73-ad26-5eb9-95fc-84b2fe1804b5",
+     "name": "Cave",
+     "pos": [
+      852.0,
+      -185.0,
+      6796.0
+     ]
+    },
+    {
+     "id": "7da2b2ea-4bf5-5181-affe-a22da5efdbd6",
+     "name": "Cave, before the corridor doors",
+     "pos": [
+      850.0,
+      -191.19,
+      6440.0
+     ]
+    },
+    {
+     "id": "92e299cc-3528-5269-9d6b-1494d28bde37",
+     "name": "Cave, corridor doors",
+     "pos": [
+      905.0,
+      -190.07,
+      6278.0
+     ]
+    },
+    {
+     "id": "a9c6297a-afb1-53d6-8805-61b6fe5c5d31",
+     "name": "Basement east, cave doors",
+     "pos": [
+      1010.0,
+      -192.0,
+      6278.0
+     ]
+    },
+    {
+     "id": "c929114b-7ea4-596b-8903-c7a543464d5a",
+     "name": "",
+     "pos": [
+      1060.0,
+      -192.0,
+      5880.0
+     ]
+    },
+    {
+     "id": "ab111a30-c928-56cb-9140-5f44fe6e7e02",
+     "name": "Basement east, crossing",
+     "pos": [
+      1212.0,
+      -192.0,
+      5870.0
+     ]
+    },
+    {
+     "id": "2f4392a9-eb21-52da-8a98-cea4ab72ff10",
+     "name": "Security corridor, end",
+     "pos": [
+      1212.0,
+      -192.0,
+      5060.0
+     ]
+    },
+    {
+     "id": "57ae9e5e-1e35-532e-af9d-968bff9b32b0",
+     "name": "Security corridor, office door",
+     "pos": [
+      1212.0,
+      -192.0,
+      5262.0
+     ]
+    },
+    {
+     "id": "d5318338-9cd2-5aa5-9579-bfab529e391a",
+     "name": "Security office",
+     "pos": [
+      1436.0,
+      -192.0,
+      5268.0
+     ]
+    },
+    {
+     "id": "4b0a7269-f8ab-5759-b91f-7b8633182946",
+     "name": "",
+     "pos": [
+      1524.0,
+      -192.0,
+      5340.0
+     ]
+    },
+    {
+     "id": "888740fe-1533-5e6a-873d-c3368aaf581c",
+     "name": "",
+     "pos": [
+      1520.0,
+      -192.0,
+      5420.0
+     ]
+    },
+    {
+     "id": "de3875f8-51e6-57b5-9a2a-bef4afebef80",
+     "name": "Old workings",
+     "pos": [
+      1312.0,
+      -192.0,
+      6060.0
+     ]
+    },
+    {
+     "id": "eb18dc59-13a6-5e0d-b50f-ade88164eff1",
+     "name": "Old workings, end",
+     "pos": [
+      1312.0,
+      -192.0,
+      6580.0
+     ]
+    },
+    {
+     "id": "7677ff6f-0bb4-50cc-86e9-f848dfbb3514",
+     "name": "Stairs east, half landing",
+     "pos": [
+      2200.0,
+      -96.0,
+      5820.0
+     ]
+    },
+    {
+     "id": "026c3e7c-99b1-5847-8b9d-3174ae6a0284",
+     "name": "Floor 2, top of the stairs",
+     "pos": [
+      116.0,
+      747.76,
+      1750.0
+     ]
+    },
+    {
+     "id": "be285610-97ed-5533-8751-f78c920c33fe",
+     "name": "Floor 2, east gallery",
+     "pos": [
+      332.0,
+      736.0,
+      1770.0
+     ]
+    },
+    {
+     "id": "9ed91887-b276-5247-9d54-b8d70b52574e",
+     "name": "Floor 2, card room door",
+     "pos": [
+      466.0,
+      736.0,
+      1780.0
+     ]
+    },
+    {
+     "id": "00c26a78-8a8b-545a-9939-155d6429957b",
+     "name": "",
+     "pos": [
+      320.0,
+      736.0,
+      1610.0
+     ]
+    },
+    {
+     "id": "bf723bed-147d-591d-9630-7925e5510a96",
+     "name": "Floor 2, before lift E1",
+     "pos": [
+      250.0,
+      736.0,
+      1550.0
+     ]
+    },
+    {
+     "id": "4f103f44-f151-5cc8-b1d9-a521c877cf64",
+     "name": "Floor 2, before lift E0",
+     "pos": [
+      160.0,
+      736.0,
+      1400.0
+     ]
+    },
+    {
+     "id": "9f0d71d2-f613-5080-b086-33b3b4839d8b",
+     "name": "Floor 2, north room",
+     "pos": [
+      60.0,
+      736.0,
+      1190.0
+     ]
+    },
+    {
+     "id": "52159dc0-cfb5-510a-a386-aed0c4d4f6fd",
+     "name": "Floor 2, east gallery door",
+     "pos": [
+      145.0,
+      736.0,
+      1170.0
+     ]
+    },
+    {
+     "id": "3ec84960-b74f-5bc9-a84f-f4ad42fcca22",
+     "name": "",
+     "pos": [
+      95.0,
+      736.0,
+      1895.0
+     ]
+    },
+    {
+     "id": "c7dadaf3-6c8c-5834-b64e-3a8202df6ee7",
+     "name": "",
+     "pos": [
+      -130.0,
+      736.2,
+      1893.0
+     ]
+    },
+    {
+     "id": "72700b9f-b52e-5cba-9227-3c858e31bc4d",
+     "name": "",
+     "pos": [
+      -410.0,
+      736.0,
+      2260.0
+     ]
+    },
+    {
+     "id": "63b7dba7-79a6-5a3b-b1af-8cc57fa658fa",
+     "name": "Floor 2, lounge",
+     "pos": [
+      -360.0,
+      736.2,
+      1985.0
+     ]
+    },
+    {
+     "id": "5a002e8f-63a6-58eb-a119-6683dfc02502",
+     "name": "Floor 2, lounge, west end",
+     "pos": [
+      -560.0,
+      736.0,
+      2300.0
+     ]
+    },
+    {
+     "id": "35caf590-6435-519a-a4dd-0d9016b352d7",
+     "name": "Floor 2, before lift W1",
+     "pos": [
+      -610.0,
+      736.0,
+      2150.0
+     ]
+    },
+    {
+     "id": "dcac6540-75ca-57a4-bbe9-e9870e74b135",
+     "name": "Floor 2, before lift W0",
+     "pos": [
+      -720.0,
+      736.0,
+      1980.0
+     ]
+    },
+    {
+     "id": "d57cb2b7-1af7-5b8f-b37f-68426ff6a78b",
+     "name": "Floor 2, west gallery",
+     "pos": [
+      -860.0,
+      736.0,
+      1770.0
+     ]
+    },
+    {
+     "id": "54e187d4-0177-5064-bc75-6dfbbea3f28b",
+     "name": "Floor 2, west gallery door",
+     "pos": [
+      -918.0,
+      736.0,
+      1915.0
+     ]
+    },
+    {
+     "id": "75a7b20d-8130-52e2-a498-dc5b7dc49d6b",
+     "name": "Card room, inside the door",
+     "pos": [
+      16610.0,
+      736.0,
+      -1954.0
+     ]
+    },
+    {
+     "id": "ae5f61af-73db-5e07-af09-ec24acd1a059",
+     "name": "",
+     "pos": [
+      16595.0,
+      736.0,
+      -1866.0
+     ]
+    },
+    {
+     "id": "54b110a4-294a-59ef-a584-b5cbd9672b79",
+     "name": "Card room",
+     "pos": [
+      16740.0,
+      736.0,
+      -1854.0
+     ]
+    },
+    {
+     "id": "6b28f87b-1fe1-5d51-aab9-0adf218609fc",
+     "name": "Reception, before lift W0",
+     "pos": [
+      -1010.0,
+      736.0,
+      2170.0
+     ]
+    },
+    {
+     "id": "45556f30-2172-596a-b2ca-bfa1663da00f",
+     "name": "Reception, before lift W1",
+     "pos": [
+      -890.0,
+      736.0,
+      2360.0
+     ]
+    },
+    {
+     "id": "b0ad45a9-fce7-560b-b554-3ca86202ff90",
+     "name": "Reception",
+     "pos": [
+      -1060.0,
+      736.0,
+      2400.0
+     ]
+    },
+    {
+     "id": "727392ca-2eef-52bb-8c9d-2c35ccffdf9d",
+     "name": "Reception, corridor to the lobes",
+     "pos": [
+      -914.0,
+      736.0,
+      2700.0
+     ]
+    },
+    {
+     "id": "ad85626e-3902-5680-9835-97fddfb4ec6a",
+     "name": "",
+     "pos": [
+      -1200.0,
+      736.0,
+      2670.0
+     ]
+    },
+    {
+     "id": "05f976a5-5750-5dbb-bd83-1c65ad2497f3",
+     "name": "Reception, way to the indoor garden",
+     "pos": [
+      -1480.0,
+      736.0,
+      2338.0
+     ]
+    },
+    {
+     "id": "b53bbb8d-ebc9-50b2-b64a-e87a9fb63853",
+     "name": "",
+     "pos": [
+      -1356.0,
+      736.0,
+      2292.0
+     ]
+    },
+    {
+     "id": "ca6efd1e-e369-56d9-965a-fa064266ae49",
+     "name": "",
+     "pos": [
+      -1562.0,
+      736.0,
+      2275.0
+     ]
+    },
+    {
+     "id": "18455306-f9b7-5596-a074-5bfb425f514d",
+     "name": "",
+     "pos": [
+      -1564.0,
+      736.0,
+      2150.0
+     ]
+    },
+    {
+     "id": "579c126f-aedf-5661-8489-7465f7791975",
+     "name": "Indoor garden",
+     "pos": [
+      -1430.0,
+      736.0,
+      1980.0
+     ]
+    },
+    {
+     "id": "6f108ee2-8c65-5eeb-a3c3-4345043ff115",
+     "name": "First lobe, in",
+     "pos": [
+      9000.0,
+      736.0,
+      -1852.0
+     ]
+    },
+    {
+     "id": "5a64aae5-d606-5c26-93e8-037582ec231b",
+     "name": "First lobe",
+     "pos": [
+      9000.0,
+      736.0,
+      -2248.0
+     ]
+    },
+    {
+     "id": "aba0d529-8f5b-593a-8557-621a0e8e3a5d",
+     "name": "First lobe, out",
+     "pos": [
+      9400.0,
+      736.0,
+      -2248.0
+     ]
+    },
+    {
+     "id": "54cf4e4e-05a8-511d-9aa4-8b1fe34455ec",
+     "name": "Second lobe, in",
+     "pos": [
+      11000.0,
+      736.0,
+      -1852.0
+     ]
+    },
+    {
+     "id": "8cb3046c-4700-56dc-b38b-f9a4928c6d41",
+     "name": "Second lobe",
+     "pos": [
+      11000.0,
+      736.0,
+      -2248.0
+     ]
+    },
+    {
+     "id": "54543e5d-1963-5ff8-8a2b-7112783faa96",
+     "name": "Second lobe, out",
+     "pos": [
+      11400.0,
+      736.0,
+      -2248.0
+     ]
+    },
+    {
+     "id": "62787391-fddf-5ce9-8314-5c0170c40079",
+     "name": "Third lobe, in",
+     "pos": [
+      13000.0,
+      736.0,
+      -1852.0
+     ]
+    },
+    {
+     "id": "fc071645-bca7-5eb1-80b6-23a4ada0baa9",
+     "name": "Third lobe",
+     "pos": [
+      13000.0,
+      736.0,
+      -2248.0
+     ]
+    },
+    {
+     "id": "457818b4-49e1-541a-af20-53693cf51289",
+     "name": "Third lobe, out",
+     "pos": [
+      13400.0,
+      736.0,
+      -2248.0
+     ]
+    }
+   ],
+   "links": [
+    {
+     "id": "e5bedf97-a54a-5466-87c2-4d98a90917b8",
+     "a": "a69009f4-fc74-57f0-b25d-c6b06bc852e1",
+     "b": "f8dd01fb-b8c6-59f0-b639-1836386404b0",
+     "kind": "walk"
+    },
+    {
+     "id": "8fc1bdd8-a3d5-507d-96bf-a0aaf515941f",
+     "a": "f8dd01fb-b8c6-59f0-b639-1836386404b0",
+     "b": "d3c21bb7-10e4-58aa-8dd1-8670e7d32b92",
+     "kind": "walk"
+    },
+    {
+     "id": "55348045-10c8-5ba2-992a-80d7f012a7fc",
+     "a": "d3c21bb7-10e4-58aa-8dd1-8670e7d32b92",
+     "b": "735b5e5a-51dc-5810-8e7d-174d415b2623",
+     "kind": "walk"
+    },
+    {
+     "id": "498fcfd9-6417-5257-adc1-3227d966b47b",
+     "a": "735b5e5a-51dc-5810-8e7d-174d415b2623",
+     "b": "5716b94b-354b-5229-b262-da2afec79753",
+     "kind": "walk"
+    },
+    {
+     "id": "bced20c9-9019-50d6-980b-849d20005f08",
+     "a": "5716b94b-354b-5229-b262-da2afec79753",
+     "b": "63c2f338-cc52-555e-ba83-d86790ed2e49",
+     "kind": "walk"
+    },
+    {
+     "id": "67b170aa-e865-5d14-a165-28440472ac83",
+     "a": "735b5e5a-51dc-5810-8e7d-174d415b2623",
+     "b": "afb913e1-004a-5c07-982f-4c61a942edd0",
+     "kind": "walk"
+    },
+    {
+     "id": "0de3a7dd-b813-5f0e-825f-0868bd779060",
+     "a": "f8dd01fb-b8c6-59f0-b639-1836386404b0",
+     "b": "2a0dd0f2-ccd1-5c4e-bc74-0ebb2bf3754f",
+     "kind": "walk"
+    },
+    {
+     "id": "dd70dc83-97da-56ba-ba6f-ba3c59cd7506",
+     "a": "2a0dd0f2-ccd1-5c4e-bc74-0ebb2bf3754f",
+     "b": "d00026c5-9fb8-537a-93b3-8cbef8017d4c",
+     "kind": "walk"
+    },
+    {
+     "id": "fcd95618-009b-53a8-b02b-2a5e9b7a5656",
+     "a": "d00026c5-9fb8-537a-93b3-8cbef8017d4c",
+     "b": "5f1d1ab0-e49c-59a8-8a57-9cb575a6b09b",
+     "kind": "walk"
+    },
+    {
+     "id": "eac04005-de2a-5314-936e-4454420e596c",
+     "a": "a69009f4-fc74-57f0-b25d-c6b06bc852e1",
+     "b": "2a0dd0f2-ccd1-5c4e-bc74-0ebb2bf3754f",
+     "kind": "walk"
+    },
+    {
+     "id": "323de9e4-1ffd-5b9a-ba92-abcad74f37e7",
+     "a": "a69009f4-fc74-57f0-b25d-c6b06bc852e1",
+     "b": "3dcd037e-b702-511c-8421-2b5ecfddad6c",
+     "kind": "walk"
+    },
+    {
+     "id": "9211a9b3-59d6-5a84-88c2-6259ad58a5b7",
+     "a": "3dcd037e-b702-511c-8421-2b5ecfddad6c",
+     "b": "78a3ea72-be38-5ab9-b499-65a43e2b9055",
+     "kind": "walk"
+    },
+    {
+     "id": "1b5d43ba-b5f5-50d7-a123-5c393f7c0755",
+     "a": "78a3ea72-be38-5ab9-b499-65a43e2b9055",
+     "b": "342ffc71-3c95-5c72-9607-b5f0bfb55254",
+     "kind": "walk"
+    },
+    {
+     "id": "144421cf-745c-5cba-bd93-a29f6e88c546",
+     "a": "342ffc71-3c95-5c72-9607-b5f0bfb55254",
+     "b": "de43e022-3785-5a29-aa07-50ebe5c3d096",
+     "kind": "walk"
+    },
+    {
+     "id": "42eec28f-e1c0-58c4-b441-f01ca4eaabcb",
+     "a": "de43e022-3785-5a29-aa07-50ebe5c3d096",
+     "b": "5ba6e51d-9d73-55ac-938d-a9c2fd56b809",
+     "kind": "walk"
+    },
+    {
+     "id": "0d820f20-c4fe-5de6-9718-68ccb0fde1bf",
+     "a": "5ba6e51d-9d73-55ac-938d-a9c2fd56b809",
+     "b": "b963297a-e620-5f9c-8a4b-2cb1967e8452",
+     "kind": "walk"
+    },
+    {
+     "id": "4cbfb9e8-2fec-500a-97ac-b06c7487af40",
+     "a": "b963297a-e620-5f9c-8a4b-2cb1967e8452",
+     "b": "3c85368d-6e01-58a8-903c-8066bf1335f2",
+     "kind": "walk"
+    },
+    {
+     "id": "3744f59d-02be-5034-a72c-22ebc97ae757",
+     "a": "3c85368d-6e01-58a8-903c-8066bf1335f2",
+     "b": "58129bf2-9aeb-55f6-9f4a-975035fa9264",
+     "kind": "walk"
+    },
+    {
+     "id": "48cd0a8f-32b4-54d4-9e72-bf3021261741",
+     "a": "58129bf2-9aeb-55f6-9f4a-975035fa9264",
+     "b": "7205d835-8f9f-56c5-b85b-ae2360484f4a",
+     "kind": "walk"
+    },
+    {
+     "id": "15f9b21a-26da-551d-9b73-298516ffe079",
+     "a": "a69009f4-fc74-57f0-b25d-c6b06bc852e1",
+     "b": "9ccb022f-a958-5f98-805b-5bf2182904a8",
+     "kind": "walk"
+    },
+    {
+     "id": "ad52e6dd-e9b2-5def-9563-c8b37bf52dfb",
+     "a": "9ccb022f-a958-5f98-805b-5bf2182904a8",
+     "b": "df5a2cb7-956d-5bc7-a728-df42d6943c3f",
+     "kind": "walk"
+    },
+    {
+     "id": "9ab6d2cc-5236-5b97-81ff-6ddf17f9837d",
+     "a": "df5a2cb7-956d-5bc7-a728-df42d6943c3f",
+     "b": "e71253e0-e448-54cf-bf13-72b73d6c6fd8",
+     "kind": "walk"
+    },
+    {
+     "id": "2e6d6753-142e-53f1-b9f7-2f85c7293c2d",
+     "a": "e71253e0-e448-54cf-bf13-72b73d6c6fd8",
+     "b": "a30af554-2870-5521-9867-53687c56989b",
+     "kind": "walk"
+    },
+    {
+     "id": "bac45e35-2519-5a56-a647-bb580d284a69",
+     "a": "a30af554-2870-5521-9867-53687c56989b",
+     "b": "dcf31101-4c8d-5a41-9a1d-8a8c026280be",
+     "kind": "walk"
+    },
+    {
+     "id": "92b117bc-f9a8-551d-a55d-380ba57dbdc7",
+     "a": "dcf31101-4c8d-5a41-9a1d-8a8c026280be",
+     "b": "79c5d551-829f-5037-94ad-a55f11622ab4",
+     "kind": "walk"
+    },
+    {
+     "id": "59787f96-fb7a-5575-b53d-d2a7fe07f1b0",
+     "a": "79c5d551-829f-5037-94ad-a55f11622ab4",
+     "b": "f5a7a243-72c1-5535-b343-c309b8430b02",
+     "kind": "walk"
+    },
+    {
+     "id": "7da03ffb-a363-531c-aa3f-1a3db603c697",
+     "a": "f5a7a243-72c1-5535-b343-c309b8430b02",
+     "b": "0c558b5b-1034-5db1-98aa-5fb51533cefe",
+     "kind": "walk"
+    },
+    {
+     "id": "b7a75e05-ee5f-55de-a059-f142aef051e9",
+     "a": "0c558b5b-1034-5db1-98aa-5fb51533cefe",
+     "b": "ebd0aab8-6862-56f4-8241-bc14e1e7df19",
+     "kind": "walk"
+    },
+    {
+     "id": "dfe623c5-a479-5c95-8f9d-23dc63e94129",
+     "a": "ebd0aab8-6862-56f4-8241-bc14e1e7df19",
+     "b": "2807de23-f98e-579e-8566-06c81d94592b",
+     "kind": "walk"
+    },
+    {
+     "id": "bd36853b-caee-5b91-9d48-eff739c284b8",
+     "a": "2807de23-f98e-579e-8566-06c81d94592b",
+     "b": "0a408211-ac4d-55b0-9eeb-2629a0fe193b",
+     "kind": "walk"
+    },
+    {
+     "id": "2d220570-f959-52cd-b947-1630105c86af",
+     "a": "9ccb022f-a958-5f98-805b-5bf2182904a8",
+     "b": "4fbe4658-ac68-592c-a366-f1690e95873d",
+     "kind": "walk"
+    },
+    {
+     "id": "2775d786-9357-5d1c-86d6-e87bb982f1d6",
+     "a": "4fbe4658-ac68-592c-a366-f1690e95873d",
+     "b": "25c68be2-30e6-554e-bbc8-a2bd59cdcdd8",
+     "kind": "walk"
+    },
+    {
+     "id": "5aa1d78f-87a2-54eb-817d-b9471b362266",
+     "a": "aaec4acd-25c4-5962-b1e9-8f80b43c6939",
+     "b": "715486da-f245-588a-94b6-1744d54331ca",
+     "kind": "walk"
+    },
+    {
+     "id": "ff3d0789-c5ae-5931-a724-896d7acfea26",
+     "a": "79c5d551-829f-5037-94ad-a55f11622ab4",
+     "b": "f48b5ea7-1fbc-52c0-b994-115bedf2d5b3",
+     "kind": "door",
+     "object": "daf7e6a5-7c58-52ce-a468-a589f360353d"
+    },
+    {
+     "id": "1735d1e4-b719-56b9-b68d-5a8753e10404",
+     "a": "f48b5ea7-1fbc-52c0-b994-115bedf2d5b3",
+     "b": "715486da-f245-588a-94b6-1744d54331ca",
+     "kind": "walk"
+    },
+    {
+     "id": "856d9a33-256c-54ef-88f6-86ea5561e284",
+     "a": "5ba6e51d-9d73-55ac-938d-a9c2fd56b809",
+     "b": "a3821413-8f61-5696-aedb-72476ded0777",
+     "kind": "walk"
+    },
+    {
+     "id": "057979d6-0ab3-54bc-8929-822ac257311f",
+     "a": "b963297a-e620-5f9c-8a4b-2cb1967e8452",
+     "b": "e6d59104-4178-5085-9663-f34a912e174f",
+     "kind": "door",
+     "object": "8e0260a0-8d64-54a9-902f-d6544e5399fe"
+    },
+    {
+     "id": "bc03c3c1-0669-5895-927d-893b82f661f1",
+     "a": "58129bf2-9aeb-55f6-9f4a-975035fa9264",
+     "b": "b79b7585-69b6-5532-a75d-1b963b4e541a",
+     "kind": "door",
+     "object": "559275fe-30e4-54f3-acc0-1b12400dde6d"
+    },
+    {
+     "id": "f5248461-b9e6-5daf-b2b7-57864ad370c7",
+     "a": "b79b7585-69b6-5532-a75d-1b963b4e541a",
+     "b": "73b0ad57-b0a1-5bae-932d-70fe5577a499",
+     "kind": "walk"
+    },
+    {
+     "id": "49bdb162-3465-5611-91ee-aac5cd27b041",
+     "a": "73b0ad57-b0a1-5bae-932d-70fe5577a499",
+     "b": "ce8ff583-19a1-5d01-8dfa-1b7f6de6d4a2",
+     "kind": "walk"
+    },
+    {
+     "id": "1265a119-8ffa-5ef4-8a19-eab5056a4443",
+     "a": "ce8ff583-19a1-5d01-8dfa-1b7f6de6d4a2",
+     "b": "3f910415-d07c-527b-babc-674b53fb42f0",
+     "kind": "walk"
+    },
+    {
+     "id": "313c883e-757d-5630-9e43-964fe5f118d2",
+     "a": "3f910415-d07c-527b-babc-674b53fb42f0",
+     "b": "4aec4dee-a07a-519c-8f33-0981c229e522",
+     "kind": "walk"
+    },
+    {
+     "id": "8bc28cdc-4bde-529d-ba1e-879d5a167300",
+     "a": "4aec4dee-a07a-519c-8f33-0981c229e522",
+     "b": "02b4497c-0788-59b2-b779-4adf382ac9e3",
+     "kind": "walk"
+    },
+    {
+     "id": "eae362ed-9824-58ac-9655-4d2f4cac6816",
+     "a": "3dcd037e-b702-511c-8421-2b5ecfddad6c",
+     "b": "4358d578-33df-5f61-91f1-7e68fb5e23ca",
+     "kind": "door",
+     "object": "01f3759d-cbec-5dcc-bf92-be8b4b0aaa2f"
+    },
+    {
+     "id": "1d758c5d-c567-5a72-9b14-52611d4c6154",
+     "a": "4358d578-33df-5f61-91f1-7e68fb5e23ca",
+     "b": "a9a4b524-3673-567f-b29a-2199b38fa5d8",
+     "kind": "walk"
+    },
+    {
+     "id": "43e7a63e-03fd-5def-83e0-7e3eab033d64",
+     "a": "a9a4b524-3673-567f-b29a-2199b38fa5d8",
+     "b": "6c4fa928-07df-5800-b60c-27c661acc75e",
+     "kind": "walk"
+    },
+    {
+     "id": "5d2018b3-5921-5369-9007-004ee662e2c7",
+     "a": "6c4fa928-07df-5800-b60c-27c661acc75e",
+     "b": "97a7db67-c863-5574-83e7-cc74e7e6ce89",
+     "kind": "door",
+     "object": "38ce5d47-783a-51a9-9e9f-b37a8d9fb918"
+    },
+    {
+     "id": "844b7a9e-2fd7-52c6-aac4-2a0d3de74247",
+     "a": "97a7db67-c863-5574-83e7-cc74e7e6ce89",
+     "b": "c40fcfae-fd0b-58f8-8fa4-a44a760962f9",
+     "kind": "walk"
+    },
+    {
+     "id": "861851ee-d110-598b-884e-a255691e0630",
+     "a": "c40fcfae-fd0b-58f8-8fa4-a44a760962f9",
+     "b": "b31f9ab9-0f59-5978-a23c-a0bc4bfb93ea",
+     "kind": "walk"
+    },
+    {
+     "id": "f9b2bf7b-245f-5f99-9f6c-bb088442ac54",
+     "a": "b31f9ab9-0f59-5978-a23c-a0bc4bfb93ea",
+     "b": "83746cb9-64f6-55b8-9621-1c3906196dfd",
+     "kind": "walk"
+    },
+    {
+     "id": "5940aa8f-b0da-512b-87d1-e68679e6e68b",
+     "a": "83746cb9-64f6-55b8-9621-1c3906196dfd",
+     "b": "54c79940-8a86-53db-ae19-133af69e8e3c",
+     "kind": "walk"
+    },
+    {
+     "id": "b6e0ee55-77de-5c5a-b244-0cbe4c4e25e3",
+     "a": "c40fcfae-fd0b-58f8-8fa4-a44a760962f9",
+     "b": "cc151ad8-a552-514e-856b-129e49be013b",
+     "kind": "walk"
+    },
+    {
+     "id": "df41fca9-7ad5-56b1-9094-5ca6bc30a85c",
+     "a": "4358d578-33df-5f61-91f1-7e68fb5e23ca",
+     "b": "89268411-b0aa-58a8-9578-78cd56238684",
+     "kind": "walk"
+    },
+    {
+     "id": "3722f3ff-805b-5d74-be00-5f636071970a",
+     "a": "89268411-b0aa-58a8-9578-78cd56238684",
+     "b": "5fc6ae7f-ff06-5893-9458-bd21297688ee",
+     "kind": "walk"
+    },
+    {
+     "id": "0840acfc-bb52-5ca7-acc5-a95eb736067e",
+     "a": "5fc6ae7f-ff06-5893-9458-bd21297688ee",
+     "b": "a3821413-8f61-5696-aedb-72476ded0777",
+     "kind": "walk"
+    },
+    {
+     "id": "19d312e7-f5af-5496-802b-0255320f4fb7",
+     "a": "6c4fa928-07df-5800-b60c-27c661acc75e",
+     "b": "a165a6d5-9a21-518f-81bc-d9c2c54fcd1f",
+     "kind": "walk"
+    },
+    {
+     "id": "1ad7cea9-46ba-5152-987b-936b1ee9c047",
+     "a": "a165a6d5-9a21-518f-81bc-d9c2c54fcd1f",
+     "b": "f662beb6-bfe8-516e-a563-1682eb614b98",
+     "kind": "walk"
+    },
+    {
+     "id": "46c08706-e911-5743-9e8b-b2c4ffa816e2",
+     "a": "f662beb6-bfe8-516e-a563-1682eb614b98",
+     "b": "1f707c55-c308-5f2e-9ff3-f4785756176f",
+     "kind": "door",
+     "object": "37015d2b-4e57-5c41-ad55-33496ba12025"
+    },
+    {
+     "id": "379f0f83-f52b-5c8a-b240-3851a2950cda",
+     "a": "1f707c55-c308-5f2e-9ff3-f4785756176f",
+     "b": "c9b54367-01bd-5626-9738-6cf20f17c5b1",
+     "kind": "walk"
+    },
+    {
+     "id": "8ac9d290-57d3-554e-8520-08f399001827",
+     "a": "c9b54367-01bd-5626-9738-6cf20f17c5b1",
+     "b": "7d016d0b-87ad-57bf-a22c-27939001e291",
+     "kind": "walk"
+    },
+    {
+     "id": "06f86014-d915-5ecf-8bca-8d91f5e3b120",
+     "a": "7d016d0b-87ad-57bf-a22c-27939001e291",
+     "b": "1a2eb4b9-a8a3-5b32-b9c2-78a80c49c2b9",
+     "kind": "walk"
+    },
+    {
+     "id": "b37c63a6-3814-58e6-97d2-1c57bf4b1ed5",
+     "a": "1a2eb4b9-a8a3-5b32-b9c2-78a80c49c2b9",
+     "b": "83746cb9-64f6-55b8-9621-1c3906196dfd",
+     "kind": "walk"
+    },
+    {
+     "id": "4419f736-777f-5cbf-98dd-43b0020a2197",
+     "a": "a9a4b524-3673-567f-b29a-2199b38fa5d8",
+     "b": "c7413c2b-1d81-5e0d-90bf-230a7df14f05",
+     "kind": "walk"
+    },
+    {
+     "id": "8fb0fa4a-29bc-585b-8665-bf58569557df",
+     "a": "c7413c2b-1d81-5e0d-90bf-230a7df14f05",
+     "b": "0f2e68c3-b586-5865-b85b-0d364d363b10",
+     "kind": "walk"
+    },
+    {
+     "id": "2b3969c2-f784-5f1b-adec-717eeddc6f60",
+     "a": "0f2e68c3-b586-5865-b85b-0d364d363b10",
+     "b": "e845ce73-3673-516e-8379-ec10d3937493",
+     "kind": "walk"
+    },
+    {
+     "id": "66e29887-565b-546b-a044-b3e1e3b1e4c4",
+     "a": "e845ce73-3673-516e-8379-ec10d3937493",
+     "b": "b752c213-0d64-51b2-b921-cdc2488bc130",
+     "kind": "walk"
+    },
+    {
+     "id": "070df93f-7395-52e7-97cb-3251500eb9bf",
+     "a": "b752c213-0d64-51b2-b921-cdc2488bc130",
+     "b": "069c9380-4454-5ed5-955a-3b9c3f1fc0dc",
+     "kind": "door",
+     "object": "7c32d182-861a-5ca3-9650-ecb2fba72e7c"
+    },
+    {
+     "id": "f892764b-41d8-585f-8cc3-eb4eefeaf6d5",
+     "a": "069c9380-4454-5ed5-955a-3b9c3f1fc0dc",
+     "b": "6218c686-d09d-57ab-b022-2818b2e97f08",
+     "kind": "walk"
+    },
+    {
+     "id": "c5ed2c69-980c-5727-afdc-7a2c1ec67dc6",
+     "a": "6218c686-d09d-57ab-b022-2818b2e97f08",
+     "b": "760c419f-20d5-53c6-b600-c63bba9933cd",
+     "kind": "walk"
+    },
+    {
+     "id": "75e95c09-f235-5a95-b4ce-44e93b3fa441",
+     "a": "760c419f-20d5-53c6-b600-c63bba9933cd",
+     "b": "ec24ed55-67c0-55ed-90ba-472be99089aa",
+     "kind": "walk"
+    },
+    {
+     "id": "82813239-19cd-53d2-ab90-6dc84a55d010",
+     "a": "ec24ed55-67c0-55ed-90ba-472be99089aa",
+     "b": "59f35c42-9533-55fd-8a5a-738c971c7811",
+     "kind": "door",
+     "object": "74dcd955-2172-5ad1-832f-c7d263f704ad"
+    },
+    {
+     "id": "dcbdd98f-ea4b-57f2-97eb-7f8f8431124f",
+     "a": "0f2e68c3-b586-5865-b85b-0d364d363b10",
+     "b": "6d628b5b-8483-5beb-bbc5-badb7aca202e",
+     "kind": "walk"
+    },
+    {
+     "id": "7a87642f-9082-5001-b456-d99da9afd355",
+     "a": "6d628b5b-8483-5beb-bbc5-badb7aca202e",
+     "b": "89268411-b0aa-58a8-9578-78cd56238684",
+     "kind": "walk"
+    },
+    {
+     "id": "1a5b51b1-dce5-5a8d-8ebe-4f62fa39d9d1",
+     "a": "b752c213-0d64-51b2-b921-cdc2488bc130",
+     "b": "325ab195-b5ec-5506-b74f-b6855845a2a3",
+     "kind": "walk"
+    },
+    {
+     "id": "3ab2e4a6-2c21-5312-be93-bd9d6da55a44",
+     "a": "63c2f338-cc52-555e-ba83-d86790ed2e49",
+     "b": "78a3ea72-be38-5ab9-b499-65a43e2b9055",
+     "kind": "walk"
+    },
+    {
+     "id": "b8a3ef01-2773-5c01-ad4a-a730b7d03534",
+     "a": "54c79940-8a86-53db-ae19-133af69e8e3c",
+     "b": "8291aa37-c6d8-568c-94be-119f3dcbc399",
+     "kind": "walk"
+    },
+    {
+     "id": "40a4167c-4f50-5544-995b-0807775ffae4",
+     "a": "8291aa37-c6d8-568c-94be-119f3dcbc399",
+     "b": "49dbe699-0545-5545-8dfd-915707f155bc",
+     "kind": "walk"
+    },
+    {
+     "id": "beb9f95e-1ed0-5b3d-a906-54e4d63ce653",
+     "a": "49dbe699-0545-5545-8dfd-915707f155bc",
+     "b": "a436c93e-55d9-58ad-bedc-f7ccf9eab27d",
+     "kind": "walk"
+    },
+    {
+     "id": "2130a319-9bf5-56d5-8e5d-f5de585fa2a8",
+     "a": "a436c93e-55d9-58ad-bedc-f7ccf9eab27d",
+     "b": "6d9d3f3b-ef92-5fb5-b8cd-c7b7ca2b1b2e",
+     "kind": "door",
+     "object": "46752239-4271-54ab-9abe-e429985dd305"
+    },
+    {
+     "id": "2b6120ee-c0fd-563b-bad9-d4e9731d9217",
+     "a": "54c79940-8a86-53db-ae19-133af69e8e3c",
+     "b": "0420e7c5-97c1-5d29-9f2b-0126428b9fb5",
+     "kind": "walk"
+    },
+    {
+     "id": "4ddf067f-d9b2-528b-acaa-7b7a4c79ef0d",
+     "a": "0420e7c5-97c1-5d29-9f2b-0126428b9fb5",
+     "b": "efcfbda5-76f3-529d-883a-0f17bb3e0674",
+     "kind": "walk"
+    },
+    {
+     "id": "3f9cc754-3b24-5b30-ad8f-70e564107d29",
+     "a": "efcfbda5-76f3-529d-883a-0f17bb3e0674",
+     "b": "ec24ed55-67c0-55ed-90ba-472be99089aa",
+     "kind": "walk"
+    },
+    {
+     "id": "b40bb296-5286-5c4b-8c74-8f0307de7f9f",
+     "a": "f662beb6-bfe8-516e-a563-1682eb614b98",
+     "b": "9928d2ed-23d9-5022-8e7b-565231f273dd",
+     "kind": "walk"
+    },
+    {
+     "id": "46f9c1bd-2edd-50b3-92e1-c579e9336409",
+     "a": "9928d2ed-23d9-5022-8e7b-565231f273dd",
+     "b": "a30af554-2870-5521-9867-53687c56989b",
+     "kind": "walk"
+    },
+    {
+     "id": "19a003c2-3920-58fc-9eef-a67be8b3d5f4",
+     "a": "6d9d3f3b-ef92-5fb5-b8cd-c7b7ca2b1b2e",
+     "b": "d5bc0e8d-d9b7-5e7d-8b68-6549850493d1",
+     "kind": "walk"
+    },
+    {
+     "id": "185e5d6d-2614-5f21-919b-2f90334d4eff",
+     "a": "d5bc0e8d-d9b7-5e7d-8b68-6549850493d1",
+     "b": "00a3bc2e-2d95-593b-95b8-b925f453f486",
+     "kind": "walk"
+    },
+    {
+     "id": "4d963124-3670-5c41-abc1-7f8835870f05",
+     "a": "00a3bc2e-2d95-593b-95b8-b925f453f486",
+     "b": "241a908e-4a7a-5e13-91a7-b12f37a4d92b",
+     "kind": "walk"
+    },
+    {
+     "id": "7786f86c-c684-53f4-b47c-55ff756f63d5",
+     "a": "241a908e-4a7a-5e13-91a7-b12f37a4d92b",
+     "b": "d5a85f84-f71f-5383-b330-a8111410effa",
+     "kind": "walk"
+    },
+    {
+     "id": "90dee883-0a05-5ddf-b191-10fb9a248cb3",
+     "a": "d5a85f84-f71f-5383-b330-a8111410effa",
+     "b": "59f35c42-9533-55fd-8a5a-738c971c7811",
+     "kind": "walk"
+    },
+    {
+     "id": "f5590e3f-aece-5e03-abec-d285b531fdf7",
+     "a": "00a3bc2e-2d95-593b-95b8-b925f453f486",
+     "b": "e4070200-33f8-5bab-93d6-fa4556d054e6",
+     "kind": "walk"
+    },
+    {
+     "id": "7d0329bb-90a1-5807-9d9d-9f0f7a7972c3",
+     "a": "e4070200-33f8-5bab-93d6-fa4556d054e6",
+     "b": "85ed0906-ca37-5543-8a27-664bf28d2672",
+     "kind": "walk"
+    },
+    {
+     "id": "23086fe9-6508-5232-8d05-0dd276c045ba",
+     "a": "85ed0906-ca37-5543-8a27-664bf28d2672",
+     "b": "98a92a9e-03af-5fdd-9d4c-18f7d36ffdc6",
+     "kind": "walk"
+    },
+    {
+     "id": "aa09c779-b965-588b-a734-968023297526",
+     "a": "98a92a9e-03af-5fdd-9d4c-18f7d36ffdc6",
+     "b": "fd194851-97b5-540f-bc34-1b5391456384",
+     "kind": "walk"
+    },
+    {
+     "id": "e64bcca0-09df-582b-bbdc-6e4d913bc9f4",
+     "a": "fd194851-97b5-540f-bc34-1b5391456384",
+     "b": "fa709bb0-9a04-59b1-af0a-f7af101957d9",
+     "kind": "walk"
+    },
+    {
+     "id": "07a97e1b-5ace-5107-9bd6-ad1f652ba09b",
+     "a": "fa709bb0-9a04-59b1-af0a-f7af101957d9",
+     "b": "4a5fe7a5-f7b3-5def-bea3-d64bf5d1c024",
+     "kind": "walk"
+    },
+    {
+     "id": "7fdfbf40-da04-5ea5-92b4-ce2daad18fb3",
+     "a": "4a5fe7a5-f7b3-5def-bea3-d64bf5d1c024",
+     "b": "27151f61-ef4a-55dd-a31c-1dcac5c9d265",
+     "kind": "walk"
+    },
+    {
+     "id": "7085974b-a709-5e2d-a306-ac9c7a382f9d",
+     "a": "27151f61-ef4a-55dd-a31c-1dcac5c9d265",
+     "b": "ec3c8d2c-0399-5b65-88de-a700c97e2469",
+     "kind": "walk"
+    },
+    {
+     "id": "9528633f-b61c-50a5-a654-e6581a46aad1",
+     "a": "ec3c8d2c-0399-5b65-88de-a700c97e2469",
+     "b": "407b7c26-beba-590f-b016-dbc8e63a5fd0",
+     "kind": "walk"
+    },
+    {
+     "id": "259f6358-8e30-5248-8ca2-74d2f59414f6",
+     "a": "407b7c26-beba-590f-b016-dbc8e63a5fd0",
+     "b": "4b3ea978-e7b2-5e71-b079-e16d99245cc3",
+     "kind": "walk"
+    },
+    {
+     "id": "e443b93d-6e7e-5746-bb0f-e556b52b8e17",
+     "a": "407b7c26-beba-590f-b016-dbc8e63a5fd0",
+     "b": "d449c646-3bc3-594b-bc99-8d4ceb8ca76a",
+     "kind": "walk"
+    },
+    {
+     "id": "f76ed861-ee91-5470-a162-76b79b27d801",
+     "a": "d449c646-3bc3-594b-bc99-8d4ceb8ca76a",
+     "b": "98a92a9e-03af-5fdd-9d4c-18f7d36ffdc6",
+     "kind": "walk"
+    },
+    {
+     "id": "0e71d5ec-4ec2-508d-97a2-d86da238ed28",
+     "a": "ec3c8d2c-0399-5b65-88de-a700c97e2469",
+     "b": "17a5d739-000c-5caa-a150-64b666be957c",
+     "kind": "walk"
+    },
+    {
+     "id": "7ed41cb5-90fa-5230-b492-6166befa8cd0",
+     "a": "17a5d739-000c-5caa-a150-64b666be957c",
+     "b": "fd194851-97b5-540f-bc34-1b5391456384",
+     "kind": "walk"
+    },
+    {
+     "id": "2d64f806-bb25-5917-a25a-2fa38fb9ef1f",
+     "a": "d449c646-3bc3-594b-bc99-8d4ceb8ca76a",
+     "b": "17a5d739-000c-5caa-a150-64b666be957c",
+     "kind": "walk"
+    },
+    {
+     "id": "453402c1-a59b-598d-90cd-8f9f3d5d40a9",
+     "a": "17a5d739-000c-5caa-a150-64b666be957c",
+     "b": "85c86b1e-fbdb-5637-9c3b-b8f7d94dd125",
+     "kind": "walk"
+    },
+    {
+     "id": "a86a806a-18e0-5c40-9b2c-3e2cda72287a",
+     "a": "85c86b1e-fbdb-5637-9c3b-b8f7d94dd125",
+     "b": "4a5fe7a5-f7b3-5def-bea3-d64bf5d1c024",
+     "kind": "walk"
+    },
+    {
+     "id": "af7acfb6-b125-5fac-9992-c3e186cc09c7",
+     "a": "dcf31101-4c8d-5a41-9a1d-8a8c026280be",
+     "b": "2ee69e02-2e2c-5c46-96ad-9c4cda95dfa4",
+     "kind": "walk"
+    },
+    {
+     "id": "9bc353fb-b21f-5e47-a926-c872d28a5cc1",
+     "a": "2ee69e02-2e2c-5c46-96ad-9c4cda95dfa4",
+     "b": "98ffefa1-8dfd-59f1-8c60-11efc9c60838",
+     "kind": "walk"
+    },
+    {
+     "id": "9343989a-3e06-5f60-af7c-f9a18e8e3059",
+     "a": "98ffefa1-8dfd-59f1-8c60-11efc9c60838",
+     "b": "eb9b2c5a-7f88-52e0-8e58-b1d3819abdfb",
+     "kind": "walk"
+    },
+    {
+     "id": "8a4a3b8f-5944-509b-b658-a28dabb3028a",
+     "a": "eb9b2c5a-7f88-52e0-8e58-b1d3819abdfb",
+     "b": "2fe53170-90ad-5428-a89a-aa52a38c7878",
+     "kind": "walk"
+    },
+    {
+     "id": "644bd3f0-f484-5111-b5d1-07e69614389b",
+     "a": "2fe53170-90ad-5428-a89a-aa52a38c7878",
+     "b": "5e0aa453-17a4-5bf3-8d16-52820d6627fd",
+     "kind": "walk"
+    },
+    {
+     "id": "b21644c1-2e9e-59f8-8ee3-a703acb5afaf",
+     "a": "5e0aa453-17a4-5bf3-8d16-52820d6627fd",
+     "b": "9448fbea-1f32-5464-be7c-fbf5b43ca125",
+     "kind": "door",
+     "object": "3df3e89e-3595-51b2-91ef-e5cb46738005"
+    },
+    {
+     "id": "3349bbfd-ca2e-509d-a833-7e3313ac38f0",
+     "a": "2fe53170-90ad-5428-a89a-aa52a38c7878",
+     "b": "f1389a3d-3b88-5220-bba4-9e887ca3d2d0",
+     "kind": "door",
+     "object": "8a300e8c-a15d-5d50-9db4-913be8c1f60b"
+    },
+    {
+     "id": "87d8f3d9-0fcc-5a24-86e8-4b78cfec7760",
+     "a": "eb9b2c5a-7f88-52e0-8e58-b1d3819abdfb",
+     "b": "2a4e71c9-721a-598c-8ddf-52d01395ac4a",
+     "kind": "walk"
+    },
+    {
+     "id": "22ef450c-e461-5995-9ec1-62312a83fb95",
+     "a": "2a4e71c9-721a-598c-8ddf-52d01395ac4a",
+     "b": "10935247-fc4e-5afd-a899-66d793300541",
+     "kind": "walk"
+    },
+    {
+     "id": "f46a4e29-2f64-5067-9861-227357c43ae1",
+     "a": "10935247-fc4e-5afd-a899-66d793300541",
+     "b": "98a96a05-c3d2-5e55-80c3-6ff3b589aae3",
+     "kind": "walk"
+    },
+    {
+     "id": "34afb481-65bf-5e2a-80e6-a550a9aa0443",
+     "a": "98a96a05-c3d2-5e55-80c3-6ff3b589aae3",
+     "b": "f995b8bf-b44e-53ed-9444-646295f36b10",
+     "kind": "door",
+     "object": "6557807a-3e5a-5bbf-afeb-3b035a8c8ed4"
+    },
+    {
+     "id": "21d4ef17-918a-5b4d-9e9c-082dacc9118a",
+     "a": "f995b8bf-b44e-53ed-9444-646295f36b10",
+     "b": "460a41f7-e18f-5a49-b5c9-a47457e37869",
+     "kind": "walk"
+    },
+    {
+     "id": "6e3db000-dfa1-5828-94eb-f22c60c6c177",
+     "a": "2a4e71c9-721a-598c-8ddf-52d01395ac4a",
+     "b": "d951690c-2e87-5e63-9cc7-b54a80e509dc",
+     "kind": "door",
+     "object": "3ed51938-9619-55b6-986d-5a63ab6aab5d"
+    },
+    {
+     "id": "849849e4-1086-5eb3-9567-31a35791b714",
+     "a": "2a4e71c9-721a-598c-8ddf-52d01395ac4a",
+     "b": "6693c217-9f57-51cf-808c-a52c588d49ce",
+     "kind": "walk"
+    },
+    {
+     "id": "dbd0e18f-94eb-5ab9-abbb-3f13b01efdec",
+     "a": "6693c217-9f57-51cf-808c-a52c588d49ce",
+     "b": "487cd4a6-9063-5a9c-8600-3309137091f9",
+     "kind": "walk"
+    },
+    {
+     "id": "ea23f7b7-b8c0-5a67-ac1a-05a8a679b9d4",
+     "a": "487cd4a6-9063-5a9c-8600-3309137091f9",
+     "b": "f7fc53f7-cf92-5166-bb78-409b14041022",
+     "kind": "walk"
+    },
+    {
+     "id": "fdc6d3c3-f9b6-5d13-aca0-a9ade6c12c73",
+     "a": "f7fc53f7-cf92-5166-bb78-409b14041022",
+     "b": "205bbe2b-abeb-5a8f-8647-cdb5665178a2",
+     "kind": "walk"
+    },
+    {
+     "id": "cc28f344-10e7-5357-b936-31be9934d426",
+     "a": "a3821413-8f61-5696-aedb-72476ded0777",
+     "b": "eb370681-3b67-572f-a839-ae810fad0296",
+     "kind": "walk"
+    },
+    {
+     "id": "bc1c7327-31ca-5d58-8512-38e4f89d460d",
+     "a": "eb370681-3b67-572f-a839-ae810fad0296",
+     "b": "e44b07c6-da8f-5c1f-aed5-128db5f21347",
+     "kind": "walk"
+    },
+    {
+     "id": "6fc5c6ea-fde8-53d3-bd9b-9c2f56905207",
+     "a": "e44b07c6-da8f-5c1f-aed5-128db5f21347",
+     "b": "c1c7cf8b-17b8-54e2-9a67-e65bfb1370e8",
+     "kind": "walk"
+    },
+    {
+     "id": "b3410dc0-3e49-5260-a9ea-08a0f075b141",
+     "a": "c1c7cf8b-17b8-54e2-9a67-e65bfb1370e8",
+     "b": "4c9fce62-4c89-5ddc-b72c-bf9c665e75c5",
+     "kind": "door",
+     "object": "bfdecb2d-f6c6-5967-936b-2185b9f59a5f"
+    },
+    {
+     "id": "96f1842c-994d-50ca-9d04-24635c140b09",
+     "a": "4c9fce62-4c89-5ddc-b72c-bf9c665e75c5",
+     "b": "2ed1ad53-c593-5fc8-b55b-bd4eb4740ea2",
+     "kind": "walk"
+    },
+    {
+     "id": "d3b0df6b-b9c7-53ab-81ab-9c79ba1758e7",
+     "a": "2ed1ad53-c593-5fc8-b55b-bd4eb4740ea2",
+     "b": "7d215f3c-9073-5251-aaf4-f3e43b8a6586",
+     "kind": "walk"
+    },
+    {
+     "id": "7cd6b6f4-6091-55fa-8d31-03b80c32206f",
+     "a": "7d215f3c-9073-5251-aaf4-f3e43b8a6586",
+     "b": "5e39d8c0-3cc6-5224-8ecf-b5a49682ed84",
+     "kind": "walk"
+    },
+    {
+     "id": "decbe2a4-a139-5c95-8373-563332e488c2",
+     "a": "5e39d8c0-3cc6-5224-8ecf-b5a49682ed84",
+     "b": "49cb1893-a607-5f8f-9d81-1b724b90e089",
+     "kind": "door",
+     "object": "efa6de4e-47a2-53ba-a214-43ade0665d2b"
+    },
+    {
+     "id": "aea81369-1371-5fd0-9c44-16bf561098f7",
+     "a": "a3821413-8f61-5696-aedb-72476ded0777",
+     "b": "b992b928-5722-5c8c-954e-f64d7064438f",
+     "kind": "walk"
+    },
+    {
+     "id": "3c31fd7d-7830-5b7b-aed7-f98d2ffe4c31",
+     "a": "b992b928-5722-5c8c-954e-f64d7064438f",
+     "b": "325ab195-b5ec-5506-b74f-b6855845a2a3",
+     "kind": "walk"
+    },
+    {
+     "id": "b989d70d-06d6-53e1-ad01-ef04a0cda0ad",
+     "a": "325ab195-b5ec-5506-b74f-b6855845a2a3",
+     "b": "c3931250-f5e0-5b23-aa9d-e52a5f83aa83",
+     "kind": "walk"
+    },
+    {
+     "id": "81486b0e-36bd-5195-8c1a-589b272bf24b",
+     "a": "c3931250-f5e0-5b23-aa9d-e52a5f83aa83",
+     "b": "c1c7cf8b-17b8-54e2-9a67-e65bfb1370e8",
+     "kind": "walk"
+    },
+    {
+     "id": "b4443bad-5cb5-5902-ac7a-a9f6af9a9531",
+     "a": "c3931250-f5e0-5b23-aa9d-e52a5f83aa83",
+     "b": "3e39ba0d-ca98-5d4c-bcdd-e65192f8a49d",
+     "kind": "walk"
+    },
+    {
+     "id": "85349e50-29fd-54ae-a26c-5b74bbe23778",
+     "a": "3e39ba0d-ca98-5d4c-bcdd-e65192f8a49d",
+     "b": "3dfeaf19-7fbb-5615-8c32-e3c45b5db214",
+     "kind": "walk"
+    },
+    {
+     "id": "e7494b51-a997-5e60-8108-f256b11da76a",
+     "a": "3dfeaf19-7fbb-5615-8c32-e3c45b5db214",
+     "b": "a744cf9c-374f-5b12-9fd4-08bca0e3adf4",
+     "kind": "walk"
+    },
+    {
+     "id": "f18937f0-bbe5-5be9-898c-49873ca304f9",
+     "a": "a744cf9c-374f-5b12-9fd4-08bca0e3adf4",
+     "b": "06e4f86f-91f1-53e5-95ec-5d50aa54a5d8",
+     "kind": "walk"
+    },
+    {
+     "id": "9e2e3666-16f2-562c-83fa-e350f4daef7b",
+     "a": "06e4f86f-91f1-53e5-95ec-5d50aa54a5d8",
+     "b": "fbf4db77-6245-5c2d-9ced-b36d821df879",
+     "kind": "walk"
+    },
+    {
+     "id": "2f762db5-dbee-546b-90cd-4bddf98674df",
+     "a": "fbf4db77-6245-5c2d-9ced-b36d821df879",
+     "b": "d0dbc85d-ce9a-57b5-9fe0-3b95598e00d7",
+     "kind": "walk"
+    },
+    {
+     "id": "7b2af72c-41c9-56d6-a5cc-14be809fadb0",
+     "a": "d0dbc85d-ce9a-57b5-9fe0-3b95598e00d7",
+     "b": "18eef499-7c3e-527b-a36c-e3ad897e8d05",
+     "kind": "walk"
+    },
+    {
+     "id": "34eabcd7-a631-5dbe-b1b0-0d607f66b8bb",
+     "a": "18eef499-7c3e-527b-a36c-e3ad897e8d05",
+     "b": "a3520eb4-651f-551a-819a-79bd8b447eca",
+     "kind": "walk"
+    },
+    {
+     "id": "1c6f68fa-eeec-564c-bee9-b61da3c98523",
+     "a": "3e39ba0d-ca98-5d4c-bcdd-e65192f8a49d",
+     "b": "e5f9e45e-663f-59ce-903c-28114cd7040a",
+     "kind": "walk"
+    },
+    {
+     "id": "522d3501-2db7-5ee0-9321-85f0c3524635",
+     "a": "e5f9e45e-663f-59ce-903c-28114cd7040a",
+     "b": "c107f8a5-4860-5290-b3b2-36439c5b661d",
+     "kind": "walk"
+    },
+    {
+     "id": "54b3673e-be69-508e-afbd-1eed9aab03c0",
+     "a": "e5f9e45e-663f-59ce-903c-28114cd7040a",
+     "b": "aba79cbc-056d-55d0-9be6-44b513806cc3",
+     "kind": "door",
+     "object": "86c2a350-3db5-593b-ba3c-0a834517cd58"
+    },
+    {
+     "id": "515254c2-d111-535d-81b1-c1efd67f10fe",
+     "a": "aba79cbc-056d-55d0-9be6-44b513806cc3",
+     "b": "8f2b9c8a-3136-5754-aa36-3d3d98271c31",
+     "kind": "walk"
+    },
+    {
+     "id": "bc82846d-8010-54a5-af75-75e24283046a",
+     "a": "a744cf9c-374f-5b12-9fd4-08bca0e3adf4",
+     "b": "ddbf9dc4-0680-55d4-b72d-6900142d9e41",
+     "kind": "door",
+     "object": "f25f75e6-de00-5219-aa56-62c3d8fefc1e"
+    },
+    {
+     "id": "3dd8393b-b31a-5080-8a05-c911c7547695",
+     "a": "06e4f86f-91f1-53e5-95ec-5d50aa54a5d8",
+     "b": "115a9d6b-d311-5b45-aa83-028cd877158c",
+     "kind": "door",
+     "object": "29ff0bf4-c2b4-5da4-866e-3f18458b9ad2"
+    },
+    {
+     "id": "8332b69a-3027-5826-8089-e1380ee25be3",
+     "a": "115a9d6b-d311-5b45-aa83-028cd877158c",
+     "b": "25c25f46-a782-5fa6-a934-35a768cc081e",
+     "kind": "walk"
+    },
+    {
+     "id": "5c79f233-b84e-51d7-866e-048139e628f6",
+     "a": "25c25f46-a782-5fa6-a934-35a768cc081e",
+     "b": "8858ac51-2c8d-52b1-884c-cdddefb3bc29",
+     "kind": "walk"
+    },
+    {
+     "id": "c316cdfd-134f-5f9d-9b2c-a2089cc472df",
+     "a": "18eef499-7c3e-527b-a36c-e3ad897e8d05",
+     "b": "abc34db6-ec10-53e4-af1a-515e5a0da8bf",
+     "kind": "door",
+     "object": "8e193958-8a5f-5055-89a1-bbbffc483e1f"
+    },
+    {
+     "id": "7fb3f2b9-2223-5262-b2c1-189f95fd8ea1",
+     "a": "d0dbc85d-ce9a-57b5-9fe0-3b95598e00d7",
+     "b": "6e351973-b41d-5498-9505-e93f30e0e98a",
+     "kind": "walk"
+    },
+    {
+     "id": "e96ab907-0a2b-5f12-95ee-c4c16979b400",
+     "a": "6e351973-b41d-5498-9505-e93f30e0e98a",
+     "b": "f0703f08-304d-5e75-910c-aa15c951b8b0",
+     "kind": "walk"
+    },
+    {
+     "id": "22143f4f-f521-52f1-a25c-43fe07bdc628",
+     "a": "f0703f08-304d-5e75-910c-aa15c951b8b0",
+     "b": "59b093a8-e857-5629-a8b7-905d5bc684fa",
+     "kind": "walk"
+    },
+    {
+     "id": "c5af5ba2-4747-5844-9183-e7bd1e14bb1f",
+     "a": "59b093a8-e857-5629-a8b7-905d5bc684fa",
+     "b": "3a2aa6e6-3e79-564a-87c7-a81664c39f63",
+     "kind": "door",
+     "object": "0978081d-cec1-5d33-af5e-894b06519d46"
+    },
+    {
+     "id": "8c29f087-b38b-5636-9a56-3c4474c3a937",
+     "a": "3a2aa6e6-3e79-564a-87c7-a81664c39f63",
+     "b": "ffee9a01-450a-5f3a-9934-c57150887adf",
+     "kind": "walk"
+    },
+    {
+     "id": "ce64f877-8448-581b-b552-d7c4e0bdfee1",
+     "a": "6e351973-b41d-5498-9505-e93f30e0e98a",
+     "b": "628c9048-97c3-5385-b495-183e393dc047",
+     "kind": "door",
+     "object": "567a05b6-7aba-57bb-be7a-07a97914de7a"
+    },
+    {
+     "id": "9c122076-f311-571e-89e5-95436f324cf8",
+     "a": "e44b07c6-da8f-5c1f-aed5-128db5f21347",
+     "b": "b95cbdee-c61f-5a78-a7be-87667e6be2e2",
+     "kind": "door",
+     "object": "f2d4eeca-5c68-5cda-a6da-4f50176897f8"
+    },
+    {
+     "id": "3c36bb41-0023-5057-9add-897ce8a05624",
+     "a": "b95cbdee-c61f-5a78-a7be-87667e6be2e2",
+     "b": "654c4f1e-9679-5719-82b5-692d0461fc1b",
+     "kind": "walk"
+    },
+    {
+     "id": "5564b10d-d729-58ad-a57d-ab37fb6804d0",
+     "a": "654c4f1e-9679-5719-82b5-692d0461fc1b",
+     "b": "1d95f7ea-f38d-5a0f-b69c-3118e3b85f9b",
+     "kind": "walk"
+    },
+    {
+     "id": "2768d0fb-4e5c-5a0a-9ada-08581550300b",
+     "a": "1d95f7ea-f38d-5a0f-b69c-3118e3b85f9b",
+     "b": "ffd607e5-c114-5d34-8748-1de3f78d2c08",
+     "kind": "walk"
+    },
+    {
+     "id": "cf00c67b-4abb-5442-8163-bb13c7e8ee09",
+     "a": "ffd607e5-c114-5d34-8748-1de3f78d2c08",
+     "b": "32d5af4f-e952-5dc2-8b20-fe2124f60ec0",
+     "kind": "walk"
+    },
+    {
+     "id": "8faa1c5b-8638-5e89-b699-b89c3f28a5c7",
+     "a": "32d5af4f-e952-5dc2-8b20-fe2124f60ec0",
+     "b": "aff045f2-60bb-5f17-a556-c5838ac01efa",
+     "kind": "walk"
+    },
+    {
+     "id": "13dfc500-c7ae-5464-bf8b-d7546a5a26c5",
+     "a": "aff045f2-60bb-5f17-a556-c5838ac01efa",
+     "b": "f351add7-c179-5e64-81d4-b9a9d3073285",
+     "kind": "walk"
+    },
+    {
+     "id": "37c87b9d-d56f-511d-9f5e-43b174bbef5c",
+     "a": "f351add7-c179-5e64-81d4-b9a9d3073285",
+     "b": "97237428-6e14-5531-bfc1-6ba843924c39",
+     "kind": "walk"
+    },
+    {
+     "id": "a82fba91-d1a0-50d2-ac65-a8bd9f58d2b9",
+     "a": "97237428-6e14-5531-bfc1-6ba843924c39",
+     "b": "70e59e8d-c807-5994-92dc-c9de6ae309b2",
+     "kind": "walk"
+    },
+    {
+     "id": "0c1461c7-5fa9-5cfc-95e1-096c499053d8",
+     "a": "70e59e8d-c807-5994-92dc-c9de6ae309b2",
+     "b": "44b8d190-f7de-5545-9110-0d9564997fc6",
+     "kind": "walk"
+    },
+    {
+     "id": "4e18ada3-4e7d-567e-8c20-f14208931c87",
+     "a": "44b8d190-f7de-5545-9110-0d9564997fc6",
+     "b": "ef335ce0-2c9d-5f95-bc8f-dbe5430d40cc",
+     "kind": "walk"
+    },
+    {
+     "id": "3cd9b357-d088-59a9-8f91-6f5375ab3f6a",
+     "a": "ef335ce0-2c9d-5f95-bc8f-dbe5430d40cc",
+     "b": "c42287cc-482f-51dc-a4ff-f724df417a28",
+     "kind": "walk"
+    },
+    {
+     "id": "b4738c87-feda-5d4f-80cf-dd280de02a3b",
+     "a": "c42287cc-482f-51dc-a4ff-f724df417a28",
+     "b": "1b8f38b4-8c96-5169-add6-de9eb4863ba1",
+     "kind": "walk"
+    },
+    {
+     "id": "d5e32b9f-9a0d-57dc-a340-918b01d8e785",
+     "a": "1b8f38b4-8c96-5169-add6-de9eb4863ba1",
+     "b": "41297601-f093-5f5b-b865-3b8f18de79ff",
+     "kind": "walk"
+    },
+    {
+     "id": "1b92b12b-73df-5d27-af80-6746eecddbb4",
+     "a": "41297601-f093-5f5b-b865-3b8f18de79ff",
+     "b": "7db9691b-bb95-55ab-99e7-f114828e3af9",
+     "kind": "walk"
+    },
+    {
+     "id": "84f579da-e49b-51e8-b0f0-73d4f5a44be6",
+     "a": "654c4f1e-9679-5719-82b5-692d0461fc1b",
+     "b": "59633943-abaf-5b32-b549-4fe4db7b27ac",
+     "kind": "walk"
+    },
+    {
+     "id": "abee5909-f382-5283-96cc-9b212e5a8e75",
+     "a": "59633943-abaf-5b32-b549-4fe4db7b27ac",
+     "b": "10446222-70ab-519c-b512-3eb010fa10be",
+     "kind": "walk"
+    },
+    {
+     "id": "a6206191-df0d-5b8a-81e8-d1b3d6659ed9",
+     "a": "6e98f5b8-cbf2-54bb-88d1-ded02432a4a6",
+     "b": "bdea283f-084b-5b30-ae5d-77b940d405c5",
+     "kind": "walk"
+    },
+    {
+     "id": "2821c082-ed47-5990-9bba-959fe0393534",
+     "a": "bdea283f-084b-5b30-ae5d-77b940d405c5",
+     "b": "4a9a0bfa-f034-5a91-a85d-d3c591deca0a",
+     "kind": "walk"
+    },
+    {
+     "id": "5e62c713-5367-5605-9ffe-2bace58a722e",
+     "a": "4a9a0bfa-f034-5a91-a85d-d3c591deca0a",
+     "b": "a9f648e2-5ed4-5cb4-b847-ebff80eff63d",
+     "kind": "walk"
+    },
+    {
+     "id": "c26f4942-f886-5f32-86cd-bf56bef61dff",
+     "a": "a9f648e2-5ed4-5cb4-b847-ebff80eff63d",
+     "b": "d760e2ca-2569-5bd4-9ba0-1f46d923f6bb",
+     "kind": "walk"
+    },
+    {
+     "id": "7d79fc0d-1257-5185-a6e2-a3b75a90baef",
+     "a": "a9f648e2-5ed4-5cb4-b847-ebff80eff63d",
+     "b": "b67714fe-043a-5ec8-998f-4326cc58fbb5",
+     "kind": "walk"
+    },
+    {
+     "id": "8df8641c-4c72-5204-b4bf-469874294f20",
+     "a": "6e98f5b8-cbf2-54bb-88d1-ded02432a4a6",
+     "b": "337a8b1b-ebfb-5e99-813d-a597cd8b3620",
+     "kind": "walk"
+    },
+    {
+     "id": "63062d53-b25d-5dbb-8a9c-85d27b3acbe1",
+     "a": "337a8b1b-ebfb-5e99-813d-a597cd8b3620",
+     "b": "769d47bd-2e9d-5584-9a96-dea9f90e4b0a",
+     "kind": "walk"
+    },
+    {
+     "id": "58ac5949-45c7-5d3d-bd01-c3aee01e8828",
+     "a": "769d47bd-2e9d-5584-9a96-dea9f90e4b0a",
+     "b": "c10e515b-0498-5b89-a637-67117423fff2",
+     "kind": "walk"
+    },
+    {
+     "id": "0810f892-4a03-5e13-a15d-00ae9cc12662",
+     "a": "c10e515b-0498-5b89-a637-67117423fff2",
+     "b": "95f9ebdd-8515-5bab-960d-fc44f022b82b",
+     "kind": "walk"
+    },
+    {
+     "id": "8314ee09-1bfe-5d21-91a7-120768444078",
+     "a": "95f9ebdd-8515-5bab-960d-fc44f022b82b",
+     "b": "ff575576-2586-5a1b-8b35-499ab52dae26",
+     "kind": "walk"
+    },
+    {
+     "id": "b1cdb021-c7ab-5ab1-83cd-b103135e0393",
+     "a": "ff575576-2586-5a1b-8b35-499ab52dae26",
+     "b": "c4badeb9-b6c5-511e-a9d7-a9fdbbfa8607",
+     "kind": "walk"
+    },
+    {
+     "id": "b32a689d-e488-5c83-b81d-c7e0c879b857",
+     "a": "c4badeb9-b6c5-511e-a9d7-a9fdbbfa8607",
+     "b": "a1031ee5-0adb-58b0-af9d-e18697666349",
+     "kind": "walk"
+    },
+    {
+     "id": "2dca6a00-a6f3-51c5-bce0-976aa08f4e19",
+     "a": "8ad5a965-3ef9-5114-8540-1228282ce67f",
+     "b": "caa1447f-7f18-5b18-b413-5f3ee6711d22",
+     "kind": "walk"
+    },
+    {
+     "id": "806611a8-b648-5b83-a053-49039f23eda3",
+     "a": "caa1447f-7f18-5b18-b413-5f3ee6711d22",
+     "b": "0b2cc6f2-18ab-55bd-8a3e-4b96c9ad3f34",
+     "kind": "walk"
+    },
+    {
+     "id": "a900f296-b22f-5e81-b7c8-dbccc86d5d6a",
+     "a": "0b2cc6f2-18ab-55bd-8a3e-4b96c9ad3f34",
+     "b": "e9da5f08-f348-5d5b-aee3-743b0fe38f7b",
+     "kind": "walk"
+    },
+    {
+     "id": "d202eacb-cf54-5b1f-a407-cf8261fe442e",
+     "a": "e9da5f08-f348-5d5b-aee3-743b0fe38f7b",
+     "b": "e33b2b03-e1be-5fb8-98da-dfd4df1841d0",
+     "kind": "walk"
+    },
+    {
+     "id": "c202aecb-508e-5a3e-89ce-5f90a5f9ceca",
+     "a": "e9da5f08-f348-5d5b-aee3-743b0fe38f7b",
+     "b": "c2bf119f-15aa-5390-a766-c058df5e7dc4",
+     "kind": "walk"
+    },
+    {
+     "id": "7f2cb2b1-367d-5970-9928-310112086dfb",
+     "a": "8ad5a965-3ef9-5114-8540-1228282ce67f",
+     "b": "12fbdc6e-bb9e-50ae-a697-4fc71d2cc812",
+     "kind": "walk"
+    },
+    {
+     "id": "578f342d-e638-55ec-8808-8027588c2018",
+     "a": "12fbdc6e-bb9e-50ae-a697-4fc71d2cc812",
+     "b": "220c35cd-9069-5dd1-a593-db8b77deed76",
+     "kind": "walk"
+    },
+    {
+     "id": "6d90df4c-4639-5aa0-9a96-81dbe7ab11a0",
+     "a": "220c35cd-9069-5dd1-a593-db8b77deed76",
+     "b": "2b4f0508-adbf-5b5c-84d9-2b73641e20be",
+     "kind": "walk"
+    },
+    {
+     "id": "2fee4378-b580-53a6-93da-16e691102690",
+     "a": "2b4f0508-adbf-5b5c-84d9-2b73641e20be",
+     "b": "523cb72a-8f85-5c15-96b1-3153d31a2f2e",
+     "kind": "walk"
+    },
+    {
+     "id": "09b212ce-6341-5497-9f4c-3fdf038d27a1",
+     "a": "523cb72a-8f85-5c15-96b1-3153d31a2f2e",
+     "b": "a93c6e62-bce9-5716-ad74-b91346b53a76",
+     "kind": "walk"
+    },
+    {
+     "id": "e3efe25e-9228-5073-92e4-f06282501c40",
+     "a": "a93c6e62-bce9-5716-ad74-b91346b53a76",
+     "b": "1ffedff4-d85b-5991-b9ff-55b1f5fa1871",
+     "kind": "walk"
+    },
+    {
+     "id": "97ef0509-b9a0-5d2f-89c6-eb470cc3bc73",
+     "a": "1ffedff4-d85b-5991-b9ff-55b1f5fa1871",
+     "b": "43c38d08-8f16-5832-859a-3301ed182dd1",
+     "kind": "walk"
+    },
+    {
+     "id": "8be24ec7-c0f9-53d4-a3c1-35947d6b6eed",
+     "a": "53cf6f93-5849-5612-856d-7ba447433b3a",
+     "b": "a27e0fac-0a19-530f-b475-ab87a3820d72",
+     "kind": "walk"
+    },
+    {
+     "id": "e89910c2-d259-5c2d-9da7-4d500a0ab68e",
+     "a": "a27e0fac-0a19-530f-b475-ab87a3820d72",
+     "b": "c7029ca0-18aa-569f-ac58-2971a966aad1",
+     "kind": "walk"
+    },
+    {
+     "id": "bca2a7f7-7b08-5286-ac9f-abc12da08d43",
+     "a": "c7029ca0-18aa-569f-ac58-2971a966aad1",
+     "b": "84084dc2-6d06-54e5-9853-f862bf4b7e98",
+     "kind": "walk"
+    },
+    {
+     "id": "5b62c335-9873-5cb3-9bce-34cad75b5c71",
+     "a": "84084dc2-6d06-54e5-9853-f862bf4b7e98",
+     "b": "55ece5b2-0d7a-5611-9c5b-a8fdba788bb8",
+     "kind": "walk"
+    },
+    {
+     "id": "8f885a4d-c7de-5c96-b890-2ea6acec523b",
+     "a": "84084dc2-6d06-54e5-9853-f862bf4b7e98",
+     "b": "ad43b3c0-5719-5ec3-89f2-d377396c7b30",
+     "kind": "walk"
+    },
+    {
+     "id": "6d14636c-d49e-5194-ac0b-5981ef6ef0e2",
+     "a": "53cf6f93-5849-5612-856d-7ba447433b3a",
+     "b": "768c7374-fd19-59c6-b0fd-b55a1f8990aa",
+     "kind": "walk"
+    },
+    {
+     "id": "91a0458e-4c98-5d2d-ac36-dc0369bd6048",
+     "a": "768c7374-fd19-59c6-b0fd-b55a1f8990aa",
+     "b": "95cb359d-a280-5cb8-b20f-dc58b47dd041",
+     "kind": "walk"
+    },
+    {
+     "id": "fe566eab-37c5-5e1c-a476-94347399ab0c",
+     "a": "95cb359d-a280-5cb8-b20f-dc58b47dd041",
+     "b": "f513abef-0d1d-5157-bc6b-6a4936d3907b",
+     "kind": "walk"
+    },
+    {
+     "id": "4e1b8fe5-090b-53b2-a5ab-893816fa7785",
+     "a": "f513abef-0d1d-5157-bc6b-6a4936d3907b",
+     "b": "d0ea6cba-da67-5e08-972b-feef28398240",
+     "kind": "walk"
+    },
+    {
+     "id": "283866a7-3e0e-5dec-8844-4ac796bc8e30",
+     "a": "d0ea6cba-da67-5e08-972b-feef28398240",
+     "b": "bb40ae09-d26b-5746-a05d-b8f54ea84fcb",
+     "kind": "walk"
+    },
+    {
+     "id": "6fbea609-862a-56bb-9826-fe7c7164fa3b",
+     "a": "bb40ae09-d26b-5746-a05d-b8f54ea84fcb",
+     "b": "c46781a5-5702-564a-898d-fd7f32dbbc83",
+     "kind": "walk"
+    },
+    {
+     "id": "97128208-3263-539c-acf9-9740da2e7a69",
+     "a": "c46781a5-5702-564a-898d-fd7f32dbbc83",
+     "b": "67bf3302-297b-5f3b-bc8c-c10b1edb1cb4",
+     "kind": "walk"
+    },
+    {
+     "id": "0cec8894-9614-5254-90dd-71c5c2afab73",
+     "a": "d3c21bb7-10e4-58aa-8dd1-8670e7d32b92",
+     "b": "6e98f5b8-cbf2-54bb-88d1-ded02432a4a6",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "5cd3d34a-1719-597a-8d86-f8b7d4843d80",
+     "a": "d760e2ca-2569-5bd4-9ba0-1f46d923f6bb",
+     "b": "8ad5a965-3ef9-5114-8540-1228282ce67f",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "d7e29ca2-6965-5f07-b425-4eaf88a2b3ae",
+     "a": "e33b2b03-e1be-5fb8-98da-dfd4df1841d0",
+     "b": "53cf6f93-5849-5612-856d-7ba447433b3a",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "7847a5a1-01c8-5e9e-bd56-634930d1ce55",
+     "a": "5f1d1ab0-e49c-59a8-8a57-9cb575a6b09b",
+     "b": "3e55348c-dd43-5b2e-b31f-b3c233faa267",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "60ed0070-1899-5db6-930f-3b29a5c28e71",
+     "a": "3e55348c-dd43-5b2e-b31f-b3c233faa267",
+     "b": "ebdc40bf-8dec-5ca2-a073-431efdefebdc",
+     "kind": "walk"
+    },
+    {
+     "id": "f59ec35d-1924-5898-a8fe-d136c4d78df9",
+     "a": "ebdc40bf-8dec-5ca2-a073-431efdefebdc",
+     "b": "a30f4edb-bba8-5c41-8c80-d3b2b9aaab1d",
+     "kind": "walk"
+    },
+    {
+     "id": "baad1624-9138-5380-a716-36ce1ad88c33",
+     "a": "a30f4edb-bba8-5c41-8c80-d3b2b9aaab1d",
+     "b": "993a6d09-2207-53bb-bf1f-ef18bc0d2271",
+     "kind": "walk"
+    },
+    {
+     "id": "74215551-fced-589a-8732-c1811cb99993",
+     "a": "993a6d09-2207-53bb-bf1f-ef18bc0d2271",
+     "b": "b666529e-7cbb-532b-b186-82e001610ef8",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "f85df407-b346-5e03-9ff6-d27c850b094c",
+     "a": "b666529e-7cbb-532b-b186-82e001610ef8",
+     "b": "4f3fc75c-7d9a-5810-91d2-f6b6b40eff60",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "61ebd6c8-f995-5e3b-9dbd-e01d0a6ecefa",
+     "a": "4f3fc75c-7d9a-5810-91d2-f6b6b40eff60",
+     "b": "53c8ba2f-a74b-5c2a-9c30-6132fbce68e2",
+     "kind": "walk"
+    },
+    {
+     "id": "ff03289f-cb53-5a22-accd-fb851c2bdb4b",
+     "a": "53c8ba2f-a74b-5c2a-9c30-6132fbce68e2",
+     "b": "998ff588-cf76-51fb-9180-034bf36dab32",
+     "kind": "walk"
+    },
+    {
+     "id": "ae57a3a9-8f34-57bb-bf56-640d31fe5fe3",
+     "a": "998ff588-cf76-51fb-9180-034bf36dab32",
+     "b": "b2821c52-ef1d-5aec-84ac-558a78f113e1",
+     "kind": "walk"
+    },
+    {
+     "id": "efeefdda-0b9c-5579-9d7b-7c8b2e984683",
+     "a": "b2821c52-ef1d-5aec-84ac-558a78f113e1",
+     "b": "758d504a-2002-593d-922b-7ab417ecce7e",
+     "kind": "walk"
+    },
+    {
+     "id": "584b8fbe-404d-5b6e-8a5e-7d9ffa022caa",
+     "a": "758d504a-2002-593d-922b-7ab417ecce7e",
+     "b": "a1031ee5-0adb-58b0-af9d-e18697666349",
+     "kind": "walk"
+    },
+    {
+     "id": "970d168f-92d4-5bb8-9999-a1cb230b84f1",
+     "a": "998ff588-cf76-51fb-9180-034bf36dab32",
+     "b": "5201a0ea-594a-5c27-980a-8b9075da8f69",
+     "kind": "walk"
+    },
+    {
+     "id": "fbce1ceb-e2dd-5f5d-bef1-3259ab8f2c42",
+     "a": "5201a0ea-594a-5c27-980a-8b9075da8f69",
+     "b": "7ef087fa-5b89-54ce-b2af-908cb4b6e1de",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "57509e4e-c95d-5db3-bf4e-0b37ca54d282",
+     "a": "7ef087fa-5b89-54ce-b2af-908cb4b6e1de",
+     "b": "4faff718-53ae-5945-afda-fbda0c37a040",
+     "kind": "walk"
+    },
+    {
+     "id": "9e58cdc4-e19f-502f-bf08-ef4751acae3a",
+     "a": "4faff718-53ae-5945-afda-fbda0c37a040",
+     "b": "43c38d08-8f16-5832-859a-3301ed182dd1",
+     "kind": "walk"
+    },
+    {
+     "id": "05807b2b-d21a-5fa2-a659-ccceef51fce9",
+     "a": "8f2abc81-3f87-580a-8585-21744ae1dfad",
+     "b": "67bf3302-297b-5f3b-bc8c-c10b1edb1cb4",
+     "kind": "walk"
+    },
+    {
+     "id": "20239bb9-4765-5ce7-bd30-ce6272a1c780",
+     "a": "cc151ad8-a552-514e-856b-129e49be013b",
+     "b": "fd5368fc-5b95-54a5-9dde-77a15ba84ea9",
+     "kind": "walk"
+    },
+    {
+     "id": "8a495a28-fcbb-5a70-8aca-6718876d316b",
+     "a": "fd5368fc-5b95-54a5-9dde-77a15ba84ea9",
+     "b": "c51d3a9f-6fb4-578c-8fa1-382074cc6d79",
+     "kind": "walk"
+    },
+    {
+     "id": "6ff4649c-dea2-5364-b055-522f97341323",
+     "a": "c51d3a9f-6fb4-578c-8fa1-382074cc6d79",
+     "b": "1bceae41-7f8d-5be4-8ee8-9340d512a714",
+     "kind": "walk"
+    },
+    {
+     "id": "69cea3e9-63bf-5c86-8f3e-b4f6938afb88",
+     "a": "1bceae41-7f8d-5be4-8ee8-9340d512a714",
+     "b": "9655dd42-59cd-5738-88a2-5232d810a785",
+     "kind": "walk"
+    },
+    {
+     "id": "f6283998-bb78-591c-bc3a-f864f91fdb85",
+     "a": "9655dd42-59cd-5738-88a2-5232d810a785",
+     "b": "54892fde-2a15-5eb1-9dce-061b96a7f544",
+     "kind": "door",
+     "object": "c5bcee5d-6f7a-5946-8d06-9cde09939adf"
+    },
+    {
+     "id": "ecd6d7c0-deda-56da-a96f-61c2cf8da471",
+     "a": "54892fde-2a15-5eb1-9dce-061b96a7f544",
+     "b": "c3c68527-7409-5c6a-bea2-b078d03660fe",
+     "kind": "walk"
+    },
+    {
+     "id": "99eadf07-390c-5efc-b74d-12d74e233c3c",
+     "a": "c3c68527-7409-5c6a-bea2-b078d03660fe",
+     "b": "793cd780-f0a9-5da9-ac76-e9bea69e6dfe",
+     "kind": "walk"
+    },
+    {
+     "id": "d97c69df-288e-5dc8-978b-c693ef137702",
+     "a": "793cd780-f0a9-5da9-ac76-e9bea69e6dfe",
+     "b": "d361ace2-139a-5a3b-86a9-b162420817aa",
+     "kind": "walk"
+    },
+    {
+     "id": "6fd8028f-870d-51c5-a695-38c1838cd5c2",
+     "a": "85c86b1e-fbdb-5637-9c3b-b8f7d94dd125",
+     "b": "e0e66659-186d-5214-a26f-c311256d11ad",
+     "kind": "walk"
+    },
+    {
+     "id": "62b89521-0318-5f1f-8c95-790e1409f7c1",
+     "a": "e0e66659-186d-5214-a26f-c311256d11ad",
+     "b": "5f093477-56bc-5134-b3cd-dea63fa5788d",
+     "kind": "walk"
+    },
+    {
+     "id": "7758d826-c7c6-5347-a26f-7bc20e8f8a48",
+     "a": "5f093477-56bc-5134-b3cd-dea63fa5788d",
+     "b": "f2d37b13-bc9c-5410-9af5-17f2f5a40aa0",
+     "kind": "walk"
+    },
+    {
+     "id": "57918ee8-bb3b-547d-881c-c48557da66ef",
+     "a": "5f093477-56bc-5134-b3cd-dea63fa5788d",
+     "b": "0a84ef10-8152-57f9-b71d-4e1b008aef7b",
+     "kind": "door",
+     "object": "9d283927-8fd5-5985-bacf-838235980a81"
+    },
+    {
+     "id": "46c8f6d8-e4ca-56f4-a757-3cd5f972cdc1",
+     "a": "0a84ef10-8152-57f9-b71d-4e1b008aef7b",
+     "b": "ed281b1b-faa0-54a1-90c4-6d0399f5d329",
+     "kind": "walk"
+    },
+    {
+     "id": "a046c749-9f52-506d-ba5e-0c953f52beb5",
+     "a": "d00026c5-9fb8-537a-93b3-8cbef8017d4c",
+     "b": "905d3db6-645a-54f6-8a63-fe5d281269e6",
+     "kind": "walk"
+    },
+    {
+     "id": "9a95d395-6616-5eb4-8070-cf4067bf0e98",
+     "a": "905d3db6-645a-54f6-8a63-fe5d281269e6",
+     "b": "f611718a-3bd6-55c8-99a0-2d3499eccd08",
+     "kind": "walk"
+    },
+    {
+     "id": "5a6c2de7-a2e0-5d0c-9f38-150145a75472",
+     "a": "f611718a-3bd6-55c8-99a0-2d3499eccd08",
+     "b": "511a3046-48a6-539b-911c-1ca99f40c816",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "2b552cef-10ef-5f63-be62-6027b09aa989",
+     "a": "511a3046-48a6-539b-911c-1ca99f40c816",
+     "b": "8c553fb0-d191-5343-9d99-0469ba7a9dc7",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "94c8a485-bada-5ca9-8409-ecc8a5e64cc4",
+     "a": "8c553fb0-d191-5343-9d99-0469ba7a9dc7",
+     "b": "3dca4d59-65f1-575c-8df6-c607d8a46945",
+     "kind": "walk"
+    },
+    {
+     "id": "72165905-59fd-5b14-a1df-c109e69f0083",
+     "a": "afb913e1-004a-5c07-982f-4c61a942edd0",
+     "b": "8880a325-6834-5bad-b99b-b07c5efca653",
+     "kind": "walk"
+    },
+    {
+     "id": "bda6fd44-393b-514d-bb5a-a07227468c61",
+     "a": "8880a325-6834-5bad-b99b-b07c5efca653",
+     "b": "0319c7ec-2520-552a-a602-0d51a20fabf5",
+     "kind": "walk"
+    },
+    {
+     "id": "4574679e-456a-5213-bfbd-1e317795af53",
+     "a": "0319c7ec-2520-552a-a602-0d51a20fabf5",
+     "b": "6f3714ba-d12d-5c88-af91-8b58f7a0cfed",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "e941ffb7-1586-50df-9079-802146509136",
+     "a": "6f3714ba-d12d-5c88-af91-8b58f7a0cfed",
+     "b": "d3c632a1-b25f-5f25-9a92-198303a08463",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "a396819a-1bd8-58ad-90bf-c79d2c0a5e7b",
+     "a": "d3c632a1-b25f-5f25-9a92-198303a08463",
+     "b": "ac4f4c31-585e-5a4f-836e-226a817183dd",
+     "kind": "walk"
+    },
+    {
+     "id": "6a20584e-9430-5425-b5e5-3c7c892d48ac",
+     "a": "3dca4d59-65f1-575c-8df6-c607d8a46945",
+     "b": "d1bcde0d-e4ab-5ce4-b9df-a31b23b914c9",
+     "kind": "portal",
+     "object": "68cebf56-4f1a-5334-bfb7-f40f99714530"
+    },
+    {
+     "id": "d8e9df5e-4ba4-59c5-b0cd-1e283e739e2b",
+     "a": "ac4f4c31-585e-5a4f-836e-226a817183dd",
+     "b": "c5703490-710e-5a26-b746-ba5368540781",
+     "kind": "portal",
+     "object": "9535576f-c0e7-5dfc-ab69-3f1bb44e641a"
+    },
+    {
+     "id": "8845d775-de49-5667-a609-a68065f3c42f",
+     "a": "d1bcde0d-e4ab-5ce4-b9df-a31b23b914c9",
+     "b": "49bfd485-7b60-5f4c-8b10-92bf09ce9b6a",
+     "kind": "walk"
+    },
+    {
+     "id": "6e4e1b07-4f05-51b5-857b-739b0bef8563",
+     "a": "925da76e-b99d-5c07-8202-7b7208e09ed9",
+     "b": "49bfd485-7b60-5f4c-8b10-92bf09ce9b6a",
+     "kind": "walk"
+    },
+    {
+     "id": "a4467731-1432-504a-b233-9b5b65c62821",
+     "a": "49bfd485-7b60-5f4c-8b10-92bf09ce9b6a",
+     "b": "c19ad827-a96e-52af-bc50-0124cb4ff517",
+     "kind": "walk"
+    },
+    {
+     "id": "74ea150d-0959-5353-80f1-cf659fda13ed",
+     "a": "c19ad827-a96e-52af-bc50-0124cb4ff517",
+     "b": "c6aa9f6f-8b8d-5678-bd7b-541a8476d1f7",
+     "kind": "walk"
+    },
+    {
+     "id": "7dfb6c10-342a-51a2-a1d8-66ce814d899d",
+     "a": "49bfd485-7b60-5f4c-8b10-92bf09ce9b6a",
+     "b": "6d2dc1c1-31ee-5848-a300-d0d9df86cb74",
+     "kind": "door",
+     "object": "1692db8c-4f81-55d8-8541-08e8c2f46f6f"
+    },
+    {
+     "id": "db3c4e78-0ed6-539c-8620-8f27f7bbb26c",
+     "a": "c19ad827-a96e-52af-bc50-0124cb4ff517",
+     "b": "7f09f3c1-88a7-561b-96e8-a6cf2b8c05a9",
+     "kind": "door",
+     "object": "4a910740-3f39-57fe-8180-0651fe9d5d7f"
+    },
+    {
+     "id": "2d701157-25dc-502c-96bb-9f2f22436092",
+     "a": "7f09f3c1-88a7-561b-96e8-a6cf2b8c05a9",
+     "b": "7a390007-7c32-5d8a-a7f7-609734928147",
+     "kind": "walk"
+    },
+    {
+     "id": "ae9b7f77-f02c-50c8-ae45-7279a5fcfe50",
+     "a": "7a390007-7c32-5d8a-a7f7-609734928147",
+     "b": "cb3cb059-67c4-51f4-8fdc-7fc4def64d3e",
+     "kind": "walk"
+    },
+    {
+     "id": "b750bc37-39ab-5985-8e39-98dd21428002",
+     "a": "cb3cb059-67c4-51f4-8fdc-7fc4def64d3e",
+     "b": "6e0714e5-a6f9-5fce-89ca-6e93aa97b9ae",
+     "kind": "walk"
+    },
+    {
+     "id": "d6f2c580-8e2b-5d32-beb0-1b21f7734e66",
+     "a": "cb3cb059-67c4-51f4-8fdc-7fc4def64d3e",
+     "b": "d620d56b-2fa3-5c74-8062-e2849a3f1c39",
+     "kind": "walk"
+    },
+    {
+     "id": "786ad2fa-d740-59a9-af5d-eedfac2d5760",
+     "a": "7a390007-7c32-5d8a-a7f7-609734928147",
+     "b": "7a5cd4da-2a6f-5801-a1b7-993ff3f16a38",
+     "kind": "walk"
+    },
+    {
+     "id": "e757a350-a386-52eb-8da9-99240faf2b75",
+     "a": "7a5cd4da-2a6f-5801-a1b7-993ff3f16a38",
+     "b": "ac9990e8-6288-5a99-b694-a4e9dfd90cf3",
+     "kind": "walk"
+    },
+    {
+     "id": "bc33d39a-d408-5918-bb5e-5e82506d4c99",
+     "a": "ac9990e8-6288-5a99-b694-a4e9dfd90cf3",
+     "b": "7b511cc2-b9db-54df-8ac5-d4976b97857d",
+     "kind": "door",
+     "object": "6e1f207e-36e9-5622-a92f-f982e2398085"
+    },
+    {
+     "id": "7dfb7cb2-555d-592a-87bc-9ffa4c761053",
+     "a": "c6aa9f6f-8b8d-5678-bd7b-541a8476d1f7",
+     "b": "99737866-9ee9-57e1-a34c-c76ab4ba2b3a",
+     "kind": "walk"
+    },
+    {
+     "id": "6a341be8-9707-5bda-8ae6-92a01ed46e98",
+     "a": "99737866-9ee9-57e1-a34c-c76ab4ba2b3a",
+     "b": "7e4d75e5-9e22-5c30-a41a-d0244f6cfd9f",
+     "kind": "walk"
+    },
+    {
+     "id": "8376ba7e-5f3f-5847-ad7f-a4e83659fa43",
+     "a": "7e4d75e5-9e22-5c30-a41a-d0244f6cfd9f",
+     "b": "b531b1f2-ab90-50ea-96aa-cc3487766725",
+     "kind": "walk"
+    },
+    {
+     "id": "d70b7bc8-fa58-5e94-8b64-03ef34756a0e",
+     "a": "b531b1f2-ab90-50ea-96aa-cc3487766725",
+     "b": "b261aa4d-4fc8-5c9e-b10d-5683a28cd692",
+     "kind": "walk"
+    },
+    {
+     "id": "872cdce4-933d-5c3a-8315-2eaa2b98f74f",
+     "a": "b261aa4d-4fc8-5c9e-b10d-5683a28cd692",
+     "b": "04b837ba-c0e5-560f-be07-62e71d02a950",
+     "kind": "walk"
+    },
+    {
+     "id": "32cd69bb-11dc-5cb1-8050-93ddd0b45768",
+     "a": "04b837ba-c0e5-560f-be07-62e71d02a950",
+     "b": "d3e9823b-0a27-512f-b02d-74e89e2fd1f1",
+     "kind": "walk"
+    },
+    {
+     "id": "84f170f1-b414-567e-a0a3-8f59b8c74c21",
+     "a": "d3e9823b-0a27-512f-b02d-74e89e2fd1f1",
+     "b": "11d3deeb-20c7-58f5-ad28-41bec23e9635",
+     "kind": "walk"
+    },
+    {
+     "id": "3cc5a1cb-5670-57f3-be64-36e711949b22",
+     "a": "11d3deeb-20c7-58f5-ad28-41bec23e9635",
+     "b": "70b63ff7-544b-5266-8e6b-7869c2fe4163",
+     "kind": "walk"
+    },
+    {
+     "id": "9f8a5a0b-9306-59fc-bb12-df03d3c50ede",
+     "a": "70b63ff7-544b-5266-8e6b-7869c2fe4163",
+     "b": "57cb5be9-7eae-5042-8ca9-799fbff8ef57",
+     "kind": "walk"
+    },
+    {
+     "id": "ea8aa85d-e126-5a57-9afe-258fbd0393cc",
+     "a": "57cb5be9-7eae-5042-8ca9-799fbff8ef57",
+     "b": "f8f61540-0078-5c54-bcf0-bbd9deee4fa8",
+     "kind": "walk"
+    },
+    {
+     "id": "e0850368-8058-58a3-8f7e-388d9e3c50a1",
+     "a": "f8f61540-0078-5c54-bcf0-bbd9deee4fa8",
+     "b": "fb159f73-ad26-5eb9-95fc-84b2fe1804b5",
+     "kind": "walk"
+    },
+    {
+     "id": "af106660-6796-5b23-8aaa-0f5e0eaeb7cd",
+     "a": "fb159f73-ad26-5eb9-95fc-84b2fe1804b5",
+     "b": "7da2b2ea-4bf5-5181-affe-a22da5efdbd6",
+     "kind": "walk"
+    },
+    {
+     "id": "535babf3-75bc-55cd-b0d9-0ed81de4b61b",
+     "a": "92e299cc-3528-5269-9d6b-1494d28bde37",
+     "b": "a9c6297a-afb1-53d6-8805-61b6fe5c5d31",
+     "kind": "door",
+     "object": "7fd4eb64-6283-5701-a92a-a780f445c781"
+    },
+    {
+     "id": "8043ef1d-d291-572e-bfef-e6934616c495",
+     "a": "a9c6297a-afb1-53d6-8805-61b6fe5c5d31",
+     "b": "c929114b-7ea4-596b-8903-c7a543464d5a",
+     "kind": "walk"
+    },
+    {
+     "id": "0344946f-c6b7-5230-9626-c9dc1fa962d9",
+     "a": "c929114b-7ea4-596b-8903-c7a543464d5a",
+     "b": "ab111a30-c928-56cb-9140-5f44fe6e7e02",
+     "kind": "walk"
+    },
+    {
+     "id": "f192f75e-0c0e-5f76-9a7b-6621f3db08ee",
+     "a": "ab111a30-c928-56cb-9140-5f44fe6e7e02",
+     "b": "57ae9e5e-1e35-532e-af9d-968bff9b32b0",
+     "kind": "walk"
+    },
+    {
+     "id": "3a78a69d-b2f9-5c70-a8cf-2ccc39438c75",
+     "a": "57ae9e5e-1e35-532e-af9d-968bff9b32b0",
+     "b": "2f4392a9-eb21-52da-8a98-cea4ab72ff10",
+     "kind": "walk"
+    },
+    {
+     "id": "6e1c9e3e-7575-57ad-8bbc-7daa29703644",
+     "a": "04b837ba-c0e5-560f-be07-62e71d02a950",
+     "b": "5a2631d9-87b0-537d-a525-23d81506e358",
+     "kind": "walk"
+    },
+    {
+     "id": "7f454857-8024-5d46-b4d2-f00a21bf3892",
+     "a": "5a2631d9-87b0-537d-a525-23d81506e358",
+     "b": "298c6a4b-809f-56d5-8e92-6f053ecb1d72",
+     "kind": "door",
+     "object": "7bb382f0-4b47-592e-bce9-53142849b903"
+    },
+    {
+     "id": "8cd2faf4-c09d-5daf-bcd9-7bb9942c0964",
+     "a": "57ae9e5e-1e35-532e-af9d-968bff9b32b0",
+     "b": "d5318338-9cd2-5aa5-9579-bfab529e391a",
+     "kind": "door",
+     "object": "a610da3d-6323-5548-a055-48d0cd48ba26"
+    },
+    {
+     "id": "2e7ef72a-0531-5d5c-9747-79f2ebcf65cc",
+     "a": "d5318338-9cd2-5aa5-9579-bfab529e391a",
+     "b": "4b0a7269-f8ab-5759-b91f-7b8633182946",
+     "kind": "walk"
+    },
+    {
+     "id": "038942d0-c476-5875-ab10-54bc7d489a16",
+     "a": "4b0a7269-f8ab-5759-b91f-7b8633182946",
+     "b": "888740fe-1533-5e6a-873d-c3368aaf581c",
+     "kind": "walk"
+    },
+    {
+     "id": "2290aa9c-fe6b-5759-8965-fa8f533e0c1d",
+     "a": "ab111a30-c928-56cb-9140-5f44fe6e7e02",
+     "b": "de3875f8-51e6-57b5-9a2a-bef4afebef80",
+     "kind": "walk"
+    },
+    {
+     "id": "7d1b76c2-b552-5477-9a97-1d49242f54b9",
+     "a": "de3875f8-51e6-57b5-9a2a-bef4afebef80",
+     "b": "eb18dc59-13a6-5e0d-b50f-ade88164eff1",
+     "kind": "walk"
+    },
+    {
+     "id": "361015d5-36b2-5d14-a783-d91701b329d8",
+     "a": "ab111a30-c928-56cb-9140-5f44fe6e7e02",
+     "b": "c5703490-710e-5a26-b746-ba5368540781",
+     "kind": "walk"
+    },
+    {
+     "id": "0d891e81-e334-5758-b03c-905cbbfe9caa",
+     "a": "c5703490-710e-5a26-b746-ba5368540781",
+     "b": "0348053b-1a50-55de-9c04-aa89b837dc90",
+     "kind": "walk"
+    },
+    {
+     "id": "66523be9-25ba-5b7a-9d5b-abdfb688252c",
+     "a": "460a41f7-e18f-5a49-b5c9-a47457e37869",
+     "b": "9e71f2ae-5b23-5780-a0e1-f1e5676cfd05",
+     "kind": "walk"
+    },
+    {
+     "id": "c20b7d38-61da-5b4f-a3a9-e5d90ec8b607",
+     "a": "9e71f2ae-5b23-5780-a0e1-f1e5676cfd05",
+     "b": "925da76e-b99d-5c07-8202-7b7208e09ed9",
+     "kind": "walk"
+    },
+    {
+     "id": "b725dad6-f65e-542b-9212-a72e6fcf235e",
+     "a": "ffee9a01-450a-5f3a-9934-c57150887adf",
+     "b": "7677ff6f-0bb4-50cc-86e9-f848dfbb3514",
+     "kind": "walk"
+    },
+    {
+     "id": "c72b0924-9418-5ea1-b04c-fa45d730d902",
+     "a": "7677ff6f-0bb4-50cc-86e9-f848dfbb3514",
+     "b": "0348053b-1a50-55de-9c04-aa89b837dc90",
+     "kind": "walk"
+    },
+    {
+     "id": "8ec7f64d-df6e-5458-86bc-0080dbd15afc",
+     "a": "6f108ee2-8c65-5eeb-a3c3-4345043ff115",
+     "b": "5a64aae5-d606-5c26-93e8-037582ec231b",
+     "kind": "walk"
+    },
+    {
+     "id": "6e07adf5-4d1e-50e5-b3b8-dbeea3e8bad1",
+     "a": "5a64aae5-d606-5c26-93e8-037582ec231b",
+     "b": "aba0d529-8f5b-593a-8557-621a0e8e3a5d",
+     "kind": "walk"
+    },
+    {
+     "id": "c644d221-4b3c-50eb-a305-330f5dcde9ef",
+     "a": "54cf4e4e-05a8-511d-9aa4-8b1fe34455ec",
+     "b": "8cb3046c-4700-56dc-b38b-f9a4928c6d41",
+     "kind": "walk"
+    },
+    {
+     "id": "42dbe3de-ec10-5edc-bf90-68693176dc48",
+     "a": "8cb3046c-4700-56dc-b38b-f9a4928c6d41",
+     "b": "54543e5d-1963-5ff8-8a2b-7112783faa96",
+     "kind": "walk"
+    },
+    {
+     "id": "b3c7dcae-f3ea-596a-b3eb-ac487d8c89ca",
+     "a": "62787391-fddf-5ce9-8314-5c0170c40079",
+     "b": "fc071645-bca7-5eb1-80b6-23a4ada0baa9",
+     "kind": "walk"
+    },
+    {
+     "id": "2ce3f446-8148-5ccd-a4d1-ace24ab0513f",
+     "a": "fc071645-bca7-5eb1-80b6-23a4ada0baa9",
+     "b": "457818b4-49e1-541a-af20-53693cf51289",
+     "kind": "walk"
+    },
+    {
+     "id": "61ce3664-384a-5ac6-bd5c-907d08aafbf1",
+     "a": "026c3e7c-99b1-5847-8b9d-3174ae6a0284",
+     "b": "be285610-97ed-5533-8751-f78c920c33fe",
+     "kind": "walk"
+    },
+    {
+     "id": "083ee801-e445-5b01-965a-68d9e843b87f",
+     "a": "be285610-97ed-5533-8751-f78c920c33fe",
+     "b": "00c26a78-8a8b-545a-9939-155d6429957b",
+     "kind": "walk"
+    },
+    {
+     "id": "e815a815-6f5c-5c94-9417-d92403794a22",
+     "a": "00c26a78-8a8b-545a-9939-155d6429957b",
+     "b": "bf723bed-147d-591d-9630-7925e5510a96",
+     "kind": "walk"
+    },
+    {
+     "id": "b5e19a38-1a66-5360-a292-c753fb0ffa93",
+     "a": "bf723bed-147d-591d-9630-7925e5510a96",
+     "b": "4f103f44-f151-5cc8-b1d9-a521c877cf64",
+     "kind": "walk"
+    },
+    {
+     "id": "0539ea77-dbf1-5f26-aa54-7294bce7611a",
+     "a": "4f103f44-f151-5cc8-b1d9-a521c877cf64",
+     "b": "9f0d71d2-f613-5080-b086-33b3b4839d8b",
+     "kind": "walk"
+    },
+    {
+     "id": "6c589ced-df2a-5fce-840c-0a4e5a59611e",
+     "a": "9f0d71d2-f613-5080-b086-33b3b4839d8b",
+     "b": "52159dc0-cfb5-510a-a386-aed0c4d4f6fd",
+     "kind": "walk"
+    },
+    {
+     "id": "d96fcf48-155f-5287-bd51-09937df2db54",
+     "a": "be285610-97ed-5533-8751-f78c920c33fe",
+     "b": "9ed91887-b276-5247-9d54-b8d70b52574e",
+     "kind": "walk"
+    },
+    {
+     "id": "4a93d5c0-50e0-5325-a4c8-7c24c7cb9154",
+     "a": "9ed91887-b276-5247-9d54-b8d70b52574e",
+     "b": "75a7b20d-8130-52e2-a498-dc5b7dc49d6b",
+     "kind": "portal",
+     "object": "464319f8-3d4b-5443-9a55-5c590e885ef2"
+    },
+    {
+     "id": "5c986aa7-70f8-551e-85cd-33e5bbdd4a64",
+     "a": "75a7b20d-8130-52e2-a498-dc5b7dc49d6b",
+     "b": "ae5f61af-73db-5e07-af09-ec24acd1a059",
+     "kind": "walk"
+    },
+    {
+     "id": "aed33377-063b-54e1-be49-9efd0702bc31",
+     "a": "ae5f61af-73db-5e07-af09-ec24acd1a059",
+     "b": "54b110a4-294a-59ef-a584-b5cbd9672b79",
+     "kind": "walk"
+    },
+    {
+     "id": "d2604580-7b35-5647-9088-21eb70ea3dc1",
+     "a": "026c3e7c-99b1-5847-8b9d-3174ae6a0284",
+     "b": "3ec84960-b74f-5bc9-a84f-f4ad42fcca22",
+     "kind": "walk"
+    },
+    {
+     "id": "a88ff1a8-3395-583b-89c5-348b2a36acf5",
+     "a": "3ec84960-b74f-5bc9-a84f-f4ad42fcca22",
+     "b": "c7dadaf3-6c8c-5834-b64e-3a8202df6ee7",
+     "kind": "walk"
+    },
+    {
+     "id": "fc7e952e-43a6-5d2e-b662-6c608f772bb9",
+     "a": "c7dadaf3-6c8c-5834-b64e-3a8202df6ee7",
+     "b": "63b7dba7-79a6-5a3b-b1af-8cc57fa658fa",
+     "kind": "walk"
+    },
+    {
+     "id": "e572141d-fe4d-5539-96dc-0b1fbc934051",
+     "a": "63b7dba7-79a6-5a3b-b1af-8cc57fa658fa",
+     "b": "72700b9f-b52e-5cba-9227-3c858e31bc4d",
+     "kind": "walk"
+    },
+    {
+     "id": "5dcd4cec-7ca9-5f5c-a47d-781aaa324cbc",
+     "a": "72700b9f-b52e-5cba-9227-3c858e31bc4d",
+     "b": "5a002e8f-63a6-58eb-a119-6683dfc02502",
+     "kind": "walk"
+    },
+    {
+     "id": "1a79b7c9-e570-509f-8aaf-b9c9b8bee27a",
+     "a": "5a002e8f-63a6-58eb-a119-6683dfc02502",
+     "b": "35caf590-6435-519a-a4dd-0d9016b352d7",
+     "kind": "walk"
+    },
+    {
+     "id": "3d92d243-fd08-54c3-9a45-c81fe2ca2abf",
+     "a": "35caf590-6435-519a-a4dd-0d9016b352d7",
+     "b": "63b7dba7-79a6-5a3b-b1af-8cc57fa658fa",
+     "kind": "walk"
+    },
+    {
+     "id": "a07002d5-0187-5fd2-8191-fd6b9132a6c0",
+     "a": "55ece5b2-0d7a-5611-9c5b-a8fdba788bb8",
+     "b": "026c3e7c-99b1-5847-8b9d-3174ae6a0284",
+     "kind": "walk",
+     "off": true
+    },
+    {
+     "id": "275e3dd7-5cef-5090-a62d-349487861f84",
+     "a": "63b7dba7-79a6-5a3b-b1af-8cc57fa658fa",
+     "b": "dcac6540-75ca-57a4-bbe9-e9870e74b135",
+     "kind": "walk"
+    },
+    {
+     "id": "d61b74e7-d1c8-5952-8e1c-5ad81862d257",
+     "a": "dcac6540-75ca-57a4-bbe9-e9870e74b135",
+     "b": "d57cb2b7-1af7-5b8f-b37f-68426ff6a78b",
+     "kind": "walk"
+    },
+    {
+     "id": "332e97c9-a233-5aef-b6eb-b0960b04d6af",
+     "a": "d57cb2b7-1af7-5b8f-b37f-68426ff6a78b",
+     "b": "54e187d4-0177-5064-bc75-6dfbbea3f28b",
+     "kind": "walk"
+    },
+    {
+     "id": "ad59817d-556b-551b-835f-76413cecb8e2",
+     "a": "35caf590-6435-519a-a4dd-0d9016b352d7",
+     "b": "dcac6540-75ca-57a4-bbe9-e9870e74b135",
+     "kind": "walk"
+    },
+    {
+     "id": "de89e659-3319-5ced-96b9-1477c6e4da8f",
+     "a": "54e187d4-0177-5064-bc75-6dfbbea3f28b",
+     "b": "52159dc0-cfb5-510a-a386-aed0c4d4f6fd",
+     "kind": "portal",
+     "object": "7b202090-314d-5eb1-a054-1333d8ef3b06"
+    },
+    {
+     "id": "ad8c3944-294c-5eeb-a362-495c1719d3d5",
+     "a": "6b28f87b-1fe1-5d51-aab9-0adf218609fc",
+     "b": "b0ad45a9-fce7-560b-b554-3ca86202ff90",
+     "kind": "walk"
+    },
+    {
+     "id": "a8b30e69-bd36-509f-b92f-a1feaee739ac",
+     "a": "b0ad45a9-fce7-560b-b554-3ca86202ff90",
+     "b": "45556f30-2172-596a-b2ca-bfa1663da00f",
+     "kind": "walk"
+    },
+    {
+     "id": "4f5a58a8-f315-59d8-b919-a387d63c9b12",
+     "a": "b0ad45a9-fce7-560b-b554-3ca86202ff90",
+     "b": "727392ca-2eef-52bb-8c9d-2c35ccffdf9d",
+     "kind": "walk"
+    },
+    {
+     "id": "de29cb28-efbc-5de2-9a84-00ece2b78b5f",
+     "a": "b0ad45a9-fce7-560b-b554-3ca86202ff90",
+     "b": "ad85626e-3902-5680-9835-97fddfb4ec6a",
+     "kind": "walk"
+    },
+    {
+     "id": "014d1cb7-ec9b-55f1-b4b9-fb87c6bf1a4f",
+     "a": "b0ad45a9-fce7-560b-b554-3ca86202ff90",
+     "b": "b53bbb8d-ebc9-50b2-b64a-e87a9fb63853",
+     "kind": "walk"
+    },
+    {
+     "id": "c69eabfd-2c01-5085-98e4-08c9195abe1e",
+     "a": "b53bbb8d-ebc9-50b2-b64a-e87a9fb63853",
+     "b": "05f976a5-5750-5dbb-bd83-1c65ad2497f3",
+     "kind": "walk"
+    },
+    {
+     "id": "b5143c57-c301-5f1c-990f-e1900643bc6d",
+     "a": "05f976a5-5750-5dbb-bd83-1c65ad2497f3",
+     "b": "ca6efd1e-e369-56d9-965a-fa064266ae49",
+     "kind": "walk"
+    },
+    {
+     "id": "98ddd351-31e9-597d-b3b5-6d646f18b287",
+     "a": "ca6efd1e-e369-56d9-965a-fa064266ae49",
+     "b": "18455306-f9b7-5596-a074-5bfb425f514d",
+     "kind": "walk"
+    },
+    {
+     "id": "d5083130-c434-5304-ba67-665199238c86",
+     "a": "18455306-f9b7-5596-a074-5bfb425f514d",
+     "b": "579c126f-aedf-5661-8489-7465f7791975",
+     "kind": "walk"
+    },
+    {
+     "id": "efe566c9-4605-51c7-9197-b7507549e1b7",
+     "a": "727392ca-2eef-52bb-8c9d-2c35ccffdf9d",
+     "b": "6f108ee2-8c65-5eeb-a3c3-4345043ff115",
+     "kind": "portal",
+     "object": "98994e07-264f-5d5b-a160-6e99f2f7b7ef"
+    },
+    {
+     "id": "5f91cb54-f78d-5515-b315-325a45664f26",
+     "a": "aba0d529-8f5b-593a-8557-621a0e8e3a5d",
+     "b": "54cf4e4e-05a8-511d-9aa4-8b1fe34455ec",
+     "kind": "portal",
+     "object": "6ef4510e-f843-5560-a54f-2841e2087bb1"
+    },
+    {
+     "id": "fd2fe2ce-d3d6-5ece-837b-a7bec97542e9",
+     "a": "54543e5d-1963-5ff8-8a2b-7112783faa96",
+     "b": "62787391-fddf-5ce9-8314-5c0170c40079",
+     "kind": "portal",
+     "object": "40ab0c7c-ac7c-556f-9c22-e50bd7c2976e"
+    },
+    {
+     "id": "27fb0fb2-1e34-52ec-b0e2-8101603535ef",
+     "a": "457818b4-49e1-541a-af20-53693cf51289",
+     "b": "727392ca-2eef-52bb-8c9d-2c35ccffdf9d",
+     "kind": "portal",
+     "object": "53c836dc-5419-5b25-a300-93bdd794e42f",
+     "one_way": true
+    }
+   ]
+  }
+ ],
+ "ignored": [
+  "link:a1031ee5-0adb-58b0-af9d-e18697666349:f611718a-3bd6-55c8-99a0-2d3499eccd08",
+  "link:8880a325-6834-5bad-b99b-b07c5efca653:b67714fe-043a-5ec8-998f-4326cc58fbb5"
+ ]
+}

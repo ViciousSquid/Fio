@@ -1,0 +1,14 @@
+newmtl Chain_Steel
+Kd 0.20 0.165 0.135
+Ks 0.3 0.3 0.3
+Ns 40
+
+newmtl Chain_Yellow
+Kd 0.62 0.40 0.06
+Ks 0.2 0.2 0.2
+Ns 30
+
+newmtl Chain_Black
+Kd 0.05 0.045 0.04
+Ks 0.1 0.1 0.1
+Ns 20

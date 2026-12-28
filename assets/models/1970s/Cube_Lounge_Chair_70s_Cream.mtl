@@ -1,0 +1,19 @@
+newmtl fabric_cream
+Kd 0.8800 0.8200 0.6900
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.880
+Pm 0.000
+d 1.0
+illum 2
+
+
+newmtl recess_dark
+Kd 0.0500 0.0500 0.0500
+Ks 0.0500 0.0500 0.0500
+Ns 10.0
+Pr 0.800
+Pm 0.000
+d 1.0
+illum 2
+

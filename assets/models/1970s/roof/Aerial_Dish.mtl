@@ -1,0 +1,3 @@
+newmtl dish
+Kd .86 .85 .81
+map_Kd ../../../textures/1970s_halls/paint_white.png

@@ -1,0 +1,8 @@
+newmtl FanBlade
+Ka 0.08 0.08 0.08
+Kd 1 1 1
+Ks 0.06 0.06 0.06
+Ns 8
+d 1
+illum 2
+map_Kd Wall_Fan_Blade.png

@@ -1,0 +1,3 @@
+newmtl knit_stripe
+Kd 1 1 1
+map_Kd ../../../textures/1970s/knit_stripe.png

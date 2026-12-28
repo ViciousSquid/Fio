@@ -1,0 +1,4 @@
+newmtl steel_dark
+Kd 1 1 1
+Ks .3 .3 .3
+map_Kd ../../../textures/1970s/limestone_pale.png
