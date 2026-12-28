@@ -2097,7 +2097,10 @@ impl MonsterAi {
                 STOP_SQ.max(off * off)
             };
             let mut walks = distance_sq > stop_sq;
-            let gives_way = distance_sq < (off * KEEPS_OFF_FROM).powi(2);
+            let gives_way = distance_sq < {
+                let near = off * KEEPS_OFF_FROM;
+                near * near
+            };
             if let Some(row) = g.filter(|_| walks && (!dry || flying || place)) {
                 let off = self.gravity_unreachable(
                     cx,

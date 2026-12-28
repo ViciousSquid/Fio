@@ -105,6 +105,11 @@ const BODY: f32 = 2.0;
 /// ... one that shines of itself (`lit_by_world` off): drawn bright, but
 /// water's caustics fall on it.
 const BRIGHT_BODY: f32 = 3.0;
+/// How many balls of spit shine at once (on trial: `SPITLIGHTS=48`).
+fn spit_lights() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("SPITLIGHTS").map_or(0, |v| v.parse().unwrap()))
+}
 /// `SPIN_ROUND`: a Flat badge, a coin.
 pub const SPIN_ROUND: u8 = 2;
 /// `SPIN_RATE`: one turn in 2.4 seconds.
@@ -2185,7 +2190,20 @@ impl Sprites {
                 // (A flyer's own, not in its eyes.)
                 None if store.distance[i] < ROCKET_HIDDEN_NEAR
                     && fio_ai::projectile::owner_player(store.owner_id[i]).is_some() => {}
-                None => plain.push(i),
+                None => {
+                    // Spit shines green on what it passes.
+                    if store.weapon[i].is_empty() && lights.len() < spit_lights() {
+                        let p = s.drawn_shot(i);
+                        let mut row = [0.0f32; 16];
+                        row[..3].copy_from_slice(&p);
+                        row[3] = 1.5;
+                        row[4..7].copy_from_slice(&[0.30, 1.0, 0.12]);
+                        row[7] = 190.0;
+                        row[8..11].copy_from_slice(&p);
+                        lights.push(row);
+                    }
+                    plain.push(i);
+                }
             }
         }
         let rockets = play.len();

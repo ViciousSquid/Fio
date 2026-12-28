@@ -21,6 +21,8 @@ struct Pipes {
     /// A rocket's glow.
     additive: crate::later::RenderPipeline,
     /// The bullet marks' cubes.
+    /// The shadows of monsters and players on what is behind them.
+    shade: crate::later::RenderPipeline,
     mark: crate::later::RenderPipeline,
 }
 
@@ -64,6 +66,12 @@ fn upload(s: &mut Sync<'_>, buf: &mut wgpu::Buffer, label: &str, data: &[u8]) {
         s.queue.write_buffer(buf, 0, data);
     }
     s.uploaded += data.len();
+}
+
+/// Whether monsters and players throw shadows (on trial: `SHADE=1`).
+fn shades() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("SHADE").as_deref() == Ok("1"))
 }
 
 /// `GL_SRC_ALPHA, GL_ONE`: a rocket's glow.
@@ -133,6 +141,47 @@ impl Pipes {
         // test it (the frame's depth is read-only from then on, passes.rs).
         // A mark lies flat on its wall, so nothing drawn later can tell.
         let mark_attrs = wgpu::vertex_attr_array![0 => Float32x3];
+        let shade = b
+            .device
+            .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                label: Some("bodies' shadows"),
+                layout: Some(&layout),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some("shade_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<fio_app::sprites::SpriteInstance>()
+                            as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &attrs,
+                    })],
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some(&b.fs("shade_fs")),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: b.format,
+                        blend: Some(match b.hd {
+                            true => super::NO_BLOOM,
+                            false => wgpu::BlendState::ALPHA_BLENDING,
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Front),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    ..b.depth(false)
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
         let mark = b
             .device
             .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
@@ -174,6 +223,7 @@ impl Pipes {
             }),
             additive: pipe(ADDITIVE),
             mark,
+            shade,
         }
     }
 }
@@ -296,11 +346,18 @@ impl ScenePass for Sprites {
             ^ mirrored
     }
 
-    fn stages(&self) -> &'static [Stage] {
-        &[Stage::Sprites]
+    fn reads(&self, r: &mut super::Reads, _sides: &super::Sides) {
+        // (The bodies' shadows lie on what the frame shows.)
+        if shades() && self.count > 0 {
+            r.before(Stage::Decals, super::Read::DEPTH);
+        }
     }
 
-    fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
+    fn stages(&self) -> &'static [Stage] {
+        &[Stage::Decals, Stage::Sprites]
+    }
+
+    fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let (buf, rows) = match view.seen_from {
             None => (&self.buf, 0..self.count),
             Some(i) => (
@@ -309,6 +366,14 @@ impl ScenePass for Sprites {
             ),
         };
         let p = self.pipes.of(view.hd);
+        if stage == Stage::Decals {
+            if !rows.is_empty() && shades() {
+                pass.set_pipeline(&p.shade);
+                pass.set_vertex_buffer(0, buf.slice(..));
+                pass.draw_list(0..36, rows);
+            }
+            return;
+        }
         if !rows.is_empty() {
             pass.set_pipeline(&p.blended);
             pass.set_vertex_buffer(0, buf.slice(..));
@@ -734,6 +799,191 @@ fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
     return vec4<f32>(mix(c, u.hd_fog.rgb, fog_amount(i.wp)), t.a * i.alpha);
 }
 // The bullet marks (`simple`, colour black, alpha 1): world-space cubes.
+// ---- The shadows of monsters and players ----
+// Each is a box round the body. What the frame shows in it looks to each
+// light that falls there: where the body's picture, stood facing that light,
+// is in between, the light's share of all the light there is taken away.
+const SHADE_REACH: f32 = 230.0;
+const SHADE_FAR: f32 = 1800.0;
+struct ShadeO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) wp: vec3<f32>,
+    @location(1) @interpolate(flat) c: vec3<f32>,
+    @location(2) @interpolate(flat) size: vec2<f32>,
+    @location(3) @interpolate(flat) tex_id: u32,
+    @location(4) @interpolate(flat) there: f32,
+};
+@vertex fn shade_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
+                    @location(4) tex: u32, @location(5) spin: vec4<f32>, @location(9) offset: vec2<f32>) -> ShadeO {
+    var o: ShadeO;
+    let far = distance(c, u.cam.xyz);
+    // (Not a pickup, nor what a player wears, nor one that is no more.)
+    if (spin.w < 1.5 || spin.w > 3.5 || spin.y > 0.0 || any(offset != vec2<f32>(0.0)) || far > SHADE_FAR) {
+        o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        return o;
+    }
+    let face = vi / 6u;
+    var corners = array<vec2<f32>, 6>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
+                                      vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0));
+    let q = corners[vi % 6u];
+    let sg = select(-1.0, 1.0, (face & 1u) == 1u);
+    var p: vec3<f32>;
+    if (face < 2u) { p = vec3<f32>(sg, q.x * sg, q.y); }
+    else if (face < 4u) { p = vec3<f32>(q.y, sg, q.x * sg); }
+    else { p = vec3<f32>(q.x * sg, q.y, sg); }
+    o.wp = c + p * vec3<f32>(SHADE_REACH, size.y * 0.5 + 130.0, SHADE_REACH);
+    o.pos = clip_of(o.wp);
+    o.c = c;
+    o.size = size;
+    o.tex_id = tex_map[tex];
+    o.there = 1.0 - smoothstep(0.7, 1.0, far / SHADE_FAR);
+    return o;
+}
+// How much of the light that comes to `p` along `to` the body keeps off.
+fn shade_of(i: ShadeO, p: vec3<f32>, to: vec3<f32>) -> f32 {
+    var h = p.xz + to.xz - i.c.xz;
+    let hl = length(h);
+    h = select(vec2<f32>(1.0, 0.0), h / max(hl, 1e-3), hl > 1.0);
+    let along = dot(to.xz, h);
+    if (along < 1e-3) { return 0.0; }
+    let t = dot(i.c.xz - p.xz, h) / along;
+    if (t <= 0.0 || t >= 1.0) { return 0.0; }
+    let q = p + to * t - i.c;
+    let st = vec2<f32>(dot(q.xz, vec2<f32>(-h.y, h.x)) / i.size.x, q.y / i.size.y);
+    if (any(abs(st) > vec2<f32>(0.5))) { return 0.0; }
+    // The farther from the body, the softer and the fainter.
+    let away = length(to) * t;
+    let soft = 0.006 + 0.05 * clamp(away / SHADE_REACH, 0.0, 1.0);
+    let a = texel(vec2<f32>(st.x + 0.5, 0.5 - st.y), i.tex_id, vec2<f32>(soft, 0.0), vec2<f32>(0.0, soft)).a;
+    return smoothstep(0.1, 0.9, a) * (1.0 - smoothstep(0.45, 1.0, away / SHADE_REACH));
+}
+struct ShadeAt { p: vec3<f32>, n: vec3<f32>, ok: bool };
+fn shade_at(i: ShadeO) -> ShadeAt {
+    let dims = vec2<i32>(textureDimensions(frame_depth));
+    let depth = textureLoad(frame_depth, clamp(vec2<i32>(i.pos.xy), vec2<i32>(0), dims - vec2<i32>(1)), 0);
+    // The place along the pixel's ray that has that depth.
+    let ray = i.wp - u.cam.xyz;
+    let c0 = clip_of(u.cam.xyz);
+    let c1 = clip_of(i.wp) - c0;
+    var at: ShadeAt;
+    at.p = u.cam.xyz + ray * ((depth * c0.w - c0.z) / (c1.z - depth * c1.w));
+    at.n = normalize(cross(dpdx(at.p), dpdy(at.p)) + vec3<f32>(0.0, 1e-9, 0.0));
+    if (dot(at.n, u.cam.xyz - at.p) < 0.0) { at.n = -at.n; }
+    let off = abs(at.p - i.c);
+    at.ok = depth < 0.99999 && all(off < vec3<f32>(SHADE_REACH, i.size.y * 0.5 + 130.0, SHADE_REACH));
+    return at;
+}
+// Where it stands, or hangs over: darker, whatever light there is.
+fn shade_foot(i: ShadeO, at: ShadeAt) -> f32 {
+    let under = i.c.y - i.size.y * 0.5 - at.p.y;
+    let d = (at.p.xz - i.c.xz) / (0.24 * i.size.x);
+    return 0.42 * exp(-dot(d, d)) * max(at.n.y, 0.0) * (1.0 - smoothstep(20.0, 130.0, under)) * step(-24.0, under);
+}
+fn lum(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.3, 0.55, 0.15)); }
+@fragment fn shade_fs(i: ShadeO) -> @location(0) vec4<f32> {
+    let at = shade_at(i);
+    if (!at.ok) { discard; }
+    var cell = cell_bits(at.p);
+    let foot = shade_foot(i, at);
+    // Most of the box is in nobody's shadow, and ends here.
+    var any_shade = foot;
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+        var bits = cell[word >> 2u][word & 3u];
+        while (bits != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(bits));
+            bits = bits & (bits - 1u);
+            if (lights.l[6 * k + 3].w > 0.0) { continue; }
+            any_shade = max(any_shade, shade_of(i, at.p, light_from(k, at.p)));
+        }
+    }
+    if (u.sun_dir.w > 0.0) { any_shade = max(any_shade, shade_of(i, at.p, u.sun_dir.xyz * 4000.0)); }
+    if (any_shade < 0.01) { discard; }
+    var all_of_it = lum(vec3<f32>(0.1) + u.ambient.xyz);
+    var kept = 0.0;
+    if (u.sun_dir.w > 0.0) {
+        let s = lum(u.sun_col.rgb) * max(dot(at.n, u.sun_dir.xyz), 0.0) * classic_sun_level(at.p, u.sun_dir.xyz);
+        all_of_it += s;
+        kept += s * shade_of(i, at.p, u.sun_dir.xyz * 4000.0);
+    }
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+        var bits = cell[word >> 2u][word & 3u];
+        while (bits != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(bits));
+            bits = bits & (bits - 1u);
+            if (sun_instead(k) || (lights.l[6 * k + 2].w < 0.0 && !portal_light(k))) { continue; }
+            let to = light_from(k, at.p);
+            if (lights.l[6 * k + 3].w > 0.0) {
+                all_of_it += lum(lights.l[6 * k + 1].rgb) * lights.l[6 * k].w * body_volume(k, at.p, 2.0) * source_fade(k, to);
+                continue;
+            }
+            let d = length(to);
+            let far = lights.l[6 * k + 1].w;
+            if (d * d >= lights.l[6 * k + 4].w) { continue; }
+            let att = (1.0 - d / far) * (1.0 - d / far);
+            let turned = max(dot(at.n, to / max(d, 1e-6)), 0.0);
+            var c = lum(lights.l[6 * k + 1].rgb) * lights.l[6 * k].w * att * source_fade(k, to) * lum(cookie_tint(k, at.p, 1.0)) * turned;
+            let si = shadow_slot(k);
+            if (si >= 0 && c > 0.0) { c *= 1.0 - point_shadow(si, to, far, turned); }
+            all_of_it += c;
+            kept += c * shade_of(i, at.p, to);
+        }
+    }
+    let amount = 1.0 - (1.0 - foot) * (1.0 - clamp(kept / max(all_of_it, 1e-4), 0.0, 0.92));
+    return vec4<f32>(0.0, 0.0, 0.0, amount * i.there);
+}
+//#advanced
+@fragment fn shade_fs_hd(i: ShadeO) -> @location(0) vec4<f32> {
+    let at = shade_at(i);
+    if (!at.ok) { discard; }
+    var cell = cell_bits(at.p);
+    let foot = shade_foot(i, at);
+    // Most of the box is in nobody's shadow, and ends here.
+    var any_shade = foot;
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+        var bits = cell[word >> 2u][word & 3u];
+        while (bits != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(bits));
+            bits = bits & (bits - 1u);
+            if (lights.l[6 * k + 3].w > 0.0) { continue; }
+            any_shade = max(any_shade, shade_of(i, at.p, light_from(k, at.p)));
+        }
+    }
+    if (u.sun_dir.w > 0.0) { any_shade = max(any_shade, shade_of(i, at.p, u.sun_dir.xyz * 4000.0)); }
+    if (any_shade < 0.01) { discard; }
+    var all_of_it = lum(to_lin(vec3<f32>(0.1) + u.ambient.xyz) + sky_light(at.n, sky_visible(at.p, at.n)));
+    var kept = 0.0;
+    if (u.sun_col.r + u.sun_col.g + u.sun_col.b > 0.0) {
+        let s = lum(u.sun_col.rgb) * max(dot(at.n, u.sun_dir.xyz), 0.0) * sun_shadow(at.p, u.sun_dir.xyz);
+        all_of_it += s;
+        kept += s * shade_of(i, at.p, u.sun_dir.xyz * 4000.0);
+    }
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+        var bits = cell[word >> 2u][word & 3u];
+        while (bits != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(bits));
+            bits = bits & (bits - 1u);
+            if (is_stand_in(k) || (lights.l[6 * k + 2].w < 0.0 && !portal_light(k))) { continue; }
+            let to = light_from(k, at.p);
+            if (lights.l[6 * k + 3].w > 0.0) {
+                all_of_it += lum(lights.l[6 * k + 5].rgb) * body_volume(k, at.p, 4.4) * pow(source_fade(k, to), 2.2);
+                continue;
+            }
+            let d = length(to);
+            let far = lights.l[6 * k + 1].w;
+            if (d * d >= lights.l[6 * k + 4].w) { continue; }
+            let att = (1.0 - d / far) * (1.0 - d / far);
+            let turned = max(dot(at.n, to / max(d, 1e-6)), 0.0);
+            var c = lum(lights.l[6 * k + 5].rgb) * pow(max(lights.l[6 * k].w * att * source_fade(k, to), 0.0), 2.2) * lum(to_lin(cookie_tint(k, at.p, 1.0))) * turned;
+            let si = shadow_slot(k);
+            if (si >= 0 && c > 0.0) { c *= 1.0 - point_shadow_hd(si, to, far, turned); }
+            all_of_it += c;
+            kept += c * shade_of(i, at.p, to);
+        }
+    }
+    let amount = 1.0 - (1.0 - foot) * (1.0 - clamp(kept / max(all_of_it, 1e-4), 0.0, 0.92));
+    return vec4<f32>(0.0, 0.0, 0.0, amount * i.there);
+}
+//#both
 @vertex fn mark_vs(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> {
     return clip_of(p);
 }
