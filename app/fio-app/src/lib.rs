@@ -101,6 +101,7 @@ pub mod portal_views;
 pub mod prefs;
 pub mod present_stats;
 pub mod preview;
+pub mod arena_gen;
 pub mod procedural;
 pub mod props;
 pub mod quake_map;

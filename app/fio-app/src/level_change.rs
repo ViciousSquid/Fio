@@ -207,8 +207,13 @@ impl App {
     /// The generator window's Generate: a preview nobody edited is replaced
     /// without asking, anything else unsaved is the user's work.
     pub(crate) fn generate_map(&mut self, params: &Params) {
-        self.sim_home();
         let map = self.generate(params, procedural::new_seed());
+        self.open_generated(map);
+    }
+
+    /// Open a made map in place of the one that is open.
+    pub(crate) fn open_generated(&mut self, map: Value) {
+        self.sim_home();
         let then = crate::ui::Pending::Generated(Box::new(map));
         if self.untouched_generated() {
             self.proceed(then);

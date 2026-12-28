@@ -559,7 +559,6 @@ impl App {
         self.ai_debug_windows(ui.ctx());
         self.bot_brains_window(ui.ctx());
         self.inspect_windows(ui.ctx());
-        self.procedural_window(ui.ctx());
         self.surface_inspector_window(ui.ctx());
         self.decal_window(ui.ctx());
         self.gui_editor_windows(ui.ctx());
@@ -1391,6 +1390,8 @@ impl App {
             );
             self.nav_notes(ui, space);
             self.nav_menu(ui.ctx());
+        } else if self.generator_on() {
+            self.generator_bar(ui, rect);
         } else if let Some(strip) = strip {
             self.view_strip(ui, strip);
         }

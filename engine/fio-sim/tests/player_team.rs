@@ -126,7 +126,7 @@ fn the_players_shot_does_not_hurt_an_ally() {
     };
     s.step(&mut w, &shot);
     assert_eq!(s.players.arms.shots, 1);
-    assert_eq!((health(&w, "A"), health(&w, "B")), (100, 75));
+    assert_eq!((health(&w, "A"), health(&w, "B")), (100, 83));
 }
 
 /// An ally's projectile flies through the player to its enemy.

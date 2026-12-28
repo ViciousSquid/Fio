@@ -219,11 +219,11 @@ pub fn new_seed() -> i64 {
     (state.build_hasher().finish() % 1_000_000) as i64
 }
 
-fn object<const N: usize>(entries: [(&str, Value); N]) -> Value {
+pub(crate) fn object<const N: usize>(entries: [(&str, Value); N]) -> Value {
     Value::Object(entries.into_iter().collect())
 }
 
-fn list(v: impl IntoIterator<Item = Value>) -> Value {
+pub(crate) fn list(v: impl IntoIterator<Item = Value>) -> Value {
     Value::Array(v.into_iter().collect())
 }
 
@@ -439,7 +439,7 @@ fn clear(brushes: &[Value], eye: [f64; 3], angle: f64) -> f64 {
 /// The angle of a PlayerStart with its eyes at `eye` that has the longest
 /// open view: the player never starts facing a wall. The view is as wide as
 /// 20 degrees, so that it is not the slit past a corner.
-fn clearest_angle(brushes: &[Value], eye: [f64; 3]) -> f64 {
+pub(crate) fn clearest_angle(brushes: &[Value], eye: [f64; 3]) -> f64 {
     let view = |a: f64| {
         [-10.0, 0.0, 10.0]
             .map(|off| clear(brushes, eye, a + off))
@@ -678,7 +678,7 @@ impl Mezzanine {
     }
 }
 
-fn thing(kind: &str, pos: [Value; 3], properties: Value) -> Value {
+pub(crate) fn thing(kind: &str, pos: [Value; 3], properties: Value) -> Value {
     object([
         ("type", kind.into()),
         ("pos", list(pos)),

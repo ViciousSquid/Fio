@@ -154,6 +154,8 @@ impl App {
     pub(crate) fn strip_rect(&self, view: Rect) -> Option<Rect> {
         let high = if self.nav_on() {
             crate::nav_bar::HEIGHT
+        } else if self.generator_on() {
+            self.ui.procedural.high
         } else {
             self.strip_shown()?;
             HEIGHT
