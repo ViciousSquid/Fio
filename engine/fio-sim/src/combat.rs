@@ -907,14 +907,12 @@ impl Gunfire {
     }
 
     /// A flyer bites whom it presses against, by itself, whatever it holds
-    /// (owner): as often as its mouth can. Only what is before it.
+    /// (owner). Only what is before it.
     pub fn bite(&mut self, cx: &mut Cx<'_>) {
         let (now, body) = (cx.now, &cx.parts.players.body);
         let arms = &cx.parts.players.arms;
-        let mouth = items::mouth();
-        let every = mouth.cooldown / arms.fires;
-        let ready =
-            now - arms.last_bite >= every && (!arms.uses_mouth() || now - arms.last_shot >= every);
+        let bite = items::bite();
+        let ready = now - arms.last_bite >= bite.cooldown / arms.fires;
         if !arms.mouth || !ready || cx.parts.players.vitals.dead {
             return;
         }
@@ -923,12 +921,7 @@ impl Gunfire {
         if !self.touches(cx, origin64, dir) {
             return;
         }
-        let arms = &mut cx.parts.players.arms;
-        arms.last_bite = now;
-        if arms.uses_mouth() {
-            arms.last_shot = now;
-        }
-        let bite = items::bite();
+        cx.parts.players.arms.last_bite = now;
         if !bite.sound.is_empty() {
             let play = crate::sounds::Play::new(bite.sound.clone(), 1.0);
             let sounds = &mut cx.gameplay.state.sounds;

@@ -148,14 +148,15 @@ fn default_weapon() -> WeaponSpec {
 }
 
 /// What a player who is a flyer shoots from its mouth ([`crate::character`]):
-/// as slow as a flying monster's, and never used up.
+/// the pistol of those who fly (owner), as hard, as often and never used up,
+/// but a ball as slow as a flying monster's.
 pub fn mouth() -> &'static WeaponSpec {
     static MOUTH: std::sync::OnceLock<WeaponSpec> = std::sync::OnceLock::new();
     MOUTH.get_or_init(|| WeaponSpec {
         mode: Mode::Projectile,
-        damage: 40,
+        damage: 25,
         range: MONSTER_PROJECTILE_MAX_DIST,
-        cooldown: 0.5,
+        cooldown: 0.0,
         sound: monster_shoot_sound("flying").into(),
         noise: 1.0,
         projectile_speed: MONSTER_PROJECTILE_SPEED,
@@ -163,13 +164,13 @@ pub fn mouth() -> &'static WeaponSpec {
     })
 }
 
-/// What it does instead to whom it touches: a bite, as hard as its shot.
-/// (A flying monster's is twice as hard as its own: but it strikes far less
-/// often, and people have 100 health.)
+/// What it does to whom it touches: a bite, two a second.
 pub fn bite() -> WeaponSpec {
     let mouth = mouth();
     WeaponSpec {
         mode: Mode::Melee,
+        damage: 40,
+        cooldown: 0.5,
         range: bite_reach(0.0),
         sound: BITE_SOUND.into(),
         ..mouth.clone()

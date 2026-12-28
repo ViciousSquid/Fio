@@ -226,7 +226,7 @@ fn power(bot: &Bot, far: f32) -> f32 {
 /// meets who tries to get out of its way.
 fn blow(bot: &Bot, far: f32) -> (f32, f32) {
     let mut best = match bot.flies {
-        true => (40.0, 0.9 - 0.6 * rises(far, 200.0, 1000.0)),
+        true => (25.0, 0.9 - 0.6 * rises(far, 200.0, 1000.0)),
         false => (25.0, 1.0),
     };
     let other = [

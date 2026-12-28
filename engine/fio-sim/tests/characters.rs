@@ -89,7 +89,7 @@ fn a_flyer_shoots_from_its_mouth() {
     assert_eq!((shots(&s), s.players[0].arms.ammo), (1, 0));
     let v = s.monsters.combat.projectiles.vel[0].map(f64::from);
     assert!((v.iter().map(|v| v * v).sum::<f64>().sqrt() - 512.0).abs() < 1.0);
-    assert!(!s.click(), "not again at once");
+    assert!(s.players[0].arms.shot_ready(s.clock), "again at once");
     run(&mut w, &mut s, 80, None, 0.0);
     // A shotgun in hand is a shotgun; 1 is the mouth again.
     s.players[0].arms.give_weapon(1, false);
