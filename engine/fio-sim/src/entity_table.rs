@@ -411,6 +411,8 @@ pub struct EntityTable {
     thing_epoch: u64,
     // -- what the renderer reads, by row --
     class_bits: Vec<u16>,
+    /// To be taken: a pickup, or a Prop that can be carried.
+    to_take: Vec<bool>,
     hidden: Vec<bool>,
     /// `model_recipe_id` (-1: none).
     model_recipe: Vec<i32>,
@@ -603,6 +605,12 @@ impl EntityTable {
     pub fn class_bits(&self, slot: usize) -> u16 {
         self.class_bits[slot]
     }
+    /// Whether someone may take what is in `slot`: a pickup, or a Prop that
+    /// can be carried.
+    #[inline]
+    pub fn to_take(&self, slot: usize) -> bool {
+        self.to_take[slot]
+    }
     /// `sprite_key_id[slot]` (-1: none).
     #[inline]
     pub fn sprite_key(&self, slot: usize) -> i32 {
@@ -745,6 +753,9 @@ impl EntityTable {
 
         let bits = rows::class_bits(class, props);
         put!(self, row, self.class_bits[row], bits);
+        let yes = |key: &str| props.get(key).is_some_and(Value::truthy);
+        let to_take = yes("collect_enabled") || yes("carry_enabled");
+        put!(self, row, self.to_take[row], to_take);
         put!(self, row, self.hidden[row], world.things.hidden(at));
         put!(
             self,
@@ -967,6 +978,7 @@ impl EntityTable {
                 .collect();
         }
         carry(&mut self.class_bits, &from, 0);
+        carry(&mut self.to_take, &from, false);
         carry(&mut self.hidden, &from, false);
         carry(&mut self.model_recipe, &from, 0);
         carry(&mut self.pos, &from, [0.0; 3]);
@@ -1013,6 +1025,7 @@ impl EntityTable {
     fn come(&mut self, thing: Handle) -> usize {
         let row = self.count;
         self.class_bits.push(0);
+        self.to_take.push(false);
         self.hidden.push(false);
         self.model_recipe.push(0);
         self.pos.push([0.0; 3]);
@@ -1034,6 +1047,7 @@ impl EntityTable {
         };
         self.place[thing.slot as usize] = NO_ROW;
         self.class_bits[row] = 0;
+        self.to_take[row] = false;
         self.hidden[row] = true;
         self.model_recipe[row] = -1;
         self.matrix[row] = NO_MODEL;

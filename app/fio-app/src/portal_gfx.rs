@@ -61,6 +61,8 @@ struct PortalU {
     shimmer: vec4<f32>,
     // A door of light's colour (w: how much of it is before the eye).
     glare: vec4<f32>,
+    // The size of the picture the portal is shown in.
+    size: vec4<f32>,
 };
 @group(3) @binding(0) var<uniform> pu: PortalU;
 @group(3) @binding(1) var portal_view: texture_2d<f32>;
@@ -95,7 +97,13 @@ fn portal_rim(q: vec2<f32>) -> vec3<f32> {
     return select(vec3<f32>(0.0), pu.rim.rgb * pu.rim.w, pu.rim.w > 0.0 && min(e.x, e.y) < 1.0);
 }
 @fragment fn portal_fs(i: PO) -> @location(0) vec4<f32> {
-    var c = textureLoad(portal_view, vec2<i32>(i.pos.xy), 0).rgb;
+    // (Of the picture's own size, or drawn with fewer pixels.)
+    var c: vec3<f32>;
+    if (all(vec2<f32>(textureDimensions(portal_view)) == pu.size.xy)) {
+        c = textureLoad(portal_view, vec2<i32>(i.pos.xy), 0).rgb;
+    } else {
+        c = textureSampleLevel(portal_view, frame_samp, i.pos.xy / pu.size.xy, 0.0).rgb;
+    }
     c = mix(c, pu.glare.rgb, pu.glare.w);
     // The rim (a shimmering aperture's is drawn over its shimmer).
     if (pu.misc.y < 0.5 && pu.misc.w < 0.5) { c += portal_rim(i.q); }
@@ -185,6 +193,7 @@ struct PortalUniform {
     rim: [f32; 4],
     shimmer: [f32; 4],
     glare: [f32; 4],
+    size: [f32; 4],
 }
 
 const UNIFORM_SIZE: u64 = std::mem::size_of::<PortalUniform>() as u64;
@@ -376,7 +385,7 @@ impl PortalPass {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
@@ -408,6 +417,7 @@ impl PortalPass {
 
     /// This frame's apertures: `views` with the targets they were drawn
     /// into (`pictures[i]`), `clock` the renderers' clock (the pulse),
+    /// `size` that of the picture they are shown in,
     /// `scene_light(c)` a display colour as the frame holds it (Advanced:
     /// scene light). Nothing drawn when `views` is empty.
     pub fn prepare(
@@ -418,6 +428,7 @@ impl PortalPass {
         views: &[View],
         pictures: &[&wgpu::TextureView],
         clock: f64,
+        size: [u32; 2],
         scene_light: impl Fn([f32; 3]) -> [f32; 3],
     ) {
         self.drawn.clear();
@@ -463,6 +474,7 @@ impl PortalPass {
                 rim: [rim[0], rim[1], rim[2], if r.show_rim { 0.55 } else { 0.0 }],
                 shimmer: [sc[0], sc[1], sc[2], pulse as u8 as f32],
                 glare: [light[0], light[1], light[2], v.glare as f32],
+                size: [size[0] as f32, size[1] as f32, 0.0, 0.0],
             };
             let at = (self.align * i as u64) as usize;
             bytes[at..at + UNIFORM_SIZE as usize].copy_from_slice(bytemuck::bytes_of(&u));

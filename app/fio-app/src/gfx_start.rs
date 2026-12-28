@@ -1,6 +1,6 @@
 //! The renderer made while the map is read: a thread opens the graphics card
 //! and makes all that needs no window ([`Gfx::make`]), and has the pipelines
-//! of the first picture made (with Advanced saved in the settings, Advanced
+//! of the first picture made (with full lighting to come, its
 //! too: advanced.rs). When the window is there, [`Start::finish`]
 //! hands over its surface and takes the renderer.
 //!
@@ -17,7 +17,7 @@ use std::time::Instant;
 use winit::window::Window;
 
 use fio_app::graphics::Graphics;
-use fio_app::renderers::Renderer;
+use fio_app::quality::Lighting;
 
 use crate::gfx::{Card, Gfx};
 use crate::later::load_time;
@@ -53,12 +53,12 @@ fn threads() -> usize {
 }
 
 /// Whether a picture of `renderer`'s draws with Classic's `name`.
-fn of(renderer: Renderer, name: &str) -> bool {
-    renderer == Renderer::Classic || FLAT.contains(&name)
+fn of(renderer: Lighting, name: &str) -> bool {
+    renderer == Lighting::Simple || FLAT.contains(&name)
 }
 
 /// While the map is read: what its first picture will surely want.
-fn first(later: &crate::later::Device, renderer: Renderer, graphics: &Graphics) {
+fn first(later: &crate::later::Device, renderer: Lighting, graphics: &Graphics) {
     later.make(threads(), |name| {
         let its = of(renderer, name) && !graphics.leaves_out(name);
         (its && FIRST.contains(&name)).then_some(0)
@@ -109,8 +109,9 @@ pub struct Start {
 }
 
 impl Start {
-    /// None if there is no thread to be had.
-    pub fn begin(renderer: Renderer, graphics: Graphics) -> Option<Start> {
+    /// `ini`: the settings, as this run takes them. None if there is no thread
+    /// to be had.
+    pub fn begin(ini: String) -> Option<Start> {
         let (to_main, card) = channel();
         let (seat, from_main) = channel();
         let thread = std::thread::Builder::new()
@@ -119,12 +120,16 @@ impl Start {
                 let began = Instant::now();
                 let card = Card::open(crate::gfx::instance(), None).ok()?;
                 load_time("the graphics card opened", began);
+                // (Automatic goes by the card: known from here on.)
+                fio_app::machine::opened(&card.adapter.get_info());
+                let graphics = Graphics::read(&ini);
+                let lighting = fio_app::quality::possible(graphics.lighting());
                 to_main.send(card.clone()).ok()?;
                 let began = Instant::now();
                 let mut gfx = Gfx::make(card);
                 load_time("what is drawn with, but for the pipelines", began);
-                first(&gfx.later, renderer, &graphics);
-                gfx.set_renderer(renderer);
+                first(&gfx.later, lighting, &graphics);
+                gfx.set_lighting(lighting);
                 if let Some((surface, config)) = from_main.recv().ok()? {
                     gfx.sit(surface, config);
                 }

@@ -464,26 +464,6 @@ pub fn combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str])
     )
 }
 
-/// [`combo`] that says `shown` while it is closed, whatever its list calls it.
-pub fn combo_showing(
-    ui: &mut Ui,
-    r: Rect,
-    id: Id,
-    current: &mut usize,
-    labels: &[&str],
-    shown: &str,
-) -> bool {
-    combo_in(
-        ui,
-        r,
-        id,
-        current,
-        labels.len(),
-        |i| Entry::plain(labels[i]),
-        Some(shown),
-    )
-}
-
 /// [`combo`] under a box to type in: its list and arrow, without the text.
 pub fn edit_combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str]) -> bool {
     combo_in(
@@ -495,11 +475,6 @@ pub fn edit_combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&
         |i| Entry::plain(labels[i]),
         Some(""),
     )
-}
-
-/// [`combo`] whose entries begin with a name, in the accent.
-pub fn named_combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, of: &[Entry<'_>]) -> bool {
-    combo_in(ui, r, id, current, of.len(), |i| of[i], None)
 }
 
 /// A line of a drop-down.
@@ -618,24 +593,43 @@ fn combo_in<'a>(
 /// A horizontal `QSlider` 0..=100: a 4 px groove (the accent left of the
 /// handle) and a square white handle. Dragging or clicking sets `v`.
 pub fn slider(ui: &mut Ui, r: Rect, id: Id, v: &mut i64) -> Response {
+    let (resp, to) = slider_at(ui, r, id, *v as f32 / 100.0, 0, false);
+    if let Some(t) = to {
+        *v = (t * 100.0).round() as i64;
+    }
+    resp
+}
+
+/// The same with `stops` places to stand, each marked; its handle is at `t`,
+/// 0 to 1. The stop it is dragged or clicked to, if it is. `dim`: what it sets
+/// does nothing now.
+pub fn stepped(ui: &mut Ui, r: Rect, id: Id, t: f32, stops: usize, dim: bool) -> (Response, Option<usize>) {
+    let (resp, to) = slider_at(ui, r, id, t, stops, dim);
+    let last = stops.saturating_sub(1) as f32;
+    (resp, to.map(|t| (t * last).round() as usize))
+}
+
+fn slider_at(ui: &mut Ui, r: Rect, id: Id, t: f32, stops: usize, dim: bool) -> (Response, Option<f32>) {
     let q = p();
     let resp = ui.interact(r, id, Sense::click_and_drag());
     let (x0, x1) = (r.min.x + 6.0, r.max.x - 6.0);
-    if let Some(pp) = resp.interact_pointer_pos() {
-        if resp.dragged() || resp.clicked() {
-            *v = (((pp.x - x0) / (x1 - x0)).clamp(0.0, 1.0) * 100.0).round() as i64;
-        }
-    }
-    let t = (*v as f32 / 100.0).clamp(0.0, 1.0);
-    let hx = x0 + (x1 - x0) * t;
+    let to = (resp.interact_pointer_pos())
+        .filter(|_| resp.dragged() || resp.clicked())
+        .map(|at| ((at.x - x0) / (x1 - x0)).clamp(0.0, 1.0));
+    let hx = x0 + (x1 - x0) * to.filter(|_| stops == 0).unwrap_or(t).clamp(0.0, 1.0);
     let cy = r.center().y;
     let painter = ui.painter();
+    for i in 0..stops {
+        let x = x0 + (x1 - x0) * i as f32 / (stops - 1).max(1) as f32;
+        let mark = Rect::from_center_size(pos2(x, cy), vec2(2.0, 10.0));
+        painter.rect_filled(mark, 0.0, q.field);
+    }
     let groove = Rect::from_min_max(pos2(r.min.x, cy - 2.0), pos2(r.max.x, cy + 2.0));
     painter.rect_filled(groove, 0.0, q.field);
     painter.rect_filled(
         Rect::from_min_max(groove.min, pos2(hx, groove.max.y)),
         0.0,
-        q.accent,
+        if dim { q.dim } else { q.accent },
     );
     let hw = if resp.hovered() || resp.dragged() {
         7.0
@@ -645,9 +639,9 @@ pub fn slider(ui: &mut Ui, r: Rect, id: Id, v: &mut i64) -> Response {
     painter.rect_filled(
         Rect::from_center_size(pos2(hx, cy), vec2(hw * 2.0, 14.0)),
         0.0,
-        Color32::WHITE,
+        if dim { q.dim } else { Color32::WHITE },
     );
-    resp
+    (resp, to)
 }
 
 /// A `QPushButton`: a field-coloured fill; the default button is filled
@@ -1026,6 +1020,16 @@ pub fn menu(ui: &mut Ui) {
     s.icon_width = 13.0;
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
     ui.set_min_width(110.0);
+}
+
+/// A tiny cog wheel about `at`, 11 px across. (The font has none.)
+pub fn cog(painter: &egui::Painter, at: egui::Pos2, colour: Color32) {
+    let stroke = Stroke::new(1.7, colour);
+    painter.circle_stroke(at, 3.1, stroke);
+    for i in 0..8 {
+        let out = egui::Vec2::angled(std::f32::consts::TAU * i as f32 / 8.0);
+        painter.line_segment([at + out * 3.6, at + out * 5.6], stroke);
+    }
 }
 
 /// The 2D views' right-click menu's strip along its top (Fio's orange),

@@ -15,19 +15,26 @@ use fio_app::mirror_views::{Mirror, Node, MAX_MIRRORS};
 pub const MIRROR_WGSL: &str = r#"
 // ---- mirrors (mirror_views.rs) ----
 @group(3) @binding(0) var mirror_view: texture_2d<f32>;
-struct MO { @builtin(position) pos: vec4<f32>, @location(0) world: vec3<f32>, @location(1) @interpolate(flat) own: f32 };
+struct MO { @builtin(position) pos: vec4<f32>, @location(0) world: vec3<f32>, @location(1) @interpolate(flat) own: f32,
+            @location(2) clip: vec4<f32> };
 // w: the face's own Fade Distance (0: the cull distance).
 @vertex fn mirror_vs(@location(0) p: vec4<f32>) -> MO {
     var o: MO;
     o.pos = clip_of(p.xyz);
     o.world = p.xyz;
     o.own = p.w;
+    o.clip = o.pos;
     return o;
 }
 @fragment fn mirror_fs(i: MO) -> @location(0) vec4<f32> {
+    // Across the picture, left for right. (Of the picture's own size, or
+    // drawn with fewer pixels: then a pixel here is less than one there.)
     let at = vec2<i32>(i.pos.xy);
-    let wide = i32(textureDimensions(mirror_view).x);
-    let c = textureLoad(mirror_view, vec2<i32>(wide - 1 - at.x, at.y), 0).rgb;
+    let size = vec2<f32>(textureDimensions(mirror_view));
+    let uv = vec2<f32>(0.5 - 0.5 * i.clip.x / i.clip.w, 0.5 - 0.5 * i.clip.y / i.clip.w);
+    let own_size = abs(size.y * uv.y - i.pos.y) < 0.25 && abs(size.x * (1.0 - uv.x) - i.pos.x) < 0.25;
+    var c = textureSampleLevel(mirror_view, frame_samp, uv, 0.0).rgb;
+    if (own_size) { c = textureLoad(mirror_view, vec2<i32>(i32(size.x) - 1 - at.x, at.y), 0).rgb; }
     let far = select(u.right.w, min(i.own, u.right.w), i.own > 0.0);
     let a = 1.0 - smoothstep(0.75 * far, far, distance(i.world, u.cam.xyz));
     // A mirror gives back a little less than it gets, green the most.
@@ -133,7 +140,7 @@ impl MirrorPass {
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },

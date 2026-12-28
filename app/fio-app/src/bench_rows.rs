@@ -4,7 +4,9 @@
 //! rounds, all of them once a round, so that a slow spell of the machine
 //! falls on all alike.
 
+use fio_app::antialias::Antialias;
 use fio_app::graphics::{Graphics, Knob};
+use fio_app::quality::LEVELS;
 
 use crate::App;
 
@@ -43,8 +45,10 @@ impl App {
             }
         }
         cases.push(case("shadows_enabled", "Off", was, false));
-        let low = Graphics::read_on("", true)[self.renderer as usize];
-        cases.push(case("lowpower_mode", "On", low, true));
+        for level in LEVELS {
+            let all = Graphics::at(level);
+            cases.push(case(fio_app::quality::KEY, level.name(), all, true));
+        }
         let asked: Vec<&str> = keys.split(',').collect();
         cases.retain(|c| keys == "all" || c.key == "Automatic" || asked.contains(&c.key));
         let mut apart = 0.0f64;
@@ -98,8 +102,9 @@ impl App {
         self.scene.set_graphics(graphics);
         if let Some(g) = self.gfx.as_mut() {
             g.set_graphics(graphics);
-            let edges = fio_app::hd_material::show(graphics.get(Knob::Antialiasing));
-            g.set_antialias(fio_app::antialias::Antialias::parse(&edges).unwrap_or_default());
+            g.set_lighting(fio_app::quality::possible(graphics.lighting()));
+            g.finish_advanced(self.scene.terrain.enabled());
+            g.set_antialias(Antialias::Default.or_row(graphics.get(Knob::Antialiasing)));
             g.set_shadows(shadows, graphics.get(Knob::ShadowSize) as u32);
             g.set_anisotropy(graphics.get(Knob::Anisotropy) as u16);
             g.set_parallax(graphics.get(Knob::Parallax));

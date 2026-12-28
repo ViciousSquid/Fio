@@ -91,7 +91,7 @@ mod mac {
     use objc2::rc::Retained;
     use objc2::runtime::{NSObject, NSObjectProtocol, Sel};
     use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
-    use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem, NSWindow};
+    use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem, NSWindow};
     use objc2_foundation::NSString;
     use std::cell::RefCell;
 
@@ -279,7 +279,11 @@ mod mac {
         let sep = || fio.addItem(&NSMenuItem::separatorItem(mtm));
         fio.addItem(&ours(&target, "About Fio", "", app_tags.about));
         sep();
-        fio.addItem(&ours(&target, "Settings…", "Ctrl+,", app_tags.settings));
+        let settings = ours(&target, "Settings…", "Ctrl+,", app_tags.settings);
+        // (The system's own cog wheel; it is dark or light as the menu is.)
+        let cog = NSImage::imageWithSystemSymbolName_accessibilityDescription(&text("gearshape"), None);
+        settings.setImage(cog.as_deref());
+        fio.addItem(&settings);
         sep();
         let services = new_menu(mtm, "Services");
         app.setServicesMenu(Some(&services));

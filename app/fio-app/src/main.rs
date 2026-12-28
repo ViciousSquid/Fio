@@ -19,14 +19,14 @@
 //! (with --frames: the 3D view's own target, no UI), `--mode NAME` (the
 //! View > Display: `"Solid Lit"`), `--select-brush ROW`,
 //! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
-//! ticks and print the player's state), `--renderer Classic|Advanced` (this
-//! run only), `--parallax X` / `--lodbias X` (Advanced's parallax scale and
+//! ticks and print the player's state), `--quality low|medium|high|ultra` and
+//! `--lighting simple|full` (this run only), `--parallax X` / `--lodbias X` (Advanced's parallax scale and
 //! texture LOD bias, this run only), `--hd-preset key=value,...` (Advanced's
 //! effects for this run, as `hd_graphics.HD_HIGH`'s keys:
 //! `bloom=0,reflections=0`), `--bench N [--bench-size WxH]` (time N
 //! offscreen 3D frames; with `--bench-rows all`, or some keys, each value of
-//! those rows of Settings > Advanced: bench_rows.rs), `--console LINE` (a console command before the
-//! first frame; repeatable, e.g. `--console "r_viewdistance 1500"`),
+//! those rows of Settings > Advanced: bench_rows.rs; with `--no-window` too,
+//! after its pictures), `--console LINE` (a console command before the first frame; repeatable, e.g. `--console "r_viewdistance 1500"`),
 //! `--camera x,y,z,yaw,pitch` (the editor's 3D camera, degrees; with --play,
 //! the player's place and look), `--blood-demo` (or `--blood-demo=GORE`, 0..3; script three shotgun hits
 //! in Play and capture the authored blood materials), `--cam x,y,z,yaw,pitch`
@@ -206,6 +206,8 @@ mod render_thread;
 mod savegame_ui;
 #[cfg(test)]
 mod savegame_ui_tests;
+#[cfg(test)]
+mod scaling_tests;
 mod settings_ui;
 #[cfg(test)]
 mod settings_ui_tests;
@@ -287,8 +289,6 @@ pub(crate) struct Opts {
     bench: Option<(u32, u32, u32)>,
     /// `--bench-rows`: the graphics rows timed instead (bench_rows.rs).
     bench_rows: Option<String>,
-    /// `--renderer NAME`: draw with it this run, leaving settings.ini alone.
-    renderer: Option<fio_app::renderers::Renderer>,
     /// `--parallax X`, `--lodbias X`: Advanced's parallax scale and texture
     /// LOD bias this run (`r_parallax`, `r_lodbias` without saving).
     parallax: Option<f32>,
@@ -471,10 +471,8 @@ pub(crate) struct App {
     view_sizes: [Option<[u32; 2]>; gfx::UI_VIEWS],
     /// Split screen's Player 2.
     pub(crate) split: split_screen::Split,
-    /// The renderer the 3D view draws with (what the bottom bar shows).
-    pub(crate) renderer: fio_app::renderers::Renderer,
-    /// Whose rows of Settings > Advanced the scene and the renderer have.
-    pub(crate) rows_of: fio_app::renderers::Renderer,
+    /// How the 3D view is to be lit.
+    pub(crate) lighting: fio_app::quality::Lighting,
     egui_ctx: egui::Context,
     egui_state: Option<egui_winit::State>,
     /// The Debug Console's log, laid out once per change.
@@ -716,41 +714,6 @@ impl App {
     pub(crate) fn view_texture(&mut self, slot: usize, w: u32, h: u32) -> egui::TextureId {
         self.view_sizes[slot] = Some([w.max(1), h.max(1)]);
         self.view_ids[slot]
-    }
-
-    /// Switch the 3D view's renderer (and its anisotropy) at once.
-    pub(crate) fn set_renderer(
-        &mut self,
-        r: fio_app::renderers::Renderer,
-        anisotropy: Option<u16>,
-    ) {
-        let was = std::mem::replace(&mut self.renderer, r);
-        // (Advanced is not there until it is made: `hear_of_advanced`.)
-        let there = r == fio_app::renderers::Renderer::Classic
-            || self.gfx_home().is_none_or(|g| g.has_advanced());
-        if was != r && there {
-            // `_take_over_renderer`'s toast.
-            self.tell_renderer(ToastLevel::Success, format!("Renderer: {}", r.name()));
-        }
-        if let Some(g) = self.gfx_home() {
-            g.set_renderer(r);
-            if let Some(a) = anisotropy {
-                g.set_anisotropy(a);
-            }
-        }
-        self.apply_graphics();
-        // Saved settings: the shadow switch too, and what the console sets.
-        if anisotropy.is_some() {
-            let on = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
-            let (parallax, lod_bias) = (self.ui.settings.parallax, self.ui.settings.lod_bias);
-            let antialias = self.ui.settings.antialias;
-            if let Some(g) = self.gfx_home() {
-                g.set_antialias(antialias);
-                g.toggle_shadows(on);
-                g.set_parallax(parallax);
-                g.set_lod_bias(lod_bias);
-            }
-        }
     }
 
     /// One frame of Play's time. Mouse captured (no UI input can reach the
@@ -1038,7 +1001,7 @@ impl App {
             self.give_back_view();
             // (A map may have changed them for its Play.)
             let (parallax, lod_bias) = (self.ui.settings.parallax, self.ui.settings.lod_bias);
-            let antialias = self.ui.settings.antialias;
+            let antialias = self.ui.settings.edges();
             if let Some(g) = self.gfx_home() {
                 g.set_antialias(antialias);
                 g.set_parallax(parallax);
@@ -1407,7 +1370,7 @@ impl App {
             Some(s) if seen.is_none() => s.gui_camera().unwrap_or_else(|| s.view().eye).pos,
             _ => eye,
         };
-        let near = self.ui.settings.prefs.gui_draw_distance;
+        let near = self.scene.graphics.gui_distance();
         let now = match self.session.as_ref() {
             Some(s) => s.render_clock(),
             None => self.scene.effects.editor_clock(),
@@ -1460,37 +1423,24 @@ impl App {
     /// build, which may predate the renderer; with nothing pending this is a
     /// few flag checks.
     fn upload_scene(&mut self) {
-        // View > HD preview off: the editor's view is Classic's, Play's not.
-        let shown = match self.renderer {
-            fio_app::renderers::Renderer::Advanced
+        // View > HD preview off: the editor's view is lit simply, Play's not.
+        let shown = match self.lighting {
+            fio_app::quality::Lighting::Full
                 if !self.ui.hd_preview && self.session.is_none() =>
             {
-                fio_app::renderers::Renderer::Classic
+                fio_app::quality::Lighting::Simple
             }
             r => r,
         };
-        self.page.form.classic = shown == fio_app::renderers::Renderer::Classic;
+        self.page.form.classic = shown == fio_app::quality::Lighting::Simple;
         if let Some(g) = self.gfx.as_mut().filter(|g| g.wanted() != shown) {
             // (One that has failed says so first.)
             if g.news.is_none() {
-                g.set_renderer(shown);
+                g.set_lighting(shown);
             }
         }
         if let Some(mut g) = self.gfx.take() {
-            // Settings > Advanced's rows go with what draws: now, or once
-            // `apply` finds Advanced made.
-            if g.renderer() != self.rows_of {
-                let drawn = g.renderer();
-                self.rows_for(&mut g, drawn);
-                self.request_redraw();
-            }
             g.apply(&mut self.scene);
-            if g.renderer() != self.rows_of {
-                let drawn = g.renderer();
-                self.rows_for(&mut g, drawn);
-                self.request_redraw();
-                g.apply(&mut self.scene);
-            }
             g.apply_gui(&mut self.gui_screens);
             self.gfx = Some(g);
         }
@@ -1511,7 +1461,7 @@ impl App {
             info.name,
             info.device_type,
             info.backend,
-            g.renderer().name()
+            g.lighting().name()
         );
         let n = n.max(1);
         let cams: Vec<gfx::Camera> = (0..n)
@@ -1964,13 +1914,12 @@ impl ApplicationHandler for App {
         }
         // (What the machine is, first: the Automatics and the textures' budget
         // follow from it.)
-        let text = self.ui.settings.read_text();
+        let text = self.ui.settings.drawn_text();
         let machine = fio_app::machine::opened(&gfx.adapter_info);
-        self.ui.settings.graphics = Graphics::read(&text);
-        // `[Renderer] renderer`, or --renderer for this run only.
-        let renderer = self.opts.renderer.unwrap_or(self.ui.settings.renderer);
-        let wanted = self.ui.settings.antialias;
-        let antialias = self.fit_gfx(&mut gfx, renderer);
+        self.ui.settings.read_graphics();
+        let lighting = fio_app::quality::possible(self.ui.settings.graphics.lighting());
+        let wanted = self.ui.settings.edges();
+        let antialias = self.fit_gfx(&mut gfx, lighting);
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
         self.egui_state = Some(egui_winit::State::new(
             self.egui_ctx.clone(),
@@ -2376,7 +2325,7 @@ impl App {
             .contains(&self.ui.settings.prefs.keys.cycle_renderer)
         {
             if !repeat {
-                self.cycle_renderer();
+                self.cycle_quality();
             }
             return true;
         }
@@ -2607,7 +2556,6 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
             path: None,
             bench: None,
             bench_rows: None,
-            renderer: None,
             parallax: None,
             lod_bias: None,
             hd_preset: Default::default(),
@@ -2659,8 +2607,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         view_ids: [egui::TextureId::default(); gfx::UI_VIEWS],
         view_sizes: [None; gfx::UI_VIEWS],
         split: Default::default(),
-        renderer: fio_app::renderers::Renderer::Classic,
-        rows_of: fio_app::renderers::Renderer::Classic,
+        lighting: fio_app::quality::Lighting::Simple,
         egui_ctx: egui::Context::default(),
         egui_state: None,
         console_log: Default::default(),
@@ -2702,7 +2649,7 @@ fn main() {
     let mut select_thing: Option<usize> = None;
     let mut bench: Option<u32> = None;
     let mut bench_rows: Option<String> = None;
-    let mut renderer = None;
+    let mut this_run = fio_app::quality::ThisRun::default();
     let mut parallax: Option<f32> = None;
     let mut lod_bias: Option<f32> = None;
     let mut cam_at: Option<[f32; 5]> = None;
@@ -2806,10 +2753,23 @@ fn main() {
                 let (w, h) = v.split_once('x').expect("--bench-size needs WxH");
                 bench_size = (w.parse().expect("width"), h.parse().expect("height"));
             }
+            "--quality" => {
+                let name = args.next().expect("--quality needs a level");
+                let level = fio_app::quality::Quality::parse(&name);
+                assert!(level.is_some(), "--quality: low, medium, high or ultra");
+                this_run.quality = level;
+            }
+            "--lighting" => {
+                let name = args.next().expect("--lighting needs simple or full");
+                let lighting = fio_app::quality::Lighting::parse(&name);
+                assert!(lighting.is_some(), "--lighting: simple or full");
+                this_run.lighting = lighting;
+            }
+            // (What scripts from when there were two renderers ask for.)
             "--renderer" => {
-                renderer = Some(fio_app::renderers::normalise(
-                    &args.next().expect("--renderer needs a name"),
-                ))
+                let name = args.next().expect("--renderer needs a name");
+                this_run.quality = Some(fio_app::quality::Quality::High);
+                this_run.lighting = Some(fio_app::quality::lighting_of_renderer(&name));
             }
             "--parallax" => {
                 let v: f32 = args
@@ -2951,8 +2911,7 @@ fn main() {
         .then(|| {
             let path = fio_app::settings::Settings::default_path(&root);
             let ini = fio_app::settings::read_ini(&path);
-            let renderer = renderer.unwrap_or_else(|| fio_app::renderers::from_settings(&ini));
-            gfx_start::Start::begin(renderer, Graphics::read(&ini)[renderer as usize])
+            gfx_start::Start::begin(this_run.over(ini))
         })
         .flatten();
     // Fio opens with no map, unless one is asked for: a double-clicked one is
@@ -3027,7 +2986,8 @@ fn main() {
     );
     let mut scene = Scene::new();
     let mut textures = fio_app::textures::Textures::new(&root);
-    textures.set_budget(Budget::before_the_card(&ini));
+    let drawn_ini = this_run.over(ini.clone());
+    textures.set_budget(Budget::before_the_card(&drawn_ini));
     scene.textures = Some(textures);
     scene.models = Some(fio_app::models::Models::new(&root));
     // A scripted run waits for its models as for its textures.
@@ -3037,8 +2997,7 @@ fn main() {
     scene.terrain.wait = max_frames.is_some() || bench.is_some() || suite_out.is_some();
     // The sky's panoramas, and its cube maps' size (`[Renderer] sky_cubemap_size`).
     scene.sky.panoramas.set_root(&root);
-    let drawn = renderer.unwrap_or_else(|| fio_app::renderers::from_settings(&ini));
-    scene.set_graphics(Graphics::read(&ini)[drawn as usize]);
+    scene.set_graphics(Graphics::read(&drawn_ini));
     scene.looks = [0, 1].map(|p| fio_app::monster_looks::Look::from_ini(&ini, p));
     if !scripted {
         scene.set_editing(true);
@@ -3167,8 +3126,10 @@ fn main() {
         };
         std::process::exit(code);
     }
-    let settings =
+    let mut settings =
         fio_app::settings::Settings::load(&fio_app::settings::Settings::default_path(&root));
+    settings.this_run = this_run;
+    settings.read_graphics();
     let (_, fly_speed) = frame_camera(&scene);
     let egui_ctx = egui::Context::default();
     // Always dark, whatever the OS theme.
@@ -3274,7 +3235,6 @@ fn main() {
             path,
             bench: bench.map(|n| (n, bench_size.0, bench_size.1)),
             bench_rows,
-            renderer,
             parallax,
             lod_bias,
             hd_preset,
@@ -3326,8 +3286,7 @@ fn main() {
         view_ids: [egui::TextureId::default(); gfx::UI_VIEWS],
         view_sizes: [None; gfx::UI_VIEWS],
         split: Default::default(),
-        renderer: fio_app::renderers::Renderer::Classic,
-        rows_of: fio_app::renderers::Renderer::Classic,
+        lighting: fio_app::quality::Lighting::Simple,
         egui_ctx,
         egui_state: None,
         console_log: Default::default(),

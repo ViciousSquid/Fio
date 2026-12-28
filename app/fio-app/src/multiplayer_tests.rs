@@ -725,19 +725,20 @@ fn the_settings_page_is_the_player_s_alone() {
         ["Renderer", "Music", "Sound", "Shadows", "Fullscreen"]
             .map(|e| on_screen(a, "Menu", e).unwrap())
     };
-    assert_eq!(shown(&mut a), ["Classic", "100 %", "100 %", "On", "On"]);
+    a.choose_quality(Some(fio_app::quality::Quality::Low));
+    assert_eq!(shown(&mut a), ["Low", "100 %", "100 %", "On", "On"]);
     press(&mut a, "RendererMore");
     press_at(&mut a, "MusicSlider", 0.9);
     press_at(&mut a, "SoundSlider", 0.0);
     press(&mut a, "ShadowsMore");
-    assert_eq!(shown(&mut a), ["Advanced", "90 %", "0 %", "Off", "On"]);
+    assert_eq!(shown(&mut a), ["Medium", "90 %", "0 %", "Off", "On"]);
     assert_eq!(a.ui.settings.audio_volume("music_volume"), 90);
     assert!(!a.ui.settings.dynamic_shadows());
     for press in ["MusicSlider", "MusicSlider,10", "RendererMore"] {
         command(&mut a, &format!("fire Menu PressElement {press}"));
     }
     run(&mut a, 5);
-    assert_eq!(shown(&mut a), ["Advanced", "90 %", "0 %", "Off", "On"]);
+    assert_eq!(shown(&mut a), ["Medium", "90 %", "0 %", "Off", "On"]);
     assert_eq!(along(&mut a, "MusicSlider"), Some(0.9));
     press(&mut a, "SettingsBack");
     assert_eq!(on_screen(&mut a, "Menu", "Host").as_deref(), Some("START"));

@@ -562,9 +562,10 @@ fn view_distance_and_fog_commands_say_what_python_says() {
     let u = a.ui.view_distance.uniform();
     assert_eq!((u.far, u.fog), (8000.0, [4800.0, 7360.0, 0.002, 1.0]));
     assert_eq!(u.color, [1.0, 128.0 / 255.0, 0.0].map(|c: f64| c as f32));
+    a.ui.settings.quality = Some(fio_app::quality::Quality::High);
     assert_eq!(
         run(&mut a, "r_list"),
-        ["[Info] === Current Render Settings ===\n\nRenderer: Classic\nDisplay: Textured\nShadows: OFF\nWater quality cap: per brush\n--- View Distance & Fog ---\nView Distance: 8000\nDistance Fog: ON\nFog Start: 4800 (auto)\nFog End: 7360 (auto)\nFog Density: 0.0020\nFog Colour: [1.00, 0.50, 0.00]\nAmbient Light: [0.00, 0.00, 0.00]"]
+        ["[Info] === Current Render Settings ===\n\nQuality: High\nLighting: Simple\nDisplay: Textured\nShadows: OFF\nWater quality cap: per brush\n--- View Distance & Fog ---\nView Distance: 8000\nDistance Fog: ON\nFog Start: 4800 (auto)\nFog End: 7360 (auto)\nFog Density: 0.0020\nFog Colour: [1.00, 0.50, 0.00]\nAmbient Light: [0.00, 0.00, 0.00]"]
     );
 }
 
@@ -831,7 +832,7 @@ fn play_commands_noclip_physics_and_edits_stop_puts_back() {
 #[test]
 fn parallax_and_lod_bias_set_clamp_and_save() {
     let mut a = app("knobs");
-    a.renderer = fio_app::renderers::Renderer::Advanced;
+    a.lighting = fio_app::quality::Lighting::Full;
     assert_eq!(run(&mut a, "r_parallax"), ["[Info] Parallax scale: 1"]);
     assert_eq!(run(&mut a, "r_parallax 2"), ["[Info] Parallax scale: 2"]);
     assert_eq!(a.ui.settings.parallax, 2.0);
@@ -882,11 +883,11 @@ fn parallax_and_lod_bias_set_clamp_and_save() {
     let text = a.ui.settings.read_text();
     assert_eq!(fio_app::hd_material::parallax_from_settings(&text), 4.0);
     assert_eq!(fio_app::hd_material::lod_bias_from_settings(&text), -16.0);
-    // In Classic it still sets, and says it is for Advanced.
-    a.renderer = fio_app::renderers::Renderer::Classic;
+    // Lit simply it still sets, and says what it is for.
+    a.lighting = fio_app::quality::Lighting::Simple;
     assert_eq!(
         run(&mut a, "r_parallax 1"),
-        ["[Info] Parallax scale: 1 (Advanced only; the renderer is Classic)"]
+        ["[Info] Parallax scale: 1 (shows with full lighting only; the view is lit simply)"]
     );
     assert!(run(&mut a, "help")[0]
         .lines()
@@ -1144,14 +1145,14 @@ fn renderer_switches_set_what_the_renderer_reads() {
         ["[Error] Usage: reflections [1|0]"]
     );
     assert!(!a.scene.no_reflections);
-    // Radiosity: off at first; it shows nowhere here (Classic, no sky).
-    let only = " (it shows only in the Advanced renderer, under a sky)";
+    // Radiosity: off at first; it shows nowhere here (simple lighting, no sky).
+    let only = " (it shows only with full lighting, under a sky)";
     assert!(!a.scene.radiosity());
     assert_eq!(
         run(&mut a, "radiosity"),
         [format!("[Info] Radiosity: on{only}")]
     );
-    a.renderer = fio_app::renderers::Renderer::Advanced;
+    a.lighting = fio_app::quality::Lighting::Full;
     a.scene.look.sky = fio_app::hd::Sky::Panorama;
     // (Alone it is on each time, and never switches over.)
     for (line, on) in [
@@ -1170,7 +1171,7 @@ fn renderer_switches_set_what_the_renderer_reads() {
         assert_eq!(run(&mut a, line), ["[Error] Usage: radiosity [1|0]"]);
         assert!(a.scene.radiosity());
     }
-    a.renderer = fio_app::renderers::Renderer::Classic;
+    a.lighting = fio_app::quality::Lighting::Simple;
     assert_eq!(
         run(&mut a, "radiosity off"),
         [format!("[Info] Radiosity: off{only}")]
@@ -1425,14 +1426,14 @@ fn a_picked_objects_words_happen_when_the_console_closes() {
     assert!(a.console_pick.is_none() && !dead(&a));
 }
 
-/// A renderer that took over says so on a card under Renderer, once.
+/// A level that is chosen says so on a card under Renderer, once.
 #[test]
-fn a_renderer_switch_is_a_toast() {
+fn a_chosen_quality_is_a_toast() {
     use fio_app::console::{Entry, ToastLevel};
-    use fio_app::renderers::Renderer;
+    use fio_app::quality::Quality;
     let mut a = app("renderer_toast");
-    a.set_renderer(Renderer::Advanced, None);
-    a.set_renderer(Renderer::Advanced, None);
+    a.choose_quality(Some(Quality::High));
+    a.choose_quality(Some(Quality::High));
     let cards: Vec<_> =
         a.ui.console
             .entries()
@@ -1446,11 +1447,11 @@ fn a_renderer_switch_is_a_toast() {
         ..
     }] = cards[..]
     else {
-        panic!("one card")
+        panic!("one card: {cards:?}")
     };
     assert_eq!(
         (*level, text.as_str(), category.as_deref()),
-        (ToastLevel::Success, "Renderer: Advanced", Some("Renderer"))
+        (ToastLevel::Success, "Quality: High", Some("Renderer"))
     );
 }
 

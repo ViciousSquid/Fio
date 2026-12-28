@@ -133,7 +133,7 @@ pub fn lines(shown: Option<&Counts>, memory: Source) -> Vec<Line> {
             "shadows",
             "Shadows",
             "Shadows in view: one for each light in view that has a shadow map and each object that casts \
-             within its reach, and in Advanced one for each object the sun's shadow map draws.",
+             within its reach, and in full lighting one for each object the sun's shadow map draws.",
             &|c| c.drawn.shadows.to_string(),
         ),
         line("passes", "Passes", "Render passes of the frame.", &|c| {

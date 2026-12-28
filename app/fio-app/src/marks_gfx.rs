@@ -327,7 +327,8 @@ struct V { cz: vec4<f32>, sg: vec4<f32>, minor: vec4<f32>, major: vec4<f32>, ori
 @group(1) @binding(4) var tex1024: texture_2d_array<f32>;
 @group(1) @binding(5) var tex2048: texture_2d_array<f32>;
 @group(1) @binding(8) var samp: sampler;
-@group(1) @binding(9) var<storage, read> tex_map: array<u32>;
+@group(1) @binding(9) var tex_map: texture_2d<u32>;
+fn tex_slot(id: u32) -> u32 { return textureLoad(tex_map, vec2<u32>(id & 255u, id >> 8u), 0).x; }
 
 // A world vector on the view's axes (m.x: 0 top, 1 front, 2 side).
 fn axes(w: vec3<f32>) -> vec2<f32> {
@@ -417,7 +418,7 @@ struct O {
     if (shape == 8u && k.y != 0u) { h.y = abs(axes(b.xyz)).y * v.cz.z + f32(k.y) / 16.0 * s; }
     let image = shape == 9u || shape == 13u;
     if (shape == 9u) { h = vec2<f32>(a.w, b.w) * s; }
-    if (image) { o.tex = tex_map[k.y]; }
+    if (image) { o.tex = tex_slot(k.y); }
     let w = select(a.w * s, 0.0, image);
     o.half = vec4<f32>(h, max(w, 1.0), 0.0);
     // Room for the pen and a softened edge.

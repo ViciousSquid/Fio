@@ -8,12 +8,12 @@ use fio_sim::hd_sky::{
 };
 
 pub const NOTE: &str =
-    "Drawn by the Advanced renderer (View > Renderer). Classic keeps these with \
-     the map and changes nothing: it draws the Sky image only.";
+    "Drawn with full lighting (View > Quality: Medium and up). Simple lighting, at Low, \
+     draws the Sky image only; these stay with the map.";
 
 pub const CLOUDS_NOTE: &str =
     "A layer of clouds drifting with the wind while the map plays, over any sky \
-     and in both renderers.";
+     and at every quality.";
 
 /// The two sections: title, note.
 pub const SECTIONS: [(&str, &str); 2] = [("HD Sky", NOTE), ("Clouds", CLOUDS_NOTE)];
@@ -56,17 +56,17 @@ pub const ROWS: [Row; 29] = [
     Row { key: "hd_sun_color", label: "Colour", step: 0.01, decimals: 2, when: When::Lit, needs_sun: true, tip: "Colour of sunlight. Blank takes it from the atmosphere." },
     Row { key: "hd_sun_intensity", label: "Intensity", step: 0.1, decimals: 1, when: When::Lit, needs_sun: true, tip: "" },
     Row { key: "hd_shadow_strength", label: "Shadow strength", step: 0.05, decimals: 2, when: When::Lit, needs_sun: true, tip: "" },
-    Row { key: "hd_sun_classic", label: "Sun in Classic", step: 0.1, decimals: 2, when: When::Lit, needs_sun: true, tip: "How bright this sun is in Classic. 0: Classic has no sun, and a big lamp with Follows the sun stands in for it. 1: as bright as a lamp of Intensity 1 close by; those lamps are then out, as in Advanced. For example: 1.2 for an office with sunlight through its windows. With shadows off, or on a card with too little room, the lamps shine instead." },
+    Row { key: "hd_sun_classic", label: "Sun in simple lighting", step: 0.1, decimals: 2, when: When::Lit, needs_sun: true, tip: "How bright this sun is in simple lighting, while Sun shadows is on (Low has it off). 0: there is no sun then, and a big lamp with Follows the sun stands in for it. 1: as bright as a lamp of Intensity 1 close by; those lamps are then out, as with full lighting. For example: 1.2 for an office with sunlight through its windows. With shadows off, or on a card with too little room, the lamps shine instead." },
     Row { key: "hd_turbidity", label: "Turbidity", step: 0.1, decimals: 1, when: When::Procedural, needs_sun: false, tip: "" },
     Row { key: "hd_rayleigh", label: "Rayleigh", step: 0.05, decimals: 2, when: When::Procedural, needs_sun: false, tip: "" },
     Row { key: "hd_mie", label: "Mie", step: 0.001, decimals: 3, when: When::Procedural, needs_sun: false, tip: "" },
     Row { key: "hd_mie_g", label: "Mie direction", step: 0.01, decimals: 2, when: When::Procedural, needs_sun: false, tip: "" },
-    Row { key: "hd_clouds", label: "Moving clouds", step: 0.01, decimals: 2, when: When::Clouds, needs_sun: false, tip: "Clouds over the map's sky: its panorama, the procedural sky or the plain background, in Classic and Advanced. Over a picture they take its light and stay behind its buildings. A procedural sky has them in Advanced, and in Classic once switched on there." },
+    Row { key: "hd_clouds", label: "Moving clouds", step: 0.01, decimals: 2, when: When::Clouds, needs_sun: false, tip: "Clouds over the map's sky: its panorama, the procedural sky or the plain background, at every quality. Over a picture they take its light and stay behind its buildings. A procedural sky has them with full lighting, and with simple lighting once switched on here." },
     Row { key: "hd_cloud_cover", label: "Cover", step: 0.01, decimals: 2, when: When::Clouded, needs_sun: false, tip: "How much of the sky is cloud: 0 none, 1 nearly all." },
     Row { key: "hd_cloud_softness", label: "Softness", step: 0.01, decimals: 2, when: When::Clouded, needs_sun: false, tip: "Low: firm edges. High: thin, misty ones." },
     Row { key: "hd_wind_x", label: "Wind X", step: 1.0, decimals: 1, when: When::Clouded, needs_sun: false, tip: "Cloud drift along X, world units per second." },
     Row { key: "hd_wind_z", label: "Wind Z", step: 1.0, decimals: 1, when: When::Clouded, needs_sun: false, tip: "Cloud drift along Z, world units per second." },
-    Row { key: "hd_cloud_shadows", label: "Shadows (Advanced)", step: 0.05, decimals: 2, when: When::Clouded, needs_sun: true, tip: "How dark the clouds' moving shadows are on the ground (High and Ultra). They need the HD Sky's Sun." },
+    Row { key: "hd_cloud_shadows", label: "Shadows (full lighting)", step: 0.05, decimals: 2, when: When::Clouded, needs_sun: true, tip: "How dark the clouds' moving shadows are on the ground, with full lighting. They need the HD Sky's Sun." },
     Row { key: "hd_ground_color", label: "Ground colour", step: 0.01, decimals: 2, when: When::Procedural, needs_sun: false, tip: "The ground's colour, for the light it bounces back up." },
     Row { key: "hd_haze", label: "Haze density", step: 1e-05, decimals: 5, when: When::Lit, needs_sun: false, tip: "Aerial perspective: extinction per world unit. A map with distance fog switched on uses its fog instead." },
     Row { key: "hd_haze_falloff", label: "Haze falloff", step: 0.0001, decimals: 4, when: When::Lit, needs_sun: false, tip: "How fast the haze thins with height." },

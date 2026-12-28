@@ -3,7 +3,7 @@
 The Fio program. It shows the editor, draws the 3D and 2D views, starts Play and plays exported games. `lib.rs` holds
 the parts that need no window or graphics card, so that they can be tested alone; `main.rs` adds the window, the panels
 and the renderer. Names help to find things: `*_ui.rs` draws a panel, and a file of the same name without `_ui` holds
-what it shows; `*_gfx.rs` and `passes/` draw with the graphics card; `hd*.rs` belong to the Advanced renderer;
+what it shows; `*_gfx.rs` and `passes/` draw with the graphics card; `hd*.rs` belong to full lighting;
 `*_tests.rs` are tests.
 
 Where to begin: `main.rs` for the start and the order of a frame, `ui.rs` for the editor's layout, `owner.rs` for how edits
@@ -57,7 +57,7 @@ and Play reach the world, and `gfx.rs` with `scene.rs` for the drawing.
 - `setting_rows.rs`: the property rows of a Goal, a Receptacle and Big World Settings.
 - `settings.rs`: reads and writes `settings.ini`.
 - `settings_ui.rs`: the Settings window.
-- `settings_advanced.rs`: its Advanced tab.
+- `settings_advanced.rs`: its Advanced tab: every graphics setting as a slider, Detect and Reset.
 - `graphics.rs`: the table of every graphics setting: its choices, its saved value, and which renderer has it.
 - `bench_rows.rs`: measures what each graphics setting costs in the 3D view (`--bench-rows`).
 - `tool_icons.rs`: toolbar icons drawn by code.
@@ -65,10 +65,10 @@ and Play reach the world, and `gfx.rs` with `scene.rs` for the drawing.
 - `ui.rs`: the editor's layout: menu, panels, views and status bar.
 - `windows_ui.rs`: small windows: the reports and the colours.
 
-### 3D view: both renderers
+### 3D view
 
-Classic is the renderer for low-power graphics; Advanced is for stronger cards. They share the scene and
-most of the drawing steps.
+There is one renderer. Settings say how much it draws, from Low, for low-power graphics, to Ultra. In the code Classic means
+simple lighting and Advanced full lighting; they share the scene and most of the drawing steps.
 
 - `antialias.rs`: the smoothing of edges: off, a filter over the picture, or 2, 4 or 8 samples a pixel.
 - `brush_shapes.rs`: brushes drawn see-through or as lines: triggers, clip brushes, wireframe.
@@ -78,8 +78,8 @@ most of the drawing steps.
   changed.
 - `gfx_app.rs`: the renderer as the window has it, and what happens when the graphics card gives up.
 - `cables.rs`: the cables that hang between path nodes: their shape, and which of them a changed node touches.
-- `card.rs`: what Classic and Advanced need of a graphics card.
-- `advanced.rs`: makes the Advanced renderer when it is picked, where the card can run it.
+- `card.rs`: what simple and full lighting need of a graphics card.
+- `advanced.rs`: makes full lighting when it is asked for, where the card can run it.
 - `later.rs`: makes the ways of drawing (pipelines) when first needed or just before, so that Fio starts sooner.
 - `mapview.rs`: loads a map and turns its brushes into triangles.
 - `multisample.rs`: draws the solid world with 2, 4 or 8 samples a pixel and brings them back to one.
@@ -87,7 +87,7 @@ most of the drawing steps.
 - `passes/`: the drawing steps; see its README.
 - `present_stats.rs`: how long frames took.
 - `render_thread.rs`: the renderer's own thread.
-- `renderers.rs`: the two renderers, Classic and Advanced, and their names in the settings.
+- `quality.rs`: the four levels of quality, the two ways of lighting, and their names in the settings.
 - `scene.rs`: the scene as the graphics card wants it, changed only where the world changed.
 - `mesh_table.rs`: the tables the 3D view is drawn from: a row for each corner, face and object.
 - `holes.rs`: the free places in those tables, to be used again.
@@ -115,22 +115,22 @@ most of the drawing steps.
 - `water_caustics.rs`: the dancing light that water throws.
 - `water_joins.rs`: joins water brushes that touch into one surface.
 
-### 3D view: Advanced only
+### 3D view: full lighting only
 
-- `hd.rs`: the Advanced renderer's brightness calculations.
-- `hd_ao.rs`: Advanced: shading in corners.
-- `hd_bloom.rs`: Advanced: glow round bright places, and shafts of sunlight.
-- `hd_env.rs`: Advanced: the surroundings that surfaces reflect, the light of the sky (radiosity with it) and the
+- `hd.rs`: its brightness calculations.
+- `hd_ao.rs`: shading in corners.
+- `hd_bloom.rs`: glow round bright places, and shafts of sunlight.
+- `hd_env.rs`: the surroundings that surfaces reflect, the light of the sky (radiosity with it) and the
   exposure.
-- `hd_material.rs`: Advanced: finds the material maps of textures.
-- `hd_material_gpu.rs`: Advanced: puts those maps on the graphics card.
-- `hd_noise.rs`: Advanced: the noise picture that film grain and clouds use.
-- `hd_post.rs`: Advanced: the order of the finishing steps of a frame.
-- `hd_ssr.rs`: Advanced: reflections of what is on screen.
+- `hd_material.rs`: finds the material maps of textures.
+- `hd_material_gpu.rs`: puts those maps on the graphics card.
+- `hd_noise.rs`: the noise picture that film grain and clouds use.
+- `hd_post.rs`: the order of the finishing steps of a frame.
+- `hd_ssr.rs`: reflections of what is on screen.
 - `material_gen.rs`: makes material maps for a texture that has none.
-- `radiosity.rs`: Advanced: the sky's light bouncing on from the surfaces it meets, in their colours, up to five times.
+- `radiosity.rs`: the sky's light bouncing on from the surfaces it meets, in their colours, up to five times.
   Off unless switched on, with a tick on the player start or the `radiosity` command.
-- `skylight.rs`: Advanced: how much of the sky's light reaches each place.
+- `skylight.rs`: how much of the sky's light reaches each place.
 
 ### 3D view: textures, models, sprites and effects
 
@@ -322,7 +322,7 @@ most of the drawing steps.
 
 ### Tests
 
-- `advanced_tests.rs`: tests of Classic without Advanced, and of both on smaller cards.
+- `advanced_tests.rs`: tests of simple lighting without full, and of both on smaller cards.
 - `antialias_tests.rs`: tests of the `antialiasing` command and what it draws with.
 - `console_tests.rs`: tests of the console's commands.
 - `console_ui_tests.rs`: tests of clicking in the console.
@@ -341,6 +341,7 @@ most of the drawing steps.
 - `gui_gfx_test.rs`: tests of that drawing.
 - `mesh_table_test.rs`: tests of the 3D view's tables.
 - `level_change_tests.rs`: tests of that.
+- `scaling_tests.rs`: tests that every level draws, that models scale with the distance, and of scrolling textures.
 - `settings_ui_tests.rs`: tests of the Advanced tab.
 - `logic_graph_tests.rs`: tests of the Logic Graph's window.
 - `logic_wizard_tests.rs`: tests of the Logic Wizard.

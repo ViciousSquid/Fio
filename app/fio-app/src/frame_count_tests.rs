@@ -417,7 +417,7 @@ fn frames(a: &mut App, of: &str, out: &mut BTreeMap<String, Counts>) {
 }
 
 fn of_map(tag: &str, doc: &Value, gfx: Option<Gfx>) -> BTreeMap<String, Counts> {
-    use fio_app::renderers::Renderer;
+    use fio_app::quality::Lighting;
     let mut out = BTreeMap::new();
     let mut a = app(tag, doc);
     a.gfx = gfx;
@@ -426,14 +426,14 @@ fn of_map(tag: &str, doc: &Value, gfx: Option<Gfx>) -> BTreeMap<String, Counts> 
         g.set_shadows(true, 128);
     }
     let profiled = std::env::var_os("FIO_FRAMES_OF").is_some();
-    for renderer in [Renderer::Classic, Renderer::Advanced] {
-        if profiled && renderer == Renderer::Classic {
+    for renderer in [Lighting::Simple, Lighting::Full] {
+        if profiled && renderer == Lighting::Simple {
             continue;
         }
-        if a.gfx.is_none() && renderer == Renderer::Advanced {
+        if a.gfx.is_none() && renderer == Lighting::Full {
             continue;
         }
-        a.set_renderer(renderer, None);
+        a.set_lighting(renderer);
         frames(&mut a, &format!("{renderer:?}, editor"), &mut out);
         a.toggle_play();
         assert!(a.playing(), "{}", a.ui.status);

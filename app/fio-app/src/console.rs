@@ -539,6 +539,7 @@ pub const ACCEPTED: &[&str] = &[
     "sound",
     "pause",
     "quitgame",
+    "r_quality",
     "r_renderer",
     "r_list",
     "r_info",
@@ -627,7 +628,7 @@ pub const ACCEPTED: &[&str] = &[
     "r_parallax",
     "r_lodbias",
     "image_lodbias",
-    // Both renderers' edges (`antialias.rs`).
+    // The edges (`antialias.rs`).
     "antialiasing",
     "aa",
     "r_shadows",
@@ -817,6 +818,7 @@ pub const PYTHON_COMMANDS: &[&str] = &[
     "saves",
     "listsaves",
     "r_list",
+    "r_quality",
     "r_renderer",
     "r_presentation",
     "r_wireframe",
@@ -978,10 +980,11 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["ss"], "- Toggle split-screen mode (F9)"),
         (&["r_list"], "- Show all current render settings"),
         (&["r_info"], "- Detailed renderer status (same as r_list)"),
-        (&["r_renderer"], "[name] - List the registered renderers, or switch to one live"),
-        (&["r_parallax"], "[scale] - Advanced: depth of parallax mapping, times each texture's own (0 off, 1 default, at most 4; saved to settings)"),
-        (&["r_lodbias", "image_lodbias"], "[bias] - Advanced: texture mip bias, negative sharper, positive blurrier (-16..16, 0 default; saved to settings)"),
-        (&["antialiasing", "aa"], "[0|1|2|4|8|default] - Smooth edges: 0 or off none, 1 an edge filter (what no number means), 2, 4 or 8 that many samples a pixel; default: Advanced 1, Classic 0 (saved to settings)"),
+        (&["r_quality"], "[auto|low|medium|high|ultra] - How much is drawn, for this computer's graphics (saved to settings)"),
+        (&["r_renderer"], "- Says that there is one renderer: how much it draws is r_quality"),
+        (&["r_parallax"], "[scale] - Full lighting: depth of parallax mapping, times each texture's own (0 off, 1 default, at most 4; saved to settings)"),
+        (&["r_lodbias", "image_lodbias"], "[bias] - Full lighting: texture mip bias, negative sharper, positive blurrier (-16..16, 0 default; saved to settings)"),
+        (&["antialiasing", "aa"], "[0|1|2|4|8|default] - Smooth edges: 0 or off none, 1 an edge filter (what no number means), 2, 4 or 8 that many samples a pixel; default: goes by the quality (saved to settings)"),
         (&["r_presentation"], "[reset] - Frame timings of Fio's window"),
         (&["r_wireframe", "wireframe"], "[on|off] - Wireframe display (View > Display); off returns to the previous mode"),
         (&["r_shadows", "shadows"], "- Toggle shadows"),
@@ -1026,9 +1029,9 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
     (Some("Debug"), None, &[
         (&["sg"], "- Toggle spatial grid visualisation"),
         (&["hitboxes"], "[1|0] - Outline monsters' actual hit spheres (pink)"),
-        (&["reflections"], "[1|0] - All screen-space reflections (water, Advanced's surfaces) on or off"),
+        (&["reflections"], "[1|0] - All screen-space reflections (water, and shiny surfaces with full lighting) on or off"),
         (&["playershadows"], "[1|0] - Players and monsters throw shadows (off by default; alone it switches; saved to settings)"),
-        (&["radiosity"], "[1|0] - Advanced, under a sky: bounce lighting from the sky (off as Fio starts, unless the map has it on)"),
+        (&["radiosity"], "[1|0] - Full lighting, under a sky: bounce lighting from the sky (off as Fio starts, unless the map has it on)"),
         (&["decalfade"], "[distance] - How far wet decals reflect (default 1536; 0 = never)"),
         (&["showcollision", "collisionvis", "collision", "collisions"], "[on|off|mesh|aabb|all] - Collision wireframes"),
         (&["god"], "- Toggle invincibility"),
@@ -1194,6 +1197,7 @@ mod tests {
             "ent_fire",
             "notarget",
             "setpos",
+            "r_quality",
             "r_renderer",
             "skycycle",
             "r_parallax",
@@ -1206,7 +1210,7 @@ mod tests {
             );
         }
         // What map logic may not run is still a command a person can.
-        for c in ["r_renderer", "quit", "condump", "play", "stop"] {
+        for c in ["r_quality", "r_renderer", "quit", "condump", "play", "stop"] {
             assert!(user_only(c) && ACCEPTED.contains(&c));
         }
     }

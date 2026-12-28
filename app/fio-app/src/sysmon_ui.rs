@@ -73,7 +73,7 @@ impl App {
         }
         let w = &self.ed.world;
         // (As `upload_scene` has it.)
-        let renderer = match self.renderer {
+        let renderer = match self.lighting {
             _ if !self.ui.hd_preview && self.session.is_none() => 0,
             r => 1 + r as u8,
         };

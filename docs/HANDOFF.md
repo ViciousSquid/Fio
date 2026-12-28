@@ -53,6 +53,8 @@ Fio 4.0 is the Rust program (`engine/`, `editor/`, `app/`), on branch `4.0-RUST-
   cutscene's list of actors, are the only things that carry another's.
 * **Shadows never go off by themselves**, on any machine. Fio recognises the
   machine it is on; what it chooses can be overruled on the Advanced tab.
+* **Low is the least there is** (owner, 2026-12-28): every row of the graphics table at the left end of its slider. A new row's Low is its
+  least too; `graphics::tests::low_is_the_least_there_is` holds it to that.
 * **Checks:** `[skip ci]` on a commit that is one of several to come, not on
   the last. rust-workspace.yml tests on Linux and Windows, and on the owner's Mac when run by hand
   with `own_mac` (never for a pull request); FULL BUILD ALL PLATFORMS makes the
@@ -110,7 +112,7 @@ harnesses).
   `RAYON_NUM_THREADS`.
 * **Pictures with no window (use this for every screenshot):**
   ```bash
-  fio-app --no-window --map maps/X.json --play --renderer Advanced \
+  fio-app --no-window --map maps/X.json --play --quality high \
     --shot 0,92,0,90,-5=a.png --shot 200,92,0,180,0=b.png [--frames 8] [--view-size 1280x800]
   ```
   No window, no display, no Dock icon, no sound; the map is loaded once for all the `--shot`s. The 3D view only.

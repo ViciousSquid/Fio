@@ -294,7 +294,7 @@ impl App {
             ui.label(format!("This map: {}.", mr::readiness_summary(rows)));
             note(
                 ui,
-                "The Advanced renderer lights a surface by its material maps: <name>_n (normal), _m (metalness, \
+                "Full lighting lights a surface by its material maps: <name>_n (normal), _m (metalness, \
                  roughness, occlusion) and _h (height) beside the texture.",
             );
             ui.add_space(4.0);

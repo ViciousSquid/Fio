@@ -6,7 +6,7 @@ use crate::frame_figures::Figures;
 use crate::gfx::{Gfx, ViewJob};
 use crate::{headless_app, App};
 use fio_app::drawn::Drawn;
-use fio_app::renderers::Renderer;
+use fio_app::quality::Lighting;
 use fio_editor::Editor;
 
 struct Stage {
@@ -52,12 +52,12 @@ impl Stage {
         Some(Stage { app, dir })
     }
 
-    fn show(&mut self, renderer: Renderer, map: &str) {
+    fn show(&mut self, renderer: Lighting, map: &str) {
         self.app.ed = open(&self.dir, map);
         let cam = self.app.cam;
         self.app.after_load();
         self.app.cam = cam;
-        self.app.renderer = renderer;
+        self.app.lighting = renderer;
         // (A map's terrain is made in the background.)
         while self.app.scene.terrain.loading() {
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -118,10 +118,10 @@ const FULL: u32 = 2 + 6 + 1 + 5 + 4 + 2;
 /// `(passes, draws, triangles, brushes)` of the view itself: Classic draws it
 /// in one pass. Advanced draws the opaque world in one, the rest in another,
 /// which its resolve parts in two.
-fn is(r: Renderer, d: Drawn, draws: u32, tris: u64, brushes: u32, what: &str) {
+fn is(r: Lighting, d: Drawn, draws: u32, tris: u64, brushes: u32, what: &str) {
     let (passes, full) = match r {
-        Renderer::Classic => (1, 0),
-        Renderer::Advanced => (3, FULL),
+        Lighting::Simple => (1, 0),
+        Lighting::Full => (3, FULL),
     };
     let want = [passes + full, draws + full, brushes];
     assert_eq!(
@@ -138,7 +138,7 @@ fn is(r: Renderer, d: Drawn, draws: u32, tris: u64, brushes: u32, what: &str) {
     );
 }
 
-const BOTH: [Renderer; 2] = [Renderer::Classic, Renderer::Advanced];
+const BOTH: [Lighting; 2] = [Lighting::Simple, Lighting::Full];
 
 #[test]
 fn the_figures_are_those_counted_by_hand() {
@@ -219,7 +219,7 @@ fn a_mirrors_picture_counts_but_its_brushes_do_not() {
     // (Cubes out of sight, to fill whole chunks.)
     let far = |n: i32| (0..n).map(|i| cube(&format!("f{i}"), [i * 20, 9000, 9000], ""));
     let all: Vec<_> = far(16).chain(row(500)).chain([glass.to_string()]).collect();
-    s.show(Renderer::Classic, &map(&all, &[], ""));
+    s.show(Lighting::Simple, &map(&all, &[], ""));
     let d = s.drawn();
     // The mirror's view of the row; then the view itself, the mirror's brush
     // and over it the picture, two triangles.
@@ -235,7 +235,7 @@ fn the_card_is_asked_and_not_waited_for() {
         return;
     };
     s.show(
-        Renderer::Classic,
+        Lighting::Simple,
         &map(&[row(-500), row(500)].concat(), &[], ""),
     );
     s.app.sync_scene();
@@ -414,7 +414,7 @@ fn the_suns_shadows_are_counted_where_they_show() {
     let brushes = [row(-500), row(500), vec![glass]].concat();
     for r in BOTH {
         s.show(r, &map(&brushes, &[sky.clone(), ball.clone()], ""));
-        let sun = if r == Renderer::Advanced { 64 + 1 } else { 0 };
+        let sun = if r == Lighting::Full { 64 + 1 } else { 0 };
         assert_eq!(s.lit(), [0, sun, 0, 2], "{}", r.name());
         let things = [sky.clone(), ball.clone(), small.clone()];
         s.show(r, &map(&brushes, &things, ""));
@@ -430,7 +430,7 @@ fn a_closed_monitor_asks_for_nothing() {
         return;
     };
     let small = light("small", [0, 0, -490], 100, true, true);
-    s.show(Renderer::Classic, &map(&row(-500), &[small], ""));
+    s.show(Lighting::Simple, &map(&row(-500), &[small], ""));
     s.app.sync_scene();
     let views = [ViewJob::D3(s.app.cam)];
     for on in [false, true] {

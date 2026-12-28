@@ -4,16 +4,13 @@ use crate::settings_ui::SettingsWin;
 use crate::{headless_app, App};
 use egui::{pos2, vec2, Event, PointerButton, Rect};
 use fio_app::antialias::Antialias;
-use fio_app::graphics::{shown, Knob, Place, Row, AUTO, LOW_POWER_KEY, ROWS, SECTION};
-use fio_app::renderers::{Renderer, RENDERERS};
+use fio_app::graphics::{Graphics, Knob, AUTO, ROWS, SECTION};
+use fio_app::quality::{Lighting, Quality, KEY, LEVELS};
 use fio_app::settings::get_ini;
 use fio_editor::Editor;
 
 const MAP: &str = r#"{"version": 5, "brushes": [
   {"id": "b", "name": "b", "pos": [0, 0, 200], "size": [64, 64, 64]}], "things": []}"#;
-
-const CLASSIC: &str = "Classic (Forward renderer, low-power targets)";
-const ADVANCED: &str = "Advanced (Forward+ with advanced lighting)";
 
 struct Desk {
     app: App,
@@ -108,9 +105,46 @@ impl Desk {
         nearest.expect("a box")
     }
 
-    fn click_beside(&mut self, label: &str) {
-        let pos = self.beside(label).1.center();
-        self.click_at(pos);
+    /// Where the slider named `label` is at `t`, 0 to 1. (Its handle keeps
+    /// half its width within.)
+    fn on_slider(&self, label: &str, t: f32) -> egui::Pos2 {
+        let l = self.texts.iter().find(|(t, _)| t == label);
+        let l = l
+            .unwrap_or_else(|| panic!("no {label:?} in {:?}", self.texts))
+            .1;
+        let words = if label == "Quality" { 52.0 } else { 158.0 };
+        let (x0, x1) = (l.min.x + words + 14.0, self.beside(label).1.min.x - 14.0);
+        pos2(x0 + (x1 - x0) * t, l.center().y)
+    }
+
+    /// Click the slider named `label` at `t`.
+    fn slide(&mut self, label: &str, t: f32) {
+        self.scroll_to(label);
+        self.click_at(self.on_slider(label, t));
+    }
+
+    fn double_click(&mut self, label: &str) {
+        self.scroll_to(label);
+        let pos = self.at(label).unwrap();
+        // (A click just before would make it three.)
+        self.time += 1.0;
+        self.frame(vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false, true, false] {
+            // (Two clicks are one double-click when they come this soon.)
+            self.time -= 0.07;
+            self.frame(vec![Desk::button(pos, pressed)]);
+        }
+        self.time += 1.0;
+        self.frame(vec![]);
+    }
+
+    fn button(pos: egui::Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
     }
 
     fn click(&mut self, text: &str) {
@@ -121,22 +155,20 @@ impl Desk {
     }
 
     fn click_at(&mut self, pos: egui::Pos2) {
-        let button = |pressed| Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        };
+        let button = |pressed| Desk::button(pos, pressed);
         self.frame(vec![Event::PointerMoved(pos)]);
         self.frame(vec![button(true)]);
         self.frame(vec![button(false)]);
         self.frame(vec![]);
     }
 
-    /// Wheel the tab until `text` shows whole.
+    /// Wheel the tab until `text` shows whole. (The banner always does.)
     fn scroll_to(&mut self, text: &str) {
+        if text == "Quality" {
+            return;
+        }
         for _ in 0..80 {
-            if self.at(text).is_some_and(|p| p.y > 260.0 && p.y < 800.0) {
+            if self.at(text).is_some_and(|p| p.y > 300.0 && p.y < 785.0) {
                 return;
             }
             self.wheel(if self.turned { 60.0 } else { -60.0 });
@@ -144,7 +176,7 @@ impl Desk {
         // (It may be above.)
         self.turned = !self.turned;
         for _ in 0..80 {
-            if self.at(text).is_some_and(|p| p.y > 260.0 && p.y < 800.0) {
+            if self.at(text).is_some_and(|p| p.y > 300.0 && p.y < 785.0) {
                 return;
             }
             self.wheel(if self.turned { 60.0 } else { -60.0 });
@@ -180,7 +212,7 @@ fn whole_page(d: &mut Desk) -> Vec<String> {
                 all.push(text.clone());
             }
         }
-        if d.at("Reset All").is_some_and(|p| p.y < 800.0) {
+        if d.at("Vignette").is_some_and(|p| p.y < 760.0) {
             return all;
         }
         d.wheel(-60.0);
@@ -188,91 +220,111 @@ fn whole_page(d: &mut Desk) -> Vec<String> {
     panic!("the page has no end");
 }
 
-/// The rows of the renderer in the banner, in both of the groups, and none
-/// that it has not; at once when the banner's choice changes, with what was
-/// set for the hidden ones kept.
+/// Every setting of the renderer is there at every level, each once, with its
+/// value alone; what was set by hand is kept.
 #[test]
-fn the_page_shows_what_the_renderer_has() {
-    let mut d = Desk::new("rows", "[Renderer]\nrenderer = Classic\nbloom = False\n");
-    for renderer in RENDERERS {
-        let label = match renderer {
-            Renderer::Classic => CLASSIC,
-            Renderer::Advanced => ADVANCED,
-        };
-        if d.at(label).is_none() {
-            let other = [CLASSIC, ADVANCED][usize::from(renderer == Renderer::Classic)];
-            d.click(other);
-            d.click(label);
-        }
-        assert_eq!(d.win().form.renderer(), renderer);
+fn the_page_shows_every_setting() {
+    let mut d = Desk::new("rows", "[Renderer]\nquality = low\nbloom = False\n");
+    assert_eq!(d.app.ui.settings.graphics.lighting(), Lighting::Simple);
+    for (level, at) in [(Quality::Low, 0.0), (Quality::High, 0.67)] {
+        d.slide("Quality", at);
+        assert_eq!(d.win().form.quality(), Some(level));
+        assert_eq!(d.beside("Quality").0, level.name());
         let page = whole_page(&mut d);
-        let has = |r: &Row| page.iter().any(|t| t == r.label);
-        for place in [Place::Quality, Place::Feature] {
-            let there: Vec<_> = shown(place, renderer).map(|r| r.key).collect();
-            assert!(there.len() > 7, "{there:?}");
-            for r in ROWS.iter().filter(|r| r.place == place) {
-                assert_eq!(has(r), there.contains(&r.key), "{renderer:?} {}", r.key);
-            }
+        for r in ROWS {
+            assert!(page.iter().any(|t| t == r.label), "{level:?}: no {}", r.key);
+            let now = d.win().form.graphics().get(r.knob);
+            assert!(
+                now < 0.0 || page.contains(&r.name_of(now)),
+                "{}: {now}",
+                r.key
+            );
         }
-        assert!(ROWS.iter().all(|r| r.place != Place::File || !has(r)));
-        // Those the tab always had, and the textures' memory.
+        // Those of the window, and the two that are in no table's row.
         for text in [
-            "Texture Filtering",
-            "Anisotropy:",
-            "Enable V-Sync",
             "Display Mode:",
-            "Low-power Mode (reduced shaders)",
-            "Enable Dynamic Shadows",
-            "Auto-Detect Best Settings",
-            "Texture memory:",
+            "V-Sync",
+            "Dynamic shadows",
+            "Texture memory",
+            "Detect",
+            "Reset",
         ] {
-            assert!(page.iter().any(|t| t == text), "{renderer:?}: no {text:?}");
+            let there = page.iter().filter(|t| *t == text).count();
+            assert_eq!(there, 1, "{level:?}: {text:?}");
         }
         assert_eq!(d.win().form.get(SECTION, "bloom"), "False");
         // The values alone: no word of who chose them.
-        let said = |t: &String| t.contains("Auto (") || t.contains("(auto)") || t.contains('*');
+        let said = |t: &String| t.contains("Auto") || t.contains("(auto)") || t.contains('*');
         assert!(!page.iter().any(said), "{page:?}");
+        d.wheel(2000.0);
     }
     d.click("OK");
     let text = d.app.ui.settings.read_text();
     assert_eq!(get_ini(&text, SECTION, "bloom").as_deref(), Some("False"));
-    assert_eq!(d.app.ui.settings.renderer, Renderer::Advanced);
+    assert_eq!(d.app.ui.settings.graphics.lighting(), Lighting::Full);
     assert!(!d.app.scene.graphics.on(Knob::Bloom));
 }
 
-/// Where the card cannot run Advanced the banner says so, and it cannot be
-/// picked; a file that asks for it keeps its word.
+/// Every slider goes to each of its ends, and its value into the form.
 #[test]
-fn advanced_cannot_be_picked_where_it_cannot_run() {
-    const WHY: &str = "This graphics card cannot run Advanced.";
-    let mut d = Desk::new("cannot", "[Renderer]\nrenderer = Classic\n");
-    assert!(d.at(WHY).is_none());
-    d.app.ui.settings_win.as_mut().unwrap().advanced = Err("no compute".into());
-    d.frame(vec![]);
-    assert!(d.at(WHY).is_some());
-    d.click(CLASSIC);
-    d.click(ADVANCED);
-    assert_eq!(d.win().form.renderer(), Renderer::Classic);
-    // Asked for in the file: Classic's page, and the file's word is kept.
-    let form = &mut d.app.ui.settings_win.as_mut().unwrap().form;
-    form.set(SECTION, "renderer", "Advanced".into());
-    d.frame(vec![]);
-    d.frame(vec![]);
-    let page = whole_page(&mut d);
-    assert!(page.iter().any(|t| t == CLASSIC) && page.iter().all(|t| t != "Bloom"));
-    assert_eq!(d.win().form.renderer(), Renderer::Advanced);
+fn every_slider_moves() {
+    let mut d = Desk::new("moves", "[Renderer]\nquality = medium\n");
+    for r in ROWS {
+        let stops = r.stops();
+        for (t, want) in [(1.0, stops[stops.len() - 1]), (0.0, stops[0])] {
+            d.slide(r.label, t);
+            assert_eq!(d.win().form.graphics().get(r.knob), want.value, "{}", r.key);
+            assert_eq!(d.beside(r.label).0, want.label, "{}", r.key);
+        }
+        d.double_click(r.label);
+        assert_eq!(d.win().form.get(SECTION, r.key), AUTO, "{}", r.key);
+    }
+    assert_eq!(d.win().form.graphics(), Graphics::at(Quality::Medium));
+    for (label, section, key) in [
+        ("V-Sync", "Display", "vsync"),
+        ("Dynamic shadows", SECTION, "shadows_enabled"),
+    ] {
+        d.slide(label, 0.0);
+        assert_eq!(d.win().form.get(section, key), "False");
+        d.slide(label, 1.0);
+        assert_eq!(d.win().form.get(section, key), "True");
+    }
+    d.slide("Texture memory", 0.0);
+    assert_eq!(d.win().form.get(SECTION, "texture_memory"), "256");
+    assert_eq!(d.beside("Texture memory").0, "256 MB");
+    d.double_click("Texture memory");
+    assert_eq!(d.win().form.get(SECTION, "texture_memory"), AUTO);
 }
 
-/// Picked from its box, put in force by OK; the button puts all back, but
-/// for the renderer.
+/// Where the card cannot draw full lighting the banner says so; the file keeps
+/// its word.
+#[test]
+fn a_card_that_cannot_light_in_full_says_so() {
+    const WHY: &str = "This graphics card cannot draw full lighting.";
+    let mut d = Desk::new("cannot", "[Renderer]\nquality = high\n");
+    assert!(d.at(WHY).is_none());
+    d.app.ui.settings_win.as_mut().unwrap().full_here = Err("no compute".into());
+    d.frame(vec![]);
+    assert!(d.at(WHY).is_some());
+    let page = whole_page(&mut d);
+    assert!(page.iter().any(|t| t == "Bloom"));
+    assert_eq!(d.win().form.quality(), Some(Quality::High));
+    assert_eq!(d.win().form.graphics().lighting(), Lighting::Full);
+}
+
+/// Set with its slider, put in force by OK; Reset puts all back, but for the
+/// level.
 #[test]
 fn a_value_picked_by_hand_is_in_force_after_ok() {
-    let mut d = Desk::new("pick", "[Renderer]\nrenderer = Advanced\nmine = 3\n");
+    let mut d = Desk::new("pick", "[Renderer]\nquality = high\nmine = 3\n");
     assert_eq!(d.app.scene.graphics.get(Knob::RenderScale), 100.0);
-    d.scroll_to("Render scale:");
-    assert_eq!(d.beside("Render scale:").0, "100%");
-    d.click_beside("Render scale:");
-    d.click("67%");
+    d.scroll_to("Render scale");
+    assert_eq!(d.beside("Render scale").0, "100%");
+    // (Where it stands already: nothing is picked.)
+    d.slide("Render scale", 0.6);
+    assert_eq!(d.win().form.get(SECTION, "render_scale"), AUTO);
+    d.slide("Render scale", 0.2);
+    assert_eq!(d.beside("Render scale").0, "67%");
     assert_eq!(d.win().form.get(SECTION, "render_scale"), "67");
     assert_eq!(
         d.app.scene.graphics.get(Knob::RenderScale),
@@ -293,15 +345,14 @@ fn a_value_picked_by_hand_is_in_force_after_ok() {
     d.app.ui.settings_win.as_mut().unwrap().tab = 5;
     d.frame(vec![]);
     d.frame(vec![]);
-    d.scroll_to("Reset All");
-    d.click("Reset All");
+    d.click("Reset");
     assert_eq!(d.win().form.get(SECTION, "render_scale"), AUTO);
     d.click("OK");
     assert_eq!(
         d.app.ui.settings.graphics,
-        fio_app::graphics::Graphics::read("")
+        fio_app::graphics::Graphics::default()
     );
-    assert_eq!(d.app.ui.settings.renderer, Renderer::Advanced);
+    assert_eq!(d.app.ui.settings.quality, Some(Quality::High));
 }
 
 /// Never touched, Radiosity's box shows what the map or the console has; set
@@ -310,14 +361,14 @@ fn a_value_picked_by_hand_is_in_force_after_ok() {
 fn radiosity_follows_until_it_is_set_by_hand() {
     let lit = r#"{"version": 5, "brushes": [], "things": [{"type": "playerstart",
         "pos": [0, 48, 0], "properties": {"name": "s", "id": "s", "primary": true, "radiosity": true}}]}"#;
-    let mut d = Desk::on("radiosity", "[Renderer]\nrenderer = Advanced\n", lit);
+    let mut d = Desk::on("radiosity", "[Renderer]\nquality = high\n", lit);
     d.app.scene.sync(&mut d.app.ed.world, &[]);
     d.app.scene.sync_radiosity(&d.app.ed.world);
     assert!(d.app.scene.radiosity());
     d.frame(vec![]);
-    // Shown ticked, so a click unticks it.
     d.scroll_to("Radiosity");
-    d.click("Radiosity");
+    assert_eq!(d.beside("Radiosity").0, "On");
+    d.slide("Radiosity", 0.0);
     assert_eq!(d.win().form.get(SECTION, "radiosity"), "False");
     d.click("OK");
     assert!(!d.app.scene.radiosity() && d.app.scene.radiosity_followed());
@@ -339,31 +390,24 @@ fn radiosity_follows_until_it_is_set_by_hand() {
     assert!(!d.app.scene.radiosity() && !d.app.scene.radiosity_followed());
 }
 
-/// A checkbox is set by hand both ways; a drop-down's Automatic gives the
-/// choice back.
+/// A double click gives a slider back to the level.
 #[test]
 fn what_is_set_by_hand_can_be_given_back() {
-    let mut d = Desk::new(
-        "back",
-        "[Renderer]\nrenderer = Advanced\nrender_scale = 67\n",
-    );
-    d.scroll_to("Mirrors");
-    d.click("Mirrors");
-    assert_eq!(d.win().form.get(SECTION, "mirrors"), "0");
-    d.click("Mirrors");
-    assert_eq!(d.win().form.get(SECTION, "mirrors"), "8");
+    let mut d = Desk::new("back", "[Renderer]\nquality = high\nrender_scale = 70\n");
     // The same key as the console's `antialiasing`.
-    d.scroll_to("Antialiasing:");
-    assert_eq!(d.beside("Antialiasing:").0, "Edge filter");
-    d.scroll_to("Render scale:");
-    assert_eq!(d.beside("Render scale:").0, "67%");
-    d.click_beside("Render scale:");
-    // (The list's, over the closed boxes.)
-    let entry = d.texts.iter().rev().find(|t| t.0 == "Automatic");
-    let pos = entry.expect("the list's first").1.center();
-    d.click_at(pos);
+    d.scroll_to("Antialiasing");
+    assert_eq!(d.beside("Antialiasing").0, "Edge filter");
+    // A number of the file's own is no step of this row: Automatic.
+    assert_eq!(d.beside("Render scale").0, "100%");
+    d.slide("Render scale", 0.0);
+    assert_eq!(d.win().form.get(SECTION, "render_scale"), "50");
+    d.double_click("Render scale");
     assert_eq!(d.win().form.get(SECTION, "render_scale"), AUTO);
-    assert_eq!(d.beside("Render scale:").0, "100%");
+    assert_eq!(d.beside("Render scale").0, "100%");
+    d.slide("Quality", 1.0);
+    assert_eq!(d.win().form.quality(), Some(Quality::Ultra));
+    d.double_click("Quality");
+    assert_eq!(d.win().form.quality(), None);
     let form = &mut d.app.ui.settings_win.as_mut().unwrap().form;
     form.set(SECTION, "antialiasing", "4".into());
     d.click("OK");
@@ -375,68 +419,81 @@ fn what_is_set_by_hand_can_be_given_back() {
     assert_eq!(now(&d), Antialias::Default);
 }
 
-/// Low-power Mode moves Classic's Automatics at once, before OK, and leaves
-/// what was picked by hand; Advanced's never move.
+/// The level moves the rows' Automatics at once, before OK, and leaves what
+/// was picked by hand.
 #[test]
-fn low_power_mode_moves_classics_automatics_alone() {
-    let ini = "[Renderer]\nrenderer = Classic\nheat_haze = True\nlowpower_mode = True\n";
+fn a_level_moves_the_automatics_alone() {
+    let ini = "[Renderer]\nheat_haze = True\nlowpower_mode = True\nmodel_detail = 100\n";
     let mut d = Desk::new("low", ini);
-    assert_eq!(d.app.ui.settings.renderer, Renderer::Classic);
-    let [classic, advanced] = d.app.ui.settings.graphics;
-    assert!(classic.on(Knob::HeatHaze) && !classic.on(Knob::Caustics));
-    assert!(advanced.on(Knob::Caustics) && advanced.on(Knob::AmbientOcclusion));
-    d.scroll_to("Shadow quality:");
-    assert_eq!(d.beside("Shadow quality:").0, "Medium");
-    assert_eq!(d.beside("Render scale:").0, "75%");
-    let form = &mut d.app.ui.settings_win.as_mut().unwrap().form;
-    form.set(SECTION, "renderer", "Advanced".into());
-    d.frame(vec![]);
-    assert_eq!(d.beside("Shadow quality:").0, "High");
-    let form = &mut d.app.ui.settings_win.as_mut().unwrap().form;
-    form.set(SECTION, "renderer", "Classic".into());
-    d.scroll_to("Low-power Mode (reduced shaders)");
-    d.click("Low-power Mode (reduced shaders)");
-    assert_eq!(d.win().form.get(SECTION, LOW_POWER_KEY), "False");
-    d.scroll_to("Render scale:");
-    assert_eq!(d.beside("Render scale:").0, "100%");
+    assert_eq!(d.app.ui.settings.quality, Some(Quality::Low));
+    let g = d.app.ui.settings.graphics;
+    assert!(g.on(Knob::HeatHaze) && !g.on(Knob::Caustics));
+    let at = |d: &mut Desk, level: Quality, want: [&str; 4]| {
+        let form = &mut d.app.ui.settings_win.as_mut().unwrap().form;
+        form.set(SECTION, KEY, level.stored().into());
+        d.frame(vec![]);
+        let labels = [
+            "Render scale",
+            "Shadow quality",
+            "Terrain detail",
+            "Object detail",
+        ];
+        for (label, want) in labels.into_iter().zip(want) {
+            d.scroll_to(label);
+            assert_eq!(d.beside(label).0, want, "{label} at {level:?}");
+        }
+    };
+    let whole = fio_app::graphics::row(Knob::ModelDetail).name_of(100.0);
+    let ground = |v| fio_app::graphics::row(Knob::TerrainDetail).name_of(v);
+    let (near, full, far) = (ground(25.0), ground(100.0), ground(150.0));
+    at(&mut d, Quality::Low, ["50%", "Low", &near, &whole]);
+    at(&mut d, Quality::High, ["100%", "High", &full, &whole]);
+    at(&mut d, Quality::Ultra, ["100%", "Very High", &far, &whole]);
+    d.click("OK");
+    assert_eq!(d.app.ui.settings.quality, Some(Quality::Ultra));
+    assert_eq!(d.app.scene.graphics.get(Knob::ShadowSize), 2048.0);
 }
 
-/// Whichever way the renderer is switched, its own values are in force, with
-/// nothing read from the file for it.
+/// Every level that is picked is in force at once, and in the file.
 #[test]
-fn a_switch_of_the_renderer_brings_its_automatics() {
-    let mut d = Desk::new("switch", "[Renderer]\nlowpower_mode = True\n");
-    d.app.set_renderer(Renderer::Classic, Some(0));
-    assert_eq!(d.app.scene.graphics.get(Knob::RenderScale), 75.0);
-    std::fs::remove_file(&d.app.ui.settings.path).unwrap();
-    d.app.set_renderer(Renderer::Advanced, None);
-    assert_eq!(d.app.scene.graphics.get(Knob::RenderScale), 100.0);
-    d.app.set_renderer(Renderer::Classic, None);
-    assert_eq!(d.app.scene.graphics.get(Knob::RenderScale), 75.0);
+fn a_level_picked_in_the_menu_is_in_force() {
+    let mut d = Desk::new("switch", "[Renderer]\nlowpower_mode = True\nmine = 3\n");
+    for level in LEVELS {
+        d.app.choose_quality(Some(level));
+        assert_eq!(d.app.scene.graphics, fio_app::graphics::Graphics::at(level));
+        let text = d.app.ui.settings.read_text();
+        assert_eq!(fio_app::quality::asked(&text), Some(level));
+        assert_eq!(get_ini(&text, SECTION, "mine").as_deref(), Some("3"));
+    }
+    d.app.choose_quality(None);
+    let text = d.app.ui.settings.read_text();
+    assert_eq!(fio_app::quality::asked(&text), None);
+    assert_eq!(d.app.ui.settings.level(), Quality::automatic());
 }
 
-/// Auto-Detect asks for shadows, never against them, on any machine.
+/// Detect sets all to what suits this machine, shadows on; and says what it
+/// found.
 #[test]
-fn auto_detect_never_offers_to_switch_shadows_off() {
+fn detect_sets_what_suits_this_machine() {
     for ini in [
         "",
-        "[Renderer]\nshadows_enabled = False\n",
-        "[Renderer]\nlowpower_mode = True\n",
+        "[Renderer]\nshadows_enabled = False\nbloom = True\n",
+        "[Renderer]\nquality = low\ntexture_memory = 700\nrender_scale = 200\n",
     ] {
         let mut d = Desk::new("detect", ini);
-        d.scroll_to("Auto-Detect Best Settings");
-        d.click("Auto-Detect Best Settings");
-        while d.at("Yes").is_some() {
-            assert!(!d
-                .texts
-                .iter()
-                .any(|(t, _)| t.contains("Dynamic Shadows OFF")));
-            d.click("Yes");
-        }
-        assert_eq!(d.win().form.get(SECTION, "shadows_enabled"), "True");
-        assert_eq!(
-            d.win().form.low_power(),
-            fio_app::machine::low_power().low_power
-        );
+        let told = |d: &Desk, how: &str| d.texts.iter().any(|(t, _)| t.starts_with(how));
+        assert!(told(
+            &d,
+            &format!("{} suits this computer: ", Quality::automatic().name())
+        ));
+        d.click("Detect");
+        assert!(told(&d, "Detected, and set to "));
+        let form = &d.win().form;
+        assert_eq!(form.get(SECTION, "shadows_enabled"), "True");
+        assert_eq!(form.get(SECTION, "texture_memory"), AUTO);
+        assert_eq!((form.quality(), form.level()), (None, Quality::automatic()));
+        assert_eq!(form.graphics(), Graphics::at(Quality::automatic()));
+        d.click("OK");
+        assert_eq!(d.app.scene.graphics, Graphics::at(Quality::automatic()));
     }
 }

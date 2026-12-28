@@ -129,6 +129,13 @@ pub struct Textures {
     /// Texture names whose file is not there, noted as each was looked for
     /// (with the path looked at): the console's Missing list drains it.
     pub missed: Vec<(String, String)>,
+    /// The ones that scroll (`hd_material::sidecar_scroll`): how fast, and
+    /// how far each has now ([`Textures::scrolled`]).
+    speeds: Vec<[f64; 2]>,
+    scrolled: Vec<(u32, [f32; 2])>,
+    pub scrolls_version: u64,
+    /// How many of `named` have been asked whether they do.
+    scrolls_asked: usize,
     /// The animated ones (`gif_textures`).
     pub gifs: crate::gif_textures::GifTextures,
     /// Image paths (`resolve_path`) whose file is not there.
@@ -287,6 +294,10 @@ impl Textures {
             of_models: BTreeSet::new(),
             canvases: Vec::new(),
             missed: Vec::new(),
+            speeds: Vec::new(),
+            scrolled: Vec::new(),
+            scrolls_version: 0,
+            scrolls_asked: 0,
             gifs: Default::default(),
             absent: Default::default(),
         };
@@ -734,9 +745,48 @@ impl Textures {
         }
     }
 
-    /// Show each animated texture's frame at `clock` seconds of unpaused
-    /// Play; `None` (not playing): its first.
+    /// The textures that scroll, and by how much of the picture what is drawn
+    /// of each is moved now.
+    pub fn scrolled(&self) -> &[(u32, [f32; 2])] {
+        &self.scrolled
+    }
+
+    /// Whether those named since the last call scroll: their sidecars say.
+    fn ask_scrolls(&mut self) {
+        for (id, path) in &self.named[self.scrolls_asked..] {
+            let base = crate::hd_material::splitext(path).0;
+            let sidecar = format!("{base}{}", crate::hd_material::SIDECAR_SUFFIX);
+            if !self.assets.exists(&sidecar) {
+                continue;
+            }
+            let bytes = self.assets.bytes(&sidecar);
+            if let Some(s) = bytes.and_then(|b| crate::hd_material::sidecar_scroll(&b)) {
+                self.speeds.push(s);
+                self.scrolled.push((*id, [0.0; 2]));
+            }
+        }
+        self.scrolls_asked = self.named.len();
+    }
+
+    /// Move those that scroll to where they are at `clock`.
+    fn scroll(&mut self, clock: Option<f64>) {
+        let t = clock.unwrap_or(0.0);
+        let mut moved = false;
+        for ((_, at), speed) in self.scrolled.iter_mut().zip(&self.speeds) {
+            // (The picture goes on: what is read of it goes back. A whole
+            // picture further is the same again, and stays exact.)
+            let to = speed.map(|v| (-v * t).rem_euclid(1.0) as f32);
+            moved |= *at != to;
+            *at = to;
+        }
+        self.scrolls_version += u64::from(moved);
+    }
+
+    /// Show each animated texture's frame, and each that scrolls where it is,
+    /// at `clock` seconds of unpaused Play; `None` (not playing): as authored.
     pub fn animate(&mut self, clock: Option<f64>) {
+        self.ask_scrolls();
+        self.scroll(clock);
         for (layer, id, mut mips) in self.gifs.animate(clock) {
             trim(&mut mips, self.places.at(layer).bucket);
             // Its still has to be uploaded first.
@@ -968,7 +1018,9 @@ impl Textures {
         for gif in self.gifs.sides() {
             *gif.1 = BUCKETS[self.places.at(gif.0).bucket];
         }
-        if before == 0 {
+        // (No news at the least there is, where that is Fio's own choice: Low.)
+        let told = self.budget.by_hand || self.budget.total > crate::texture_budget::LEAST;
+        if before == 0 && told {
             fio_sim::pictures::tell(format!(
                 "The textures take the {} they may: the largest are shown smaller than they are (Settings > Advanced)",
                 crate::texture_budget::size(self.places.most()),

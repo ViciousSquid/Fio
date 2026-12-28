@@ -14,7 +14,7 @@
 use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::water_joins::Probe;
 
-/// `PROBE_FACE_SIZE`.
+/// `PROBE_FACE_SIZE`, until `Knob::ProbeSize` says otherwise.
 pub const FACE: u32 = 128;
 
 /// Which way each face looks, and its up: the two sides, straight up, back
@@ -36,7 +36,6 @@ pub struct Held {
 }
 
 /// The probes' pictures. (No probe: nothing made.)
-#[derive(Default)]
 pub struct Probes {
     pub held: Vec<Held>,
     /// Moves when a probe or its picture does.
@@ -47,6 +46,22 @@ pub struct Probes {
     pub wanted: bool,
     seen: Option<(bool, u64)>,
     gpu: Option<Pipes>,
+    /// [`Probes::face_size`].
+    face: u32,
+}
+
+impl Default for Probes {
+    fn default() -> Probes {
+        Probes {
+            held: Vec::new(),
+            version: 0,
+            ready: false,
+            wanted: false,
+            seen: None,
+            gpu: None,
+            face: FACE,
+        }
+    }
 }
 
 struct Pipes {
@@ -63,6 +78,21 @@ fn same(a: &Probe, b: &Probe) -> bool {
 }
 
 impl Probes {
+    /// How wide each of a picture's views is, in pixels.
+    pub fn face_size(&self) -> u32 {
+        self.face
+    }
+
+    /// `Knob::ProbeSize`: the pictures are taken again at another size.
+    pub fn set_face_size(&mut self, face: u32) {
+        if self.face != face {
+            self.face = face;
+            self.gpu = None;
+            self.version += u64::from(!self.held.is_empty());
+            self.held.clear();
+        }
+    }
+
     /// The map's probes now; all taken again when `playing` or the map's
     /// `epoch` changed.
     pub fn sync(&mut self, d: &wgpu::Device, probes: &[Probe], playing: bool, epoch: u64) {
@@ -88,8 +118,8 @@ impl Probes {
                 let t = d.create_texture(&wgpu::TextureDescriptor {
                     label: Some("reflection probe"),
                     size: wgpu::Extent3d {
-                        width: 4 * FACE,
-                        height: 2 * FACE,
+                        width: 4 * self.face,
+                        height: 2 * self.face,
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
@@ -144,7 +174,9 @@ impl Probes {
         k: usize,
         from: &wgpu::Texture,
     ) {
-        let gpu = self.gpu.get_or_insert_with(|| Pipes::new(d, from.format()));
+        let gpu = self
+            .gpu
+            .get_or_insert_with(|| Pipes::new(d, from.format(), self.face));
         let to = wgpu::TexelCopyTextureInfo {
             texture: &gpu.faces,
             mip_level: 0,
@@ -159,8 +191,8 @@ impl Probes {
             from.as_image_copy(),
             to,
             wgpu::Extent3d {
-                width: FACE,
-                height: FACE,
+                width: self.face,
+                height: self.face,
                 depth_or_array_layers: 1,
             },
         );
@@ -210,7 +242,7 @@ impl Probes {
 }
 
 impl Pipes {
-    fn new(d: &wgpu::Device, format: wgpu::TextureFormat) -> Pipes {
+    fn new(d: &wgpu::Device, format: wgpu::TextureFormat, face: u32) -> Pipes {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -272,8 +304,8 @@ impl Pipes {
         let faces = d.create_texture(&wgpu::TextureDescriptor {
             label: Some("reflection probe faces"),
             size: wgpu::Extent3d {
-                width: FACE,
-                height: FACE,
+                width: face,
+                height: face,
                 depth_or_array_layers: FACES.len() as u32,
             },
             mip_level_count: 1,

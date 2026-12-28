@@ -485,7 +485,7 @@ struct SO {
     var o: SO;
     o.pos = clip_of(wp);
     o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);
-    o.tex_id = tex_map[tex];
+    o.tex_id = tex_slot(tex);
     o.wp = wp;
     // Wound amount/pattern share the opacity attribute; ordinary sprites
     // carry a value in 0..1 and therefore decode to zero wounds.
@@ -852,7 +852,7 @@ struct ShadeO {
     o.pos = clip_of(o.wp);
     o.c = c;
     o.size = size;
-    o.tex_id = tex_map[tex];
+    o.tex_id = tex_slot(tex);
     o.there = 1.0 - smoothstep(0.7, 1.0, far / SHADE_FAR);
     return o;
 }

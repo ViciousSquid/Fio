@@ -68,12 +68,8 @@ fn setup() -> Option<Setup> {
     );
     let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
     let later = crate::later::Device::new(&device);
-    let mut shadows = crate::passes::shadows::Shadows::new(
-        &later,
-        &queue,
-        fio_app::card::Classic::ALL,
-        &tex_layout,
-    );
+    let mut shadows =
+        crate::passes::shadows::Shadows::new(&later, &queue, fio_app::card::Fits::ALL, &tex_layout);
     shadows.sun_map(Some(crate::passes::sun_map::SunMap::new(
         &later,
         &queue,
@@ -111,7 +107,7 @@ fn setup() -> Option<Setup> {
         hd,
         format: if hd { HDR_FORMAT } else { SCENE_FORMAT },
         depth_format: DEPTH_FORMAT,
-        card: fio_app::card::Classic::ALL,
+        card: fio_app::card::Fits::ALL,
     });
     let module = |b: &crate::passes::Build<'_>| b.module("map", crate::gui_gfx::GUI_WGSL);
     let mut gui = crate::gui_gfx::GuiPass::new(&classic, &module(&classic));

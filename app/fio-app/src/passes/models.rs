@@ -75,6 +75,11 @@ pub struct Models {
     key: u64,
     /// How much of the view distance models are drawn to (`Knob::ModelDistance`).
     distance: f32,
+    /// How far off they keep their finer shapes (`Knob::ModelDetail`, 1: as
+    /// [`FAR`] has it), and how many pixels one has to be across
+    /// (`Knob::SmallObjects`).
+    detail: f32,
+    small: f32,
 }
 
 /// What the last views drawn have in view.
@@ -151,10 +156,15 @@ struct NearView {
 /// What a view's choice depends on.
 #[derive(Clone, Copy, PartialEq)]
 struct NearOf {
-    /// The eye, and how far models are drawn from it.
+    /// The eye, and how far is drawn from it.
     eye: [f32; 4],
-    /// [`tall`] of its picture.
+    /// How far off what is there for its looks is drawn.
+    most: f32,
+    /// [`tall`] of its picture, and the detail asked for.
     tall: f32,
+    /// What is of a smaller radius than so many times how far off it is is
+    /// left out.
+    small: f32,
     sides: Sides,
     /// A probe's: monsters are left out.
     probe: bool,
@@ -422,14 +432,18 @@ impl Models {
             seen_materials: None,
             key: 0,
             distance: 1.0,
+            detail: 1.0,
+            small: 0.0,
         }
     }
 
     fn near_key(&self, view: &View<'_>) -> NearOf {
         let [x, y, z] = view.cam.pos;
         NearOf {
-            eye: [x, y, z, view.far * self.distance],
-            tall: tall(view.size[1]),
+            eye: [x, y, z, view.far],
+            most: view.far * self.distance,
+            tall: tall(view.size[1]) * self.detail,
+            small: self.small * (view.cam.fov_y.to_radians() * 0.5).tan() / view.size[1] as f32,
             sides: view.sides,
             probe: view.probe,
             key: self.key,
@@ -663,8 +677,10 @@ impl ScenePass for Models {
 
     fn sync(&mut self, s: &mut Sync<'_>) {
         let distance = s.scene.graphics.get(fio_app::graphics::Knob::ModelDistance) / 100.0;
-        if self.distance != distance {
-            self.distance = distance;
+        let detail = s.scene.graphics.get(fio_app::graphics::Knob::ModelDetail) / 100.0;
+        let small = s.scene.graphics.get(fio_app::graphics::Knob::SmallObjects);
+        if [self.distance, self.detail, self.small] != [distance, detail, small] {
+            (self.distance, self.detail, self.small) = (distance, detail, small);
             self.key += 1;
         }
         let Some(models) = s.scene.models.as_mut() else {
@@ -868,7 +884,18 @@ impl ScenePass for Models {
         for run in &self.runs {
             let first = near.ranges.each_ref().map(Vec::len);
             if !(view.probe && run.class == EDITOR) {
-                let leave = |i: u32| view.probe && self.kinds[i as usize].monster;
+                // (Too far, or too small to be seen: none that someone meets
+                // or takes.)
+                let spare = |i: u32| {
+                    let b = &self.places[i as usize];
+                    let d = (0..3).map(|k| (b[k] - of.eye[k]).powi(2)).sum::<f32>().sqrt();
+                    d - b[3] > of.most || b[3] < of.small * d
+                };
+                let less = (of.most < of.eye[3] || of.small > 0.0) && run.class != EDITOR;
+                let leave = |i: u32| {
+                    let kind = self.kinds[i as usize];
+                    (view.probe && kind.monster) || (less && !kind.keep && spare(i))
+                };
                 // The far shapes this model has. (Rows that fade are drawn in
                 // their order, each over the last: with the whole model.)
                 let has = self.far.get(run.model as usize);
@@ -1135,7 +1162,7 @@ struct MO {
     @location(2) wp: vec3<f32>,
     @location(3) @interpolate(flat) mat: u32,
     @location(4) @interpolate(flat) alpha: f32,
-    // The group's texture's slot (`tex_map` is read in the vertex stage).
+    // The group's texture's slot (`tex_slot` is read in the vertex stage).
     @location(5) @interpolate(flat) tex: u32,
     @location(6) @interpolate(flat) pick: vec4<f32>,
     // Its texture's material maps (`mat_row`), Advanced only.
@@ -1157,7 +1184,9 @@ struct MO {
     o.uv = vec2<f32>(uv.x, 1.0 - uv.y);
     o.mat = mat.x + (group & mat.y);
     o.alpha = n0.w;
-    o.tex = tex_map[model_mats[o.mat].tex];
+    let picture = model_mats[o.mat].tex;
+    o.tex = tex_slot(picture);
+    o.uv += tex_scroll(picture);
     o.pick = pick;
     o.maps = vec4<f32>(0.0, 0.0, -1.0, 0.0);
 //#advanced

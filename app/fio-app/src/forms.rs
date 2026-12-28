@@ -1364,7 +1364,7 @@ pub const TRIGGER: &[Field] = &[
                 label: "Dolly zoom while walking through",
                 default: false,
                 invert: false,
-                tip: "The player's view widens as they walk towards the wall ahead,\nin the trigger's Direction, while they look down it; they keep\ncontrol. Once: the first walk through only. Multiple: every time.\nClassic and Advanced both draw it.",
+                tip: "The player's view widens as they walk towards the wall ahead,\nin the trigger's Direction, while they look down it; they keep\ncontrol. Once: the first walk through only. Multiple: every time.",
             },
             Field::When {
                 cond: Cond::On("dolly_zoom", false),
@@ -2767,7 +2767,7 @@ pub const LIGHT: &[Field] = &[
         label: "Follows the sun",
         default: false,
         invert: false,
-        tip: "In a map whose sky cycle moves the sun, this light stands in\nfor it: it goes round the point below on the sun's side, as far\noff as it is placed, and faces it. Classic needs one, unless\nthe Player Start's Sun in Classic is above 0. Where the Player\nStart's own Sun shines, this light is out: else there would be\ntwo suns.",
+        tip: "In a map whose sky cycle moves the sun, this light stands in\nfor it: it goes round the point below on the sun's side, as far\noff as it is placed, and faces it. Simple lighting needs one, unless\nthe Player Start's Sun in simple lighting is above 0. Where the Player\nStart's own Sun shines, this light is out: else there would be\ntwo suns.",
     },
     Field::When {
         cond: Cond::On("follows_sun", false),

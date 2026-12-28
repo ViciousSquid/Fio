@@ -25,7 +25,7 @@ fio-geometry ──► fio-world  ◄──── edit ──── fio-editor (
                  fio-sim ── fio-logic (LogicState, I/O, gates, timers)
                      │   └─ fio-physics (player, collision, rigid)
                      ▼
-          fio-render (contract) ─► classic | hd_high
+          fio-render (contract) ─► fio-app's renderer
 ```
 
 ## Crates
@@ -40,7 +40,7 @@ fio-geometry ──► fio-world  ◄──── edit ──── fio-editor (
 | `fio-world` | The live world: brush store + entity store as SoA tables, stable ids, change journal, spatial grid, render/entity table publication | `engine/render_table.py`, `engine/entity_table.py`, `engine/change_journal.py`, `engine/spatial*.py`, `editor/things.py` |
 | `fio-physics` | Player movement (Quake-2 rules), brush collision, rigid bodies | `engine/player.py`, `engine/physics/*` |
 | `fio-sim` | Fixed-timestep logic thread: movers, doors, monsters, triggers, portals, session | `engine/logic_*.py`, `engine/mover_table.py`, `engine/monster_*.py` |
-| `fio-render` | Renderer contract + Classic and Advanced (Python's HD_High) | `engine/renderer/**` |
+| `fio-render` | Renderer contract | `engine/renderer/**` |
 | `fio-editor` | Editor model, GPU/UI-free: selection, undo/redo, grid, gestures, placement, clipboard, save — all through the one `World` | `editor/editor_state.py`, `editor/main_window.py`, `editor/view_2d.py`, `editor/placement.py`, `editor/component_edit.py` |
 | `fio-app` | Desktop editor (egui UI, wgpu views, Play in place) and player; Android planned | `main.py`, `editor/`, `player/` |
 | `fio-diff` | Differential-testing harness against the Python reference | `tools/trace_play.py` |
@@ -241,7 +241,19 @@ Dependency direction is strictly downward in the table above; no cycles.
   text: some editing tools decode them. Build such strings at runtime, e.g.
   `"%u00e9".replace('%', "\\")`.
 
-## Classic is independent; Advanced is made when it is picked
+## One renderer, two ways of lighting
+
+Since 2026-12-28 there is one renderer (owner: "get rid of the Classic renderer
+altogether but give its scaling abilities to Advanced, so that there is only
+one renderer, but it can detect and scale down"). What it draws is one table of
+settings, filled in by four levels of quality (`graphics.rs`, `quality.rs`;
+GRAPHICS.md). **Simple** and **full lighting** are a row of that table. They
+are what the renderers Classic and Advanced were, and in names and comments of
+the code, and below, Classic means the one and Advanced the other.
+
+The two are kept apart in the code for the weakest cards' sake: a machine at
+Low has nothing of full lighting on its card.
+
 
 A rule (owner, 2026-12-24): "Make Classic independent. Do not construct the
 Advanced pipeline unless it is selected and supported. A failure to initialise
@@ -258,7 +270,7 @@ What it comes to in `fio-app`:
   layouts, frame targets, noise and environment textures, material maps, sun
   map) is in `advanced::Advanced`, the `Both`s of the passes
   (`ScenePass::advanced`) and `Shadows::sun`. None of it exists before
-  `Gfx::set_renderer(Advanced)`; a test counts what the card holds.
+  `Gfx::set_lighting(Lighting::Full)`; a test counts what the card holds.
   New code of Advanced's goes there, never into `Gfx::make` or a pass's `new`.
 * **Classic binds what Classic uses.** The two have their own lights' group
   (`light_layout`) and their own WGSL: `wgsl_for` leaves out of Classic's the
@@ -278,12 +290,9 @@ What it comes to in `fio-app`:
   | fires, explosions, blood | 15 | 19 | 20 |
   | water | 16 | 20 | 21 |
 
-  Of storage buffers a vertex shader reads five at the most, a terrain's, in
-  either renderer: its own two, the 3D view's faces and objects
-  (`mesh_table.rs`) and the textures' places. A card needs that many for Fio
-  to run; WebGPU's least is four.
-* **Settings > Advanced's rows go with what draws** (`App::rows_for`): Classic
-  keeps its own while Advanced is being made, and after a failure.
+  Of storage buffers a shader reads four at the most, which is the least
+  Vulkan and WebGPU promise. (A terrain read five until 2026-12-28.) The tests
+  of full lighting run on a card limited to four.
 * **A limit is asked for as the lesser of what is wanted and what the card
   has** (`card::asked`, over the whole of `wgpu::Limits`), with no least value.
   What Classic does with less is one table, on `card::Classic`, with one line
@@ -291,7 +300,7 @@ What it comes to in `fio-app`:
   map at a time, the nearest, and a map is no wider than the card's pictures.
 * **Advanced's needs are one table**, `card::ADVANCED` (and the picture formats
   beside it). A card that lacks one is not offered it:
-  `renderers::advanced_here()` says so, and why, to whoever offers it. Advanced
+  `quality::full_here()` says so, and why, to whoever offers it. Advanced
   has no lesser variants and no fallbacks inside it. Classic is the fallback.
 * **Whatever stops Advanced, Classic goes on**, with one plain message, and the
   saved setting is not written. While Advanced is made, all it asks of the card

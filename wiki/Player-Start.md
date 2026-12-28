@@ -40,20 +40,20 @@ The rules are the same in the editor and in Play:
 
 The primary start holds the world's sky. Making another start primary moves the sky with it. Its Property editor shows the sky image row and a collapsible **HD Sky** section; other starts show neither. A map whose sky image was stored on a non-primary start (an older map) still uses it until it is edited.
 
-**HD Sky** is drawn by the [Advanced renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) (HD_High in 3.6), with procedural clouds that drift and throw their shadow on the ground; Classic keeps the values with the map and draws the **Sky image** only, unless **Sun in Classic** is set (below). The keys cover the sky (`hd_sky`: Panorama when the map has a sky image, otherwise None), the sun (`hd_sun`, `hd_sun_azimuth` 135, `hd_sun_elevation` 42, `hd_sun_color`, `hd_sun_intensity` 3.4, `hd_shadow_strength` 1.0), the procedural atmosphere and clouds (`hd_turbidity`, `hd_rayleigh`, `hd_mie`, `hd_mie_g`, `hd_cloud_cover`, `hd_cloud_softness`, `hd_wind_x`, `hd_wind_z`, `hd_cloud_shadows`, `hd_ground_color`), haze (`hd_haze`, `hd_haze_falloff`) and the look (`hd_exposure`, `hd_bloom`, `hd_ao`, `hd_tint`, `hd_saturation`, `hd_contrast`, `hd_vignette`, `hd_grain`). See [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight).
+**HD Sky** is drawn with full lighting (the [HD_High renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) in 3.6), with procedural clouds that drift and throw their shadow on the ground; simple lighting, which Quality **Low** has, draws the **Sky image** only, unless **Sun in simple lighting** is set (below). The keys cover the sky (`hd_sky`: Panorama when the map has a sky image, otherwise None), the sun (`hd_sun`, `hd_sun_azimuth` 135, `hd_sun_elevation` 42, `hd_sun_color`, `hd_sun_intensity` 3.4, `hd_shadow_strength` 1.0), the procedural atmosphere and clouds (`hd_turbidity`, `hd_rayleigh`, `hd_mie`, `hd_mie_g`, `hd_cloud_cover`, `hd_cloud_softness`, `hd_wind_x`, `hd_wind_z`, `hd_cloud_shadows`, `hd_ground_color`), haze (`hd_haze`, `hd_haze_falloff`) and the look (`hd_exposure`, `hd_bloom`, `hd_ao`, `hd_tint`, `hd_saturation`, `hd_contrast`, `hd_vignette`, `hd_grain`). See [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight).
 
-### Sun in Classic
+### Sun in simple lighting
 
-*New in 4.0.* **Sun in Classic** (`hd_sun_classic`, 0 to 4) gives the Classic renderer the same sun, with its shadows. The row shows when the HD Sky has a **Sun**.
+*New in 4.0.* **Sun in simple lighting** (`hd_sun_classic`, 0 to 4) gives simple lighting the same sun, with its shadows. The row shows when the HD Sky has a **Sun**.
 
-- **0**, as every map starts: Classic has no sun. A big light with **Follows the sun** ticked stands in for it.
-- **Above 0**: how bright the sun is in Classic. 1 is as bright as a light of Intensity 1 close by, when the sun's own **Intensity** is 3.4. Lights with **Follows the sun** are then off, as in Advanced.
+- **0**, as every map starts: there is no sun. A big light with **Follows the sun** ticked stands in for it.
+- **Above 0**: how bright the sun is. 1 is as bright as a light of Intensity 1 close by, when the sun's own **Intensity** is 3.4. Lights with **Follows the sun** are then off, as in full lighting.
 
-Example: an office lit through its windows. Tick **Sun**, set **Sun in Classic** to 1.2, and tick **Follows the sun** on the big light that was its sunlight.
+Example: an office lit through its windows. Tick **Sun**, set **Sun in simple lighting** to 1.2, and tick **Follows the sun** on the big light that was its sunlight.
 
 - It costs less than the big light it replaces: its shadows are one picture instead of six.
-- It gives direct sunlight only. The soft light of the sky indoors is Advanced's, so rooms still need their lamps.
-- With shadows or **Sun shadows** off, Classic has no sun and the lights shine instead. The same goes for graphics cards that read fewer than 17 textures at once.
+- It gives direct sunlight only. The soft light of the sky indoors is full lighting's, so rooms still need their lamps.
+- With shadows or **Sun shadows** off there is no sun and the lights shine instead. **Sun shadows** is off at Quality **Low** until you switch it on in **Settings > Advanced**. The same goes for graphics cards that read fewer than 17 textures at once.
 - Terrain with **Own sunlight** on keeps its own sun.
 
 ## Game keys

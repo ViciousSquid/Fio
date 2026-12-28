@@ -760,13 +760,13 @@ were timed by `rows_read_again` (`loop_cost.rs`), among 8,192 things.
 on the graphics card).
 
 **One budget for the machine**, worked out once at start and shared: the map's
-textures first, Advanced's material maps from what those leave. Classic makes no
-material maps, so there the map has all of it. Once Advanced draws, the map
+textures first, full lighting's material maps from what those leave. Simple lighting
+has no material maps, so there the map has all of it. In full lighting the map
 leaves them a quarter: with nothing left every surface would be flat. The
 decals' array keeps its own limit of 64 MB, as before, and the frame's targets
 and shadow maps are not counted.
 
-| Memory | Textures may take | of which the map (Classic; Advanced) |
+| Memory | Textures may take | of which the map (simple; full lighting) |
 |---|---|---|
 | **shared** (integrated, or no card), under 22 GB found | a sixth of it, 256 MB at the least | all; three quarters |
 | &nbsp;&nbsp;4 GB | 683 MB | 683; 512 MB |
@@ -782,10 +782,8 @@ and shadow maps are not counted.
 | **a card's own, not known** | as a card with a quarter of the computer's memory, 1 to 6 GB | |
 | **it does not say what it is** | the less of that and of the shared table | |
 
-Low-power graphics (`machine.rs`: Intel's HD and UHD, an SQ3's) with shared
-memory have a sixth of it too, and 4 GB at the most however much there is,
-while Classic draws. Advanced's share is no less for the machine being a
-low-power one (`Budget::auto` has both).
+At Low quality it is 256 MB on every machine, the least there is, and a texture may shrink to 64 pixels (`Budget::auto_at`). The
+table is what the other levels have.
 
 *Why a sixth:* the system, the browser, the map, its models and the frame itself
 live in the same memory, and a picture passes through it while it is decoded.
@@ -839,7 +837,7 @@ they may take half the computer's memory, which is no less than any card will be
 given, and are fitted once more when it is known, before the first is uploaded.
 
 **Settings.** `[Renderer] texture_memory` = `auto` or a number of MB, which has
-the last word, and `texture_smallest`; both under Quality on Settings > Advanced,
+the last word, and `texture_smallest`; both on Settings > Advanced,
 with what the open map uses. A change is in force with OK, but detail that was given up comes
 back only at the next start.
 

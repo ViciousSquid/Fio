@@ -172,6 +172,23 @@ pub fn sidecar_values(sidecar: Option<&[u8]>, has_height: bool) -> (f64, f64) {
     (if has_height { parallax } else { 0.0 }, emission)
 }
 
+/// The sidecar's `scroll` (Rust only): how many times a second the picture
+/// goes by, to its right and down. None: it stands still.
+pub fn sidecar_scroll(sidecar: &[u8]) -> Option<[f64; 2]> {
+    let text = std::str::from_utf8(sidecar).ok()?;
+    let fio_json::Value::Object(values) = fio_json::parse(text).ok()? else {
+        return None;
+    };
+    let Some(fio_json::Value::Array(pair)) = values.get("scroll") else {
+        return None;
+    };
+    let mut speed = [0.0; 2];
+    for (to, v) in speed.iter_mut().zip(pair) {
+        *to = fio_logic::pystr::py_float_of(v).filter(|v| v.is_finite())?;
+    }
+    (speed != [0.0; 2]).then_some(speed)
+}
+
 /// `_material_for` for the texture `key` (`textures/...`, relative to
 /// `assets/`): `exists` and `bytes` answer for project-relative paths
 /// (loose files or `.fiopak` members).
@@ -754,6 +771,26 @@ pub fn show(v: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sidecar_says_how_fast_its_picture_goes_by() {
+        let of = |t: &str| sidecar_scroll(t.as_bytes());
+        assert_eq!(of(r#"{"scroll": [0.25, -1]}"#), Some([0.25, -1.0]));
+        assert_eq!(
+            of(r#"{"emission": 2, "scroll": [0, 0.5]}"#),
+            Some([0.0, 0.5])
+        );
+        for still in [
+            r#"{"scroll": [0, 0]}"#,
+            r#"{"scroll": ["x", 1]}"#,
+            r#"{"scroll": 3}"#,
+            r#"{"parallax": 1}"#,
+            "[1, 2]",
+            "not json",
+        ] {
+            assert_eq!(of(still), None, "{still}");
+        }
+    }
 
     /// Six textures with maps beside them, one of which is no picture, and
     /// one more that has none, under `most`: each one's side and its pixels.

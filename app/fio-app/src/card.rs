@@ -1,17 +1,17 @@
 //! What Fio asks of a graphics card, in tables: the limits of its device
-//! ([`asked`]), what Advanced needs ([`ADVANCED`]), and what Classic makes do
-//! with on a card that has less than it would like ([`Classic::on`]).
+//! ([`asked`]), what full lighting needs ([`FULL_LIGHTING`]), and what the
+//! renderer makes do with on a card that has less than it would like
+//! ([`Fits::on`]).
 //!
-//! **Classic is for the weakest cards, Advanced for capable ones** (owner).
-//! So a limit is never asked for that the card does not have; Classic gives
-//! up what the table below says, in its order, and never its shadows; and
-//! Advanced has no lesser forms: a card that lacks one of its needs is not
-//! offered it ([`crate::renderers::advanced_here`]).
+//! A limit is never asked for that the card does not have. A card that lacks
+//! one of full lighting's needs is not offered it
+//! ([`crate::quality::full_here`]) and is lit simply; there the renderer gives
+//! up what the table below says, in its order, and never its shadows.
 
 use std::borrow::Cow;
 
 /// What Fio would like: wgpu's own defaults, room for a big map's textures
-/// in one array, and as many textures at once as Advanced reads.
+/// in one array, and as many textures at once as full lighting reads.
 pub fn wanted() -> wgpu::Limits {
     wgpu::Limits {
         max_texture_array_layers: crate::textures::MAX_LAYERS,
@@ -26,13 +26,13 @@ pub fn asked(has: &wgpu::Limits) -> wgpu::Limits {
     wanted().or_worse_values_from(has)
 }
 
-/// What a shader of Classic's reads at once, whatever it draws: the six
+/// What a shader of simple lighting's reads at once, whatever it draws: the six
 /// sizes of brush textures, the shadow maps, the light cookies, the copy of
 /// the frame and its depth.
-pub const CLASSIC_TEXTURES: u32 = 10;
-/// The same of Advanced's: the sky light's volume and the light bounced in
+pub const SIMPLE_TEXTURES: u32 = 10;
+/// The same of full lighting's: the sky light's volume and the light bounced in
 /// it, the environment map, the sun's shadow map and the noise besides.
-pub const ADVANCED_TEXTURES: u32 = CLASSIC_TEXTURES + 5;
+pub const FULL_TEXTURES: u32 = SIMPLE_TEXTURES + 5;
 
 /// One need: what it is, how much of it, and how much a card has.
 pub struct Need {
@@ -41,13 +41,13 @@ pub struct Need {
     pub has: fn(&wgpu::Limits) -> u32,
 }
 
-/// Advanced's needs. (Of the textures: [`ADVANCED_TEXTURES`] and a world's
+/// Full lighting's needs. (Of the textures: [`FULL_TEXTURES`] and a world's
 /// or a model's six sizes of material maps, or the water's own six. Of the
 /// layers: 128 materials of a size, two maps each.)
-pub const ADVANCED: [Need; 4] = [
+pub const FULL_LIGHTING: [Need; 4] = [
     Need {
         what: "textures read at once",
-        least: ADVANCED_TEXTURES + 6,
+        least: FULL_TEXTURES + 6,
         has: |l| l.max_sampled_textures_per_shader_stage,
     },
     Need {
@@ -57,7 +57,7 @@ pub const ADVANCED: [Need; 4] = [
     },
     Need {
         what: "buffers read at once",
-        least: 5,
+        least: 4,
         has: |l| l.max_storage_buffers_per_shader_stage,
     },
     Need {
@@ -68,7 +68,7 @@ pub const ADVANCED: [Need; 4] = [
 ];
 
 /// ... and what it does with each kind of picture, by its format.
-const ADVANCED_FORMATS: [(wgpu::TextureFormat, wgpu::TextureFormatFeatureFlags); 3] = {
+const FULL_FORMATS: [(wgpu::TextureFormat, wgpu::TextureFormatFeatureFlags); 3] = {
     use wgpu::TextureFormatFeatureFlags as F;
     [
         (
@@ -80,12 +80,12 @@ const ADVANCED_FORMATS: [(wgpu::TextureFormat, wgpu::TextureFormatFeatureFlags);
     ]
 };
 
-/// Classic's: less than this and Fio cannot draw at all.
-pub const CLASSIC: [Need; 4] = [
+/// The least: less than this and Fio cannot draw at all.
+pub const LEAST: [Need; 4] = [
     // (The sky's two pictures with the rest.)
     Need {
         what: "textures read at once",
-        least: CLASSIC_TEXTURES + 2,
+        least: SIMPLE_TEXTURES + 2,
         has: |l| l.max_sampled_textures_per_shader_stage,
     },
     Need {
@@ -99,10 +99,10 @@ pub const CLASSIC: [Need; 4] = [
         has: |l| l.max_bind_groups,
     },
     Need {
-        // (By a terrain's corners: its own two, the 3D view's faces and
-        // objects (mesh_table.rs), and the textures' places.)
+        // (By a terrain's corners: its own two, and the 3D view's faces and
+        // objects (mesh_table.rs). Four is what every card has to have.)
         what: "buffers read at once",
-        least: 5,
+        least: 4,
         has: |l| l.max_storage_buffers_per_shader_stage,
     },
 ];
@@ -116,12 +116,12 @@ pub fn unmet(needs: &[Need], has: &wgpu::Limits) -> Option<String> {
     })
 }
 
-/// Why Advanced cannot run on `adapter`, whose limits are held to `limits`
+/// Why full lighting cannot run on `adapter`, whose limits are held to `limits`
 /// (what the device was given); None: it can.
-pub fn advanced_unmet(adapter: &wgpu::Adapter, limits: &wgpu::Limits) -> Option<String> {
-    unmet(&ADVANCED, limits).or_else(|| {
+pub fn full_unmet(adapter: &wgpu::Adapter, limits: &wgpu::Limits) -> Option<String> {
+    unmet(&FULL_LIGHTING, limits).or_else(|| {
         let use_ = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        ADVANCED_FORMATS.iter().find_map(|(format, flags)| {
+        FULL_FORMATS.iter().find_map(|(format, flags)| {
             let has = adapter.get_texture_format_features(*format);
             let can = has.flags.contains(*flags) && has.allowed_usages.contains(use_);
             (!can).then(|| format!("it needs pictures of the kind {format:?}"))
@@ -129,23 +129,23 @@ pub fn advanced_unmet(adapter: &wgpu::Adapter, limits: &wgpu::Limits) -> Option<
     })
 }
 
-/// What Classic does with less than it would like, in the order it gives
+/// What the renderer does with less than it would like, in the order it gives
 /// things up. The shadows are not among them: they may only get smaller.
 ///
-/// | The card has fewer | Classic |
+/// | The card has fewer | It draws |
 /// |---|---|
 /// | layers than a size of brush textures needs | the rest a size smaller each (`texture_budget::Places`) |
 /// | layers than 64 | as many light cookies, frames of an animation and pictures of decals as fit |
 /// | layers than 48 | shadow maps for as many lights as fit, 6 layers each |
 /// | layers than a terrain's painted tiles | the tiles past them plain (as ever) |
 /// | texture width than a shadow map's, a view's, a sky's or a screen's | each no wider than that |
-/// | textures at once than 17 | no sun of Classic's own: the lamps that stand in for it shine |
+/// | textures at once than 17 | no sun in simple lighting: the lamps that stand in for it shine |
 /// | than 16 | water without the reflections of fires and explosions |
 /// | than 15 | no fires, explosions, particles, blood |
 /// | than 13 | no fog volumes |
-/// | than 12 | (not run: [`CLASSIC`]) |
+/// | than 12 | (not run: [`LEAST`]) |
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Classic {
+pub struct Fits {
     /// Layers in a texture.
     pub layers: u32,
     /// Lights with a shadow map at a time.
@@ -157,9 +157,9 @@ pub struct Classic {
     pub fog: bool,
 }
 
-impl Classic {
+impl Fits {
     /// Everything.
-    pub const ALL: Classic = Classic {
+    pub const ALL: Fits = Fits {
         layers: crate::textures::MAX_LAYERS,
         shadows: crate::shadow_maps::MAX_SHADOW_LIGHTS as u32,
         sun: true,
@@ -168,19 +168,19 @@ impl Classic {
         fog: true,
     };
 
-    /// On a device given `limits`, as [`Classic`]'s table has it.
-    pub fn on(limits: &wgpu::Limits) -> Classic {
+    /// On a device given `limits`, as [`Fits`]' table has it.
+    pub fn on(limits: &wgpu::Limits) -> Fits {
         let (textures, layers) = (
             limits.max_sampled_textures_per_shader_stage,
             limits.max_texture_array_layers,
         );
-        Classic {
-            layers: layers.min(Classic::ALL.layers),
-            shadows: (layers / 6).clamp(1, Classic::ALL.shadows),
-            sun: textures >= CLASSIC_TEXTURES + 7,
-            water_fires: textures >= CLASSIC_TEXTURES + 6,
-            effects: textures >= CLASSIC_TEXTURES + 5,
-            fog: textures >= CLASSIC_TEXTURES + 3,
+        Fits {
+            layers: layers.min(Fits::ALL.layers),
+            shadows: (layers / 6).clamp(1, Fits::ALL.shadows),
+            sun: textures >= SIMPLE_TEXTURES + 7,
+            water_fires: textures >= SIMPLE_TEXTURES + 6,
+            effects: textures >= SIMPLE_TEXTURES + 5,
+            fog: textures >= SIMPLE_TEXTURES + 3,
         }
     }
 
@@ -191,7 +191,7 @@ impl Classic {
         if self.layers < 256 {
             less.push(format!("textures a size smaller past {}", self.layers));
         }
-        if self.shadows < Classic::ALL.shadows {
+        if self.shadows < Fits::ALL.shadows {
             less.push(format!("shadow maps for {} lights at once", self.shadows));
         }
         for (there, what) in [
@@ -205,7 +205,7 @@ impl Classic {
         }
         (!less.is_empty()).then(|| {
             format!(
-                "The graphics card has less than Classic would like: {}",
+                "The graphics card has less than Fio would like: {}",
                 less.join("; ")
             )
         })
@@ -289,9 +289,9 @@ mod tests {
 
     /// The table of what goes first; never the shadows.
     #[test]
-    fn classic_gives_up_in_its_order() {
+    fn it_is_given_up_in_order() {
         let on = |textures, layers| {
-            Classic::on(&wgpu::Limits {
+            Fits::on(&wgpu::Limits {
                 max_sampled_textures_per_shader_stage: textures,
                 max_texture_array_layers: layers,
                 ..wgpu::Limits::downlevel_defaults()
@@ -301,16 +301,16 @@ mod tests {
         // that asks for one has its lamps.
         let basic = on(16, 256);
         assert_eq!(
-            Classic {
+            Fits {
                 layers: 2048,
                 sun: true,
                 ..basic
             },
-            Classic::ALL
+            Fits::ALL
         );
         assert_eq!(basic.told(), None);
         assert!(!basic.sun && on(17, 256).sun);
-        let parts = |c: Classic| [c.water_fires, c.effects, c.fog];
+        let parts = |c: Fits| [c.water_fires, c.effects, c.fog];
         let mut had = 3;
         for textures in (12..=16).rev() {
             let c = on(textures, 256);
@@ -329,25 +329,27 @@ mod tests {
         println!("{}", on(12, 20).told().unwrap());
     }
 
-    /// Advanced's needs, each short by one.
+    /// Full lighting's needs, each short by one.
     #[test]
-    fn what_advanced_lacks_is_said() {
+    fn what_full_lighting_lacks_is_said() {
         let large = wanted();
-        assert_eq!(unmet(&ADVANCED, &large), None);
-        // Of a basic card's all but the buffers are enough.
+        assert_eq!(unmet(&FULL_LIGHTING, &large), None);
+        // A basic card's are enough to draw at all.
         let mut basic = wgpu::Limits::downlevel_defaults();
-        assert!(unmet(&CLASSIC, &basic).unwrap().contains("5 buffers"));
-        basic.max_storage_buffers_per_shader_stage = 5;
-        assert_eq!(unmet(&CLASSIC, &basic), None);
+        assert_eq!(unmet(&LEAST, &basic), None);
+        basic.max_storage_buffers_per_shader_stage = 3;
+        assert!(unmet(&LEAST, &basic).unwrap().contains("4 buffers"));
         let mut small = large.clone();
         small.max_sampled_textures_per_shader_stage = 20;
-        let why = unmet(&ADVANCED, &small).unwrap();
+        let why = unmet(&FULL_LIGHTING, &small).unwrap();
         assert_eq!(
             why,
             "it needs 21 textures read at once, and this one has 20"
         );
         small = large.clone();
         small.max_texture_array_layers = 255;
-        assert!(unmet(&ADVANCED, &small).unwrap().contains("256 layers"));
+        assert!(unmet(&FULL_LIGHTING, &small)
+            .unwrap()
+            .contains("256 layers"));
     }
 }

@@ -297,7 +297,8 @@ impl App {
             "sound" => self.cmd_sound(a),
             "pause" => self.cmd_pause(a),
             "each" => self.cmd_each(a, from_map),
-            "r_renderer" => self.cmd_renderer(a),
+            "r_quality" => self.cmd_quality(a),
+            "r_renderer" => self.cmd_renderer(),
             "r_parallax" => self.cmd_parallax(a, from_map),
             "r_lodbias" | "image_lodbias" => self.cmd_lod_bias(&cmd, a, from_map),
             "antialiasing" | "aa" => self.cmd_antialiasing(&cmd, a, from_map),
@@ -1411,10 +1412,10 @@ impl App {
     /// map, for its Play alone.
     fn cmd_parallax(&mut self, a: &str, from_map: bool) {
         use fio_app::hd_material::{show, PARALLAX_MAX};
-        let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced {
+        let advanced = if self.lighting == fio_app::quality::Lighting::Full {
             ""
         } else {
-            " (Advanced only; the renderer is Classic)"
+            " (shows with full lighting only; the view is lit simply)"
         };
         let Some(word) = a.split_whitespace().next() else {
             let now = self.ui.settings.parallax;
@@ -1468,10 +1469,10 @@ impl App {
     /// alone.
     fn cmd_lod_bias(&mut self, cmd: &str, a: &str, from_map: bool) {
         use fio_app::hd_material::{show, LOD_BIAS_MAX};
-        let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced {
+        let advanced = if self.lighting == fio_app::quality::Lighting::Full {
             ""
         } else {
-            " (Advanced only; the renderer is Classic)"
+            " (shows with full lighting only; the view is lit simply)"
         };
         let Some(word) = a.split_whitespace().next() else {
             let now = self.ui.settings.lod_bias;
@@ -1527,7 +1528,16 @@ impl App {
                 format!("Usage: {cmd} [0|1|2|4|8|default]   (0 or off = none, 1 = edge filter, 2, 4, 8 = samples a pixel)"),
             );
         };
-        let now = self.gfx_home().map_or(wanted, |g| g.set_antialias(wanted));
+        let row = self
+            .ui
+            .settings
+            .graphics
+            .get(fio_app::graphics::Knob::Antialiasing);
+        let own = wanted == Antialias::Default;
+        let drawn = wanted.or_row(if own { row } else { 0.0 });
+        let now = self.gfx_home().map_or(drawn, |g| g.set_antialias(drawn));
+        // (What the level has is chosen by nobody.)
+        let now = if own { wanted } else { now };
         if !from_map {
             self.ui.settings.antialias = now;
             if let Err(e) = self
@@ -1547,44 +1557,29 @@ impl App {
         self.log("Info", said);
     }
 
-    fn cmd_renderer(&mut self, a: &str) {
-        use fio_app::renderers::{Renderer, RENDERERS};
-        let names: Vec<&str> = RENDERERS.iter().map(|r| r.name()).collect();
-        let Some(wanted) = a.split_whitespace().next() else {
-            let listing: Vec<String> = RENDERERS
-                .iter()
-                .map(|&r| {
-                    if r == self.renderer {
-                        format!("{} (active)", r.name())
-                    } else {
-                        r.name().to_string()
-                    }
-                })
-                .collect();
-            return self.log("Info", format!("Renderers: {}", listing.join(", ")));
-        };
-        // A renderer's other name counts too: Classic is Forward.
-        let wanted = if wanted.eq_ignore_ascii_case("forward") {
-            "Classic"
-        } else {
-            wanted
-        };
-        let Some(&r) = RENDERERS
-            .iter()
-            .find(|r| r.name().eq_ignore_ascii_case(wanted))
-        else {
-            return self.log(
-                "Warning",
-                format!(
-                    "No renderer '{wanted}'. Registered: {}; also Forward (Classic)",
-                    names.join(", ")
-                ),
-            );
-        };
-        let _: Renderer = r;
-        self.choose_renderer(r);
-        if self.renderer == r {
-            self.log("Info", format!("Renderer: {}", r.name()));
+    /// `r_quality [auto|low|medium|high|ultra]`: how much is drawn
+    /// ([`fio_app::quality`]). Live and saved; alone it says what is.
+    fn cmd_quality(&mut self, a: &str) {
+        use fio_app::quality::{Quality, LEVELS};
+        let words = LEVELS.map(Quality::stored).join("|");
+        if let Some(word) = a.split_whitespace().next() {
+            let asked = Quality::parse(word);
+            if asked.is_none() && !word.eq_ignore_ascii_case(fio_app::graphics::AUTO) {
+                return self.log("Error", format!("Usage: r_quality [auto|{words}]"));
+            }
+            self.choose_quality(asked);
         }
+        let now = self.quality_name();
+        let lighting = self.lighting.name().to_lowercase();
+        self.log("Info", format!("Quality: {now}, {lighting} lighting"));
+    }
+
+    /// `r_renderer`: there were two to choose from.
+    fn cmd_renderer(&mut self) {
+        let now = self.quality_name();
+        self.log(
+            "Info",
+            format!("Fio has one renderer. How much it draws is r_quality (now {now})."),
+        );
     }
 }
