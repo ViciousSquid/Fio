@@ -224,38 +224,73 @@ fn a_flyer_that_keeps_off_spits() {
     assert!(s.player_health() <= 70.0, "{}", s.player_health());
 }
 
+/// Two of them that meet part again, and spit at one another.
+#[test]
+fn flyers_that_keep_off_part() {
+    let more = |name, team| {
+        format!(
+            r#","id":"{name}","name":"{name}","team":"{team}","monster_type":"flying","damage":1,"health":5000,"keeps_off":250,"shoots_every":0.2,"uses_weapons":true,"inventory_enabled":true"#
+        )
+    };
+    let two = [
+        monster([1500, 0], &more("A", "red")),
+        monster([1580, 0], &more("B", "blue")),
+    ];
+    let (mut w, mut s) = play(&two);
+    s.fire_input(&mut w, "A", "Aggro", "B");
+    s.fire_input(&mut w, "B", "Aggro", "A");
+    for keeps in ["0", "250"] {
+        for name in ["A", "B"] {
+            let who = at(&w, name);
+            w.set_thing_property(who, "keeps_off", Value::from(keeps));
+        }
+        run(&mut s, &mut w, 6.0);
+    }
+    let t = &w.things;
+    let [a, b] = ["A", "B"].map(|n| t.pos[t.row(at(&w, n)).unwrap()]);
+    let far = (a - b).length();
+    assert!((180.0..=260.0).contains(&far), "{far}");
+}
+
 /// Every flying monster bites as a player who flies, whatever its Damage: 15,
-/// one a second, and one that takes up weapons, as the bots do, with a shotgun as well, and however fast it shoots.
+/// one a second.
 #[test]
 fn any_flyer_bites_once_a_second() {
     bites(r#","monster_type":"flying""#, 59..=62);
     bites(r#","monster_type":"flying","damage":60"#, 59..=62);
-    bites_every("", 59..=62);
-    bites_every(r#","shoots_every":0.15"#, 59..=62);
+}
+
+/// One that takes up weapons, as the bots do, bites besides, as a player does:
+/// its mouth is its pistol, and it goes on spitting (owner).
+#[test]
+fn a_bite_keeps_nobody_from_spitting() {
+    let more = r#","monster_type":"flying","damage":25,"uses_weapons":true,"inventory_enabled":true,"shoots_every":0.5"#;
+    let spat = bites(more, 59..=62);
+    assert!(spat >= 2, "{spat}");
     // Haste: all attacks twice as fast.
-    bites_every(r#","shoots_every":0.15,"fire_scale":2.0"#, 29..=32);
+    let spat = bites(&format!(r#"{more},"fire_scale":2.0"#), 29..=32);
+    assert!(spat >= 2, "{spat}");
 }
 
-fn bites_every(pace: &str, ticks: std::ops::RangeInclusive<i32>) {
-    let more = r#","monster_type":"flying","damage":25,"uses_weapons":true,"inventory_enabled":true,"inventory":{"gun2":1}"#;
-    bites(&format!("{more}{pace}"), ticks);
-}
-
-fn bites(more: &str, ticks: std::ops::RangeInclusive<i32>) {
+/// It bites so many ticks apart; how often it hit with a ball too.
+fn bites(more: &str, ticks: std::ops::RangeInclusive<i32>) -> usize {
     let (mut w, mut s) = play(&[monster([70, 0], more)]);
-    let mut hurts = Vec::new();
+    let (mut bites, mut spits) = (Vec::new(), 0);
     let mut health = s.player_health();
     for tick in 0..240 {
         run(&mut s, &mut w, fio_sim::session::TICK_DT);
-        let now = s.player_health();
-        if now < health {
-            hurts.push((tick, health - now));
+        let lost = health - s.player_health();
+        health = s.player_health();
+        // (17 a ball.)
+        if [15.0, 32.0].contains(&lost) {
+            bites.push(tick);
         }
-        health = now;
+        if [17.0, 32.0].contains(&lost) {
+            spits += 1;
+        }
     }
-    assert!(hurts.len() >= 2, "{hurts:?}");
-    assert_eq!((hurts[0].1, hurts[1].1), (15.0, 15.0), "{hurts:?}");
-    assert!(ticks.contains(&(hurts[1].0 - hurts[0].0)), "{hurts:?}");
+    assert!(bites.len() >= 2 && ticks.contains(&(bites[1] - bites[0])), "{bites:?}");
+    spits
 }
 
 /// The sixth shot kills whoever has 100 health, of a pistol and of the mouth

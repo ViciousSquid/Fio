@@ -30,7 +30,7 @@ use brain::{Bot, Busy, Case, Kind, Supply, Task, Want};
 use fio_game_sdk::{game, Fio, Game, Hit, HitKind, Near, Object};
 use flags::{At, Event, Flag, Toucher};
 use lessons::Book;
-use mind::{Last, Mind};
+use mind::{Bout, Last, Mind};
 use rules::Rules;
 use settings::{Arena, Mode, Row, Settings, Shown, Skill, With};
 use spots::Spot;
@@ -147,12 +147,8 @@ const SKINS: [&str; 2] = ["[255, 22, 18]", "[33, 61, 255]"];
 /// The Damage of a flying bot: its weapons do as much as a player's, its
 /// mouth 17.
 const MOUTH: &str = "25";
-/// How far from an enemy one that flies stays, whose shots are slow: near
-/// enough to hit. It comes to bite for so many ticks in so many.
-const KEEPS_OFF: &str = "250";
-const SWOOPS: u32 = 150;
-const SWOOP_EVERY: u32 = 480;
-const SWOOP_APART: u32 = 137;
+/// So many ticks a flyer fights one way, before it sees how that went.
+const BOUT: u32 = 360;
 /// The rows of the settings page: Fio changes them, for the player.
 const OPTIONS: [&str; 6] = [
     "Renderer",
@@ -2380,12 +2376,46 @@ impl Multiplayer {
             _ => mind.strays(&self.arena),
         };
         fio.set_property(bot, "strays", &strays.to_string());
-        // Who flies keeps off and spits, as others shoot; now and then, each
-        // in its own time, it swoops down on them and bites.
         if self.fighters[i].flies {
-            let swoops = (self.ticks + SWOOP_APART * i as u32) % SWOOP_EVERY < SWOOPS;
-            fio.set_property(bot, "keeps_off", if swoops { "0" } else { KEEPS_OFF });
+            let off = self.keeps_off(fio, i);
+            fio.set_property(self.fighters[i].who, "keeps_off", &off.to_string());
         }
+    }
+
+    /// How far flyer `i` stays from its enemy while it spits: what it learned
+    /// by practice. For some seconds it fights one way; how that went it
+    /// remembers, and then takes the one that looks best to it. (With another
+    /// weapon it does as those on foot do.)
+    fn keeps_off(&mut self, fio: &Fio, i: usize) -> u32 {
+        let f = &self.fighters[i];
+        let foe = f.mind.quarry(self.foes_of(i), self.ticks);
+        let foe = foe.filter(|_| f.arms == 0 && f.mind.view.is_some());
+        let flyer = foe.map(|(who, _)| self.fighters[who].flies);
+        if let Some(b) = f.mind.bout {
+            let long = self.ticks.saturating_sub(b.since) >= BOUT;
+            if flyer == Some(b.flyer) && !long {
+                return lessons::WAYS[b.way].1;
+            }
+            // (Who hit nobody all the while did not do well.)
+            if long || b.dealt + b.taken > 0.0 {
+                let two = [lessons::WELL, lessons::BADLY];
+                let way = lessons::way(b.way, b.flyer);
+                let learned = lessons::went(two, &f.mind.knows, &way, b.dealt > b.taken);
+                for (item, by) in learned {
+                    self.learns(fio, i, &item, by);
+                }
+            }
+            self.fighters[i].mind.bout = None;
+        }
+        let Some(flyer) = flyer else {
+            return 0;
+        };
+        let mut dice = fio_dice::Random::new((fio.random() * 1e15) as u64);
+        let mind = &mut self.fighters[i].mind;
+        let way = lessons::best_way(&mind.knows, flyer, &mut || dice.unit());
+        let since = self.ticks;
+        mind.bout = Some(Bout { way, flyer, since, ..Bout::default() });
+        lessons::WAYS[way].1
     }
 
     /// Who flies looks round from the floor at `place`, or from higher up, if
@@ -2833,7 +2863,16 @@ impl Game for Multiplayer {
             _ => "Pistol",
         };
         let bot = attacker.map(|a| &self.fighters[a]).filter(|a| a.bot);
-        hit.damage * bot.map_or(1.0, |a| a.skill.damage())
+        let does = hit.damage * bot.map_or(1.0, |a| a.skill.damage());
+        // (What a flyer learns its way of fighting by.)
+        if let Some(b) = &mut self.fighters[v].mind.bout {
+            b.taken += does as f32;
+        }
+        let by = attacker.filter(|&a| a != v);
+        if let Some(b) = by.and_then(|a| self.fighters[a].mind.bout.as_mut()) {
+            b.dealt += does as f32;
+        }
+        does
     }
 
     fn save(&mut self) -> Cow<'_, [u8]> {

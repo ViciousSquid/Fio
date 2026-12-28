@@ -1,27 +1,21 @@
 //! Fog volumes (`shader` "Fog", `is_fog`): what the renderer's pass
 //! (`passes/fog_volumes.rs`) needs of them, GPU-free.
 //!
-//! A volume has one of two looks, its `fog_style`:
+//! There is one look (owner), whatever `fog_style` an older map has:
 //!
-//! * **Standard** (no `fog_style`, and every map Python made): Quake 3's, at
-//!   the owner's word, in place of Python's noisy haze: one flat colour,
-//!   unlit, over whatever is seen through the volume, as strong as the
-//!   square root of how far through it the eye looks ([`opacity`]), and
-//!   opaque from a set distance ([`opaque_at`]).
-//! * **Volumetric** (`"volumetric"`, Rust Fio's own; Python keeps the key
-//!   and draws the volume standard): the same volume, colour and density,
+//! * **Volumetric** (Rust Fio's own): the brush's volume, colour and density,
 //!   drifting, lit by the lamps, and stopped by what stands inside it. Its
 //!   lamps are baked into a small 3D texture a volume, again only when a
 //!   light or the volume changes. A volume larger than [`WINDOW`] (one
 //!   round a whole level) bakes a window of it that follows the camera
 //!   ([`window`]), so its cells stay small enough for a lamp's glow. The arithmetic of its march is here too
-//!   ([`march`], [`baked_scatter`]), as the tests check it.
+//!   ([`march`], [`baked_scatter`]), as the tests check it. The graphics
+//!   setting Low alone draws it flat instead ([`opacity`]), as Quake 3 does.
 
 use crate::see_through::Pane;
 
-/// The property that picks a volume's look, and its value for the second.
+/// Once picked a volume's look; now only taken off a brush that is fog no more.
 pub const STYLE_KEY: &str = "fog_style";
-pub const VOLUMETRIC: &str = "volumetric";
 /// How far one sees into the fog, world units (Quake 3's `fogparms`
 /// distance), whatever the brush's size. Rust Fio's own; without it the
 /// distance comes of `fog_density` and the size.
@@ -238,17 +232,17 @@ mod tests {
         p
     }
 
+    /// Whatever look an older map asks for, it is the same volume.
     #[test]
-    fn a_volume_is_standard_unless_it_says_volumetric() {
+    fn a_volume_has_one_look() {
         let base = r#""is_fog": true, "shader": "Fog", "pos": [10, 20, 30], "size": [100, 40, 200]"#;
         let p = volume(&format!("{{{base}}}"));
-        assert!(!p.volumetric);
         // `RenderTable.fog_params`: what a brush without the keys has.
         assert_eq!((p.colour, p.params[0], p.params[1]), ([0.5, 0.6, 0.7], 0.01, 0.0));
-        let p = volume(&format!(r#"{{{base}, "fog_style": "volumetric", "fog_density": 2.0}}"#));
-        assert!(p.volumetric);
-        assert_eq!(p.params[0], 2.0);
-        assert!(!volume(&format!(r#"{{{base}, "fog_style": "standard"}}"#)).volumetric);
+        let old = volume(&format!(r#"{{{base}, "fog_style": "standard"}}"#));
+        assert_eq!((p.colour, p.params), (old.colour, old.params));
+        let key = crate::fog_volume::STYLE_KEY;
+        assert!(!format!("{:?}", crate::forms::FOG).contains(key));
     }
 
     #[test]

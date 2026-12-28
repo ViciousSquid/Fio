@@ -5,7 +5,7 @@
 //! so each pixel is reached once and the eye may be inside. The ray is cut
 //! to the volume's sides and stopped at the opaque depth (`frame_depth`).
 //!
-//! * **Standard**: Quake 3's fog: the volume's flat colour, as strong as the
+//! * **Flat** (graphics setting Low only): Quake 3's fog: the volume's flat colour, as strong as the
 //!   square root of the length of ray inside it over its opaque distance.
 //! * **Volumetric**: that length marched front to back with a jittered
 //!   start, the density patches drifting on the wind and thinning with height. The
@@ -341,8 +341,8 @@ impl FogVolumes {
     fn rebuild(&mut self, s: &mut Sync<'_>, detail: f32) {
         self.volumes.clear();
         self.bounds = ([f32::MAX; 3], [f32::MIN; 3]);
-        // (0: none, 1: every one Standard.)
-        let marched = |p: &Pane| p.volumetric && detail >= 2.0;
+        // (0: none; 1, the graphics setting Low: flat, without the march.)
+        let marched = detail >= 2.0;
         let filtered = &s.scene.filtered;
         let panes: Vec<(u32, &Pane)> = s
             .scene
@@ -353,7 +353,7 @@ impl FogVolumes {
             .map(|(slot, p)| (*slot, p))
             .collect();
         self.lit
-            .retain(|slot, _| panes.iter().any(|(s, p)| s == slot && marched(p)));
+            .retain(|slot, _| panes.iter().any(|(s, _)| s == slot && marched));
         if panes.is_empty() {
             (self.table, self.verts, self.bake_bind) = (None, None, None);
             return;
@@ -394,7 +394,7 @@ impl FogVolumes {
         }));
         let mut first = 0;
         for (slot, p) in panes {
-            let lit = if marched(p) {
+            let lit = if marched {
                 &self
                     .lit
                     .entry(slot)
@@ -436,7 +436,7 @@ impl FogVolumes {
             let n = p.tris.len() as u32;
             self.volumes.push(Volume {
                 slot,
-                volumetric: marched(p),
+                volumetric: marched,
                 verts: first..first + n,
                 centre: p.centre,
                 box_lo: lo,
@@ -737,7 +737,7 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
     let at = fog_span(i, rd);
     let start = at.x;
     let end = at.y;
-    // As thick as Standard: 95% hidden over the opaque distance.
+    // As thick as the flat one: 95% hidden over the opaque distance.
     let sigma = 3.0 / c.w;
     // The fog's own colour, a little of it whatever the light.
     // (Both renderers light the fog in display colours, so a lamp shines

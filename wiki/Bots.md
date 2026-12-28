@@ -115,8 +115,9 @@ With a rocket launcher they are careful. A bot shoots with something else when
 
 Everybody is a flying monster and begins with only the mouth. The bots think as they do on foot, with these differences:
 
-- **The mouth** never runs out. Its ball is slow, so they know it is good from near and easily dodged from afar.
-- **They bite** whom they touch, by themselves: 15 damage, once a second. It draws blood.
+- **The mouth is their pistol.** It does as much, shoots as fast and never runs out. Its ball is slow, so from afar it is easier to dodge.
+- **They learn how far to stay.** With only its mouth a flyer fights for 6 seconds from one of four distances: up close, or spitting from near (180 units), the middle (300) or far (450). Then it remembers whether it did more harm than it took, and next time prefers what went well. Against flyers and against those on foot it learns this apart. The Monster setting is **Keeps off**.
+- **They bite** whom they touch, by themselves, and go on spitting: 15 damage, once a second. It draws blood.
 - **They use the air.** They go by the arena's navigation mesh for flyers, look for enemies at different heights, and come down for weapons and health.
 - **They know the busy ways in the air**, apart from those on the ground.
 
@@ -133,6 +134,7 @@ It is kept as **items in the bot's inventory**. So your wires can use it as they
 | `knowledge courtyard` | Minutes played there | The same |
 | `knows Health West` | How often it came across that pickup | It can go and fetch it. From 3 on it knows when it will be back |
 | `won near ...`, `lost near ...` | How its fights went at that place | It goes more to places where it wins |
+| `did well ...`, `did badly ...` | How a flyer's ways of fighting went. Example: `did well spitting from far at walkers` | It fights that way more, or less |
 | `aggro Viper` | How often Viper killed it, less how often it paid them back | It goes for Viper rather than others |
 
 Example: `Door.CheckItem` with `knows Rocket Launcher` opens only for a bot that has found it.

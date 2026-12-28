@@ -811,8 +811,7 @@ mod tests {
                 "not in its own face"
             );
         }
-        // A flyer's mouth: more than a pistol from near, less from afar, so
-        // it wants a weapon and comes close with none.
+        // A flyer's mouth is its pistol, near and far.
         let flyer = Bot {
             flies: true,
             ..with(0, 9.0)

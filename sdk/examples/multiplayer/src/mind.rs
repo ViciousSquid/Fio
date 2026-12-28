@@ -28,6 +28,18 @@ pub struct Last {
     pub tick: u32,
 }
 
+/// A stretch of a flyer's fight, by one of [`lessons::WAYS`]: what it did to
+/// others in it, and they to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Bout {
+    pub way: usize,
+    /// Against one that flies.
+    pub flyer: bool,
+    pub since: u32,
+    pub dealt: f32,
+    pub taken: f32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mind {
     /// Its part of the book, which it has in its inventory too.
@@ -46,6 +58,8 @@ pub struct Mind {
     pub view: Option<u32>,
     /// Who it wants to pay back above all, and until when.
     pub revenge: Option<(usize, u32)>,
+    /// The way a flyer with only its mouth fights now.
+    pub bout: Option<Bout>,
     /// Its luck with the next shot, 0 to 1.
     pub luck: f32,
     /// How each busy place looks to it now, 0 to 1.
@@ -243,6 +257,16 @@ impl Mind {
         if let Some((whom, until)) = self.revenge {
             text += &format!("revenge\t{whom}\t{until}\n");
         }
+        if let Some(b) = self.bout {
+            text += &format!(
+                "bout\t{}\t{}\t{}\t{}\t{}\n",
+                b.way,
+                u8::from(b.flyer),
+                b.since,
+                b.dealt,
+                b.taken
+            );
+        }
         if let Some(since) = self.view {
             text += &format!("view\t{since}\n");
         }
@@ -257,6 +281,15 @@ impl Mind {
         let f = |i| word(i)?.parse::<f64>().ok();
         match what {
             "knows" => drop(self.knows.insert(word(1)?.into(), n(0)?)),
+            "bout" => {
+                self.bout = Some(Bout {
+                    way: (n(0)? as usize).min(lessons::WAYS.len() - 1),
+                    flyer: n(1)? != 0,
+                    since: n(2)?,
+                    dealt: f(3)? as f32,
+                    taken: f(4)? as f32,
+                })
+            }
             "last" if words.len() == 1 => self.last.push(None),
             "last" => self.last.push(Some(Last {
                 at: [f(1)?, f(2)?, f(3)?],

@@ -2186,20 +2186,32 @@ impl MonsterAi {
 
             // ---- Shooting ----
             let reach = bite_reach(f.sprite_height);
+            let clear = |cx: &Cx| {
+                has_los
+                    && (aim.is_some() || cx.grid.has_line_of_sight(monster_eye, target_eye, true))
+            };
+            // One that uses weapons bites besides, as a player who flies does:
+            // its mouth is its pistol, and it shoots on (owner).
+            let besides = flying && f.armed();
+            if besides {
+                let st = self.states.get_mut(&thing).expect("state");
+                st.bite_timer = (st.bite_timer - delta * f.fires).max(0.0);
+                let ready = st.bite_timer <= 0.0 && via < 0 && distance_sq <= reach * reach;
+                if ready && clear(cx) {
+                    self.states.get_mut(&thing).expect("state").bite_timer = BITE_INTERVAL;
+                    self.bites(cx, thing, aggro_monster);
+                }
+            }
             let shoot_timer = {
                 let st = self.states.get_mut(&thing).expect("state");
                 // (A bite waits for no shot.)
-                if flying && distance_sq <= reach * reach {
+                if flying && !besides && distance_sq <= reach * reach {
                     st.shoot_timer = st.shoot_timer.min(BITE_INTERVAL);
                 }
                 st.shoot_timer -= delta * f.fires;
                 st.shoot_timer
             };
             let armed = !dry || (biting && distance_sq <= reach * reach);
-            let clear = |cx: &Cx| {
-                has_los
-                    && (aim.is_some() || cx.grid.has_line_of_sight(monster_eye, target_eye, true))
-            };
             if shoot_timer <= 0.0 && armed && clear(cx) {
                 {
                     let st = self.states.get_mut(&thing).expect("state");
@@ -2410,9 +2422,10 @@ impl MonsterAi {
                 .as_ref()
                 .and_then(|s| cx.host.weapon_shot(s, distance_sq.sqrt()));
         }
-        // A flyer bites whom it touches, whatever it carries (owner).
+        // A flyer bites whom it touches (owner); one that uses weapons has
+        // done so already (`besides`).
         let reach = bite_reach(f.sprite_height);
-        let bit = flying && legs.is_none() && distance_sq <= reach * reach;
+        let bit = flying && !f.armed() && legs.is_none() && distance_sq <= reach * reach;
         if bit {
             weapon = None;
         }
@@ -2450,17 +2463,7 @@ impl MonsterAi {
             // ---- Flying monsters: bite if very close, else projectile ----
             // (and anybody's rocket)
             if bit {
-                let blow = Blow::new("melee", thing.into()).from(pos64(cx.world, thing));
-                match aggro_monster {
-                    Some(foe) => {
-                        if self.apply_monster_damage(cx, foe, BITE_DAMAGE, Some(thing), None, blow)
-                        {
-                            let from = pos64(cx.world, thing);
-                            cx.host.bleeds(cx.world, foe, from, None);
-                        }
-                    }
-                    None => cx.host.damage_player(cx.world, BITE_DAMAGE as f64, &blow),
-                }
+                self.bites(cx, thing, aggro_monster);
             } else if let Some([(eye, at_a), _]) = legs {
                 // Through the pair it flies its own checked entry leg, aimed
                 // at the target's hit sphere; where that leg misses the
@@ -2994,6 +2997,20 @@ impl MonsterAi {
             lateral
         } else {
             -lateral
+        }
+    }
+
+    /// `monster` bites `foe`, or the player it hunts.
+    fn bites(&mut self, cx: &mut Cx, monster: Handle, foe: Option<Handle>) {
+        let from = pos64(cx.world, monster);
+        let blow = Blow::new("melee", monster.into()).from(from);
+        match foe {
+            Some(foe) => {
+                if self.apply_monster_damage(cx, foe, BITE_DAMAGE, Some(monster), None, blow) {
+                    cx.host.bleeds(cx.world, foe, from, None);
+                }
+            }
+            None => cx.host.damage_player(cx.world, BITE_DAMAGE as f64, &blow),
         }
     }
 

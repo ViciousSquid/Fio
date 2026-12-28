@@ -145,6 +145,15 @@ fn number(v: &Value) -> Option<f64> {
     }
 }
 
+/// [`number`], or one written as text: that is how a game's code and wires
+/// set a property.
+fn told(v: &Value) -> Option<f64> {
+    match v {
+        Value::Str(s) => s.trim().parse().ok().filter(|n: &f64| n.is_finite()),
+        _ => number(v),
+    }
+}
+
 impl Fact {
     /// Of the record `p`: one pass over it, each key matched once.
     fn of(p: &Map, side_of: impl FnOnce(&str) -> u32) -> Fact {
@@ -221,11 +230,11 @@ impl Fact {
                 "calls_lifts" => f.calls = v.truthy(),
                 "strays" => f.strays = whole(v, 0).clamp(0, 100) as u8,
                 "shoots_every" => {
-                    f.shoots_every = number(v)
+                    f.shoots_every = told(v)
                         .filter(|n| *n > 0.0)
                         .map_or(MONSTER_SHOOT_INTERVAL, |n| n.max(0.1))
                 }
-                "keeps_off" => f.keeps_off = number(v).map_or(0.0, |n| n.clamp(0.0, 1000.0)),
+                "keeps_off" => f.keeps_off = told(v).map_or(0.0, |n| n.clamp(0.0, 1000.0)),
                 "rocket_jumps" => f.rocket_jumps = whole(v, 0).clamp(0, 100) as u8,
                 "moves_props" => f.moves_props = v.truthy(),
                 "careful_fire" => f.careful = v.truthy(),
