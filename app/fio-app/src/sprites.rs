@@ -2385,6 +2385,21 @@ impl Sprites {
             let at = [at[0], at[1] + rise, at[2]].map(|v| v as f32);
             play.push(SpriteInstance::billboard(at, ABOVE_SIZE, t));
         }
+        // Everybody's shadow on the floor: players, also those whose eyes these
+        // are, and monsters.
+        if let Some(t) = tex(BLOB) {
+            let living = self.stood.keys().map(|row| *row as usize);
+            let living = living.filter(|row| *row < table.len() && table.visible(*row));
+            let monsters = living.map(|row| {
+                let size = table.sprite_size(row).map(f64::from);
+                (table.pos(row), size)
+            });
+            let players = s.players.iter().enumerate().filter(|(_, p)| !p.vitals.dead);
+            let players = players.filter_map(|(n, _)| s.body_seen(n).map(|b| (b.pos, b.size)));
+            for (at, size) in monsters.chain(players) {
+                play.extend(blob(&s.grid, at, size, t));
+            }
+        }
         // What hits took, over the heads of those they hit.
         for (who, lines) in s.hurt_numbers.shown() {
             use fio_sim::hurt_numbers::Whose;
@@ -2708,6 +2723,45 @@ pub fn alert_icon_pos(pos: [f64; 3], tall: f64, row: usize, clock: f64) -> [f32;
 
 /// How long an Angel takes to go in on itself when it dies, in seconds.
 const IMPLODES: f64 = 0.6;
+
+/// The soft round shadow under everybody who lives.
+const BLOB: &str = "assets/sprites/blob_shadow.png";
+/// Its strength on the ground, and how far above that nothing is left of it.
+const BLOB_DARK: f64 = 0.75;
+const BLOB_HIGH: f64 = 420.0;
+/// It lies so far above the floor, and on a slope no farther than this.
+const BLOB_LIFT: f64 = 1.2;
+const BLOB_SLOPE: f64 = 24.0;
+
+/// The shadow of somebody `wide` and `tall` whose middle is at `at`: on the
+/// floor under them, the fainter and the larger the higher they are.
+fn blob(
+    grid: &fio_physics::grid::SpatialGrid,
+    at: [f64; 3],
+    [wide, tall]: [f64; 2],
+    tex: u32,
+) -> Option<SpriteInstance> {
+    let under = |x: f64, z: f64| {
+        grid.raycast_down(at[0] + x, at[2] + z, at[1], fio_geometry::kinds::PASS_SHOTS)
+    };
+    let floor = under(0.0, 0.0)?;
+    let high = (at[1] - tall * 0.5 - floor).max(0.0) / BLOB_HIGH;
+    if high >= 1.0 {
+        return None;
+    }
+    // (Where the floor slopes it lies as high as the upper side of it.)
+    let r = wide * 0.3;
+    let near = [(r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)];
+    let near = near.into_iter().filter_map(|(x, z)| under(x, z));
+    let near = near.filter(|y| *y - floor < BLOB_SLOPE);
+    let y = near.fold(floor, f64::max) + BLOB_LIFT;
+    let size = (wide * (1.0 + 0.6 * high)) as f32;
+    Some(SpriteInstance {
+        fixed_yaw: -40000.0,
+        alpha: (BLOB_DARK * (1.0 - high) * (1.0 - high)) as f32,
+        ..SpriteInstance::billboard([at[0] as f32, y as f32, at[2] as f32], [size; 2], tex)
+    })
+}
 
 /// How long somebody who is blown to pieces swells up, in seconds.
 const BURSTS: f64 = 0.18;

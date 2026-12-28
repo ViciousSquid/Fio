@@ -894,6 +894,7 @@ b37931f2 assets/sprites/alert_investigating.png
 4d055fa2 assets/sprites/alert_seen.png
 5b27af52 assets/sprites/ammo.png
 5d491d0d assets/sprites/bigworldsettings.png
+8b88e849 assets/sprites/blob_shadow.png
 ccf4c8cf assets/sprites/bluekey.png
 fc560b7f assets/sprites/count/0.png
 9f559eae assets/sprites/count/1.png

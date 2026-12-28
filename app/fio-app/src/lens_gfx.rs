@@ -48,15 +48,18 @@ fn view(at: vec2<f32>) -> vec3<f32> {
         d.y = (d.y - R * (s - 1.0) * 0.5) / s;
         d.x *= 1.0 + (0.16 + 0.5 * (s - 1.0)) * clamp(d.y / R, -1.0, 1.0);
         let r = length(d) / R;
-        if (r >= 1.0 + SOFT * 0.3) { continue; }
-        let a = c.w * OPACITY * (1.0 - smoothstep(1.0 - SOFT, 1.0 + SOFT * 0.3, r));
+        // (Blood is thicker: its edge is sharp, and it covers.)
+        let thick = lens.drops[k][1].y;
+        let soft = mix(SOFT, 0.16, thick);
+        if (r >= 1.0 + soft * 0.3) { continue; }
+        let a = min(c.w * mix(OPACITY, 1.6, thick), 0.97) * (1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, r));
         let rr = min(r, 1.0);
         let h = sqrt(1.0 - rr * rr);
         var look = -(d / R) * (0.30 - 0.12 * h);
         look.x /= aspect;
         at = mix(at, c.xy + look, a);
         cover = max(cover, a);
-        blood = mix(blood, lens.drops[k][1].y, a);
+        blood = mix(blood, thick, a);
         let below = clamp(-d.y / R, -1.0, 1.0);
         shade *= mix(1.0, 1.0 - 0.32 * smoothstep(0.0, 1.0, -below), a);
         shine += a * (0.08 + 0.30 * smoothstep(-0.3, 0.9, below));
@@ -71,7 +74,7 @@ fn view(at: vec2<f32>) -> vec3<f32> {
     }
     seen /= 13.0;
     let light = dot(seen, vec3<f32>(0.3, 0.6, 0.1));
-    let red = vec3<f32>(0.10, 0.0, 0.0) + vec3<f32>(0.62, 0.02, 0.015) * light;
+    let red = vec3<f32>(0.13, 0.0, 0.0) + vec3<f32>(0.50, 0.012, 0.01) * light;
     seen = mix(seen, red, min(blood * 1.1, 0.96));
     let gloss = mix(vec3<f32>(1.0), vec3<f32>(0.55, 0.12, 0.10), blood);
     return vec4<f32>(mix(view(uv), seen * shade + shine * gloss, cover), 1.0);

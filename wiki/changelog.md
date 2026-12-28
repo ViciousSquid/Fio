@@ -8,6 +8,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Multiplayer's menu is clearer.** The chosen arena fills the right side, with its picture, its name and what it is. **PLAY** is there too, for whoever plays alone. Over a match the first page has **RESUME**, **NEW MATCH**, **RESTART** and **SAVE OR LEAVE**
 - **More settings in Multiplayer's menu**: gore, corpses, mouse speed and invert mouse, beside the keys. Mouse speed is in Settings (Mouse) as well, for every game. With teams, friendly fire can be on or off
 - **The scores are in columns** in Multiplayer, with the teams' colours and your own line marked. Both teams' captures and flags are beside the clock
+- **Everybody has a soft round shadow under them**: players, bots and monsters. It is fainter and larger the higher they are above the floor
+- **Bots cry out when they are hurt and when they die** in Multiplayer, with the same sounds as players
 - **Blood hits the camera's lens** when somebody is blown to pieces close to it: the closer, the more. It runs down and is gone in 5 seconds
 - **DM_Fan has the sound of a wind tunnel**, everywhere in the map
 - **Whoever is blown to pieces swells up and bursts**, with a new sound. Everybody else who dies sinks down into a body, as before

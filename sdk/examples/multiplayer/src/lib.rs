@@ -97,6 +97,9 @@ const FLYER_SCREAMS: [&str; 2] = [
 ];
 /// Heard everywhere when a flag is taken from its own place, and when one is
 /// captured.
+/// What bots cry when they are hurt and when they die: as Fio's players do.
+const PAIN: [&str; 3] = ["pain01.mp3", "pain02.mp3", "pain03.mp3"];
+const DEATH: &str = "death.mp3";
 const FLAG_TAKEN: &str = "assets/sounds/multiplayer/flag_taken.mp3";
 const CAPTURED: &str = "assets/sounds/multiplayer/captured.mp3";
 /// The teams' flags, as whoever carries one wears it.
@@ -379,6 +382,8 @@ struct Fighter {
     screams: usize,
     /// The last hit took so much more than it had left that there is no body.
     overkilled: bool,
+    /// A bot that was hurt cries out at the next tick.
+    cries: bool,
     /// It is a bot that flies.
     flies: bool,
     wants: Want,
@@ -1338,6 +1343,10 @@ impl Multiplayer {
         }
         self.calm(fio, victim);
         self.settle(fio, victim);
+        self.fighters[victim].cries = false;
+        if self.fighters[victim].bot {
+            fio.command(&format!("sound {DEATH} {}", self.fighters[victim].id));
+        }
         if std::mem::take(&mut self.fighters[victim].overkilled) {
             let by = killer.map_or("nobody", |k| &self.fighters[k].id[..]);
             fio.command(&format!("gib {} by {by}", self.fighters[victim].id));
@@ -1465,6 +1474,16 @@ impl Multiplayer {
                 fio.input(prop, "Show", "");
             }
             None => drop(fio.input(prop, "Hide", "")),
+        }
+    }
+
+    /// Every bot that was hurt cries out, one of three ways.
+    fn cry(&mut self, fio: &Fio) {
+        for (i, f) in self.fighters.iter_mut().enumerate() {
+            if std::mem::take(&mut f.cries) {
+                let pain = PAIN[(self.ticks as usize / 7 + i) % PAIN.len()];
+                fio.command(&format!("sound {pain} {}", f.id));
+            }
         }
     }
 
@@ -3160,7 +3179,10 @@ impl Game for Multiplayer {
                 self.begin_match(fio);
             }
             Phase::Fighting if self.left() == Some(0) => self.end_match(fio),
-            Phase::Fighting => self.fight(fio),
+            Phase::Fighting => {
+                self.cry(fio);
+                self.fight(fio);
+            }
             _ => {}
         }
     }
@@ -3321,6 +3343,7 @@ impl Game for Multiplayer {
         let does = does * if raging { f64::from(brain::RAGE) } else { 1.0 };
         // (Somebody who rages leaves no body of anybody they give too much.)
         let more = does - hit.health;
+        self.fighters[v].cries = self.fighters[v].bot && does > 0.0 && more < 0.0;
         self.fighters[v].overkilled = more >= GIBBED_BY || raging && more > 0.0;
         // (What a flyer learns its way of fighting by.)
         if let Some(b) = &mut self.fighters[v].mind.bout {

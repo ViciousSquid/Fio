@@ -724,8 +724,10 @@ fn a_match_is_set_up_in_the_menu() {
     assert_eq!(here, [(true, 0), (true, 0), (false, 1)]);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
-        Some("Orange 0 : 0 Avocado, of 15")
+        Some("First to 15")
     );
+    let score = |a: &mut App| ["Score1", "Score2"].map(|e| on_screen(a, "Clock", e).unwrap());
+    assert_eq!(score(&mut a), ["0", "0"]);
 
     // M brings it up again, over the match, and takes it away.
     tap(&mut a, KeyCode::KeyM);
@@ -735,9 +737,9 @@ fn a_match_is_set_up_in_the_menu() {
 
     // The scores while Tab is down.
     key(&mut a, KeyCode::Tab, true);
-    assert!(on_screen(&mut a, "Board", "names")
-        .unwrap()
-        .contains("You (Avocado)"));
+    let board = |a: &mut App, e: &str| on_screen(a, "Board", e).unwrap();
+    assert!(board(&mut a, "names").contains("You"));
+    assert!(board(&mut a, "teams").contains("Avocado"));
     key(&mut a, KeyCode::Tab, false);
     assert_eq!(on_screen(&mut a, "Board", "names"), None);
     std::fs::remove_dir_all(dir).unwrap();
@@ -756,19 +758,19 @@ fn the_settings_page_is_the_player_s_alone() {
     let shown = |a: &mut App| {
         a.take_options();
         run(a, 2);
-        ["Renderer", "Music", "Sound", "Shadows", "Fullscreen"]
+        ["Quality", "Music", "Sound", "Shadows", "Fullscreen"]
             .map(|e| on_screen(a, "Menu", e).unwrap())
     };
     a.choose_quality(Some(fio_app::quality::Quality::Low));
     assert_eq!(shown(&mut a), ["Low", "100 %", "100 %", "On", "On"]);
-    press(&mut a, "RendererMore");
+    press(&mut a, "QualityMore");
     press_at(&mut a, "MusicSlider", 0.9);
     press_at(&mut a, "SoundSlider", 0.0);
     press(&mut a, "ShadowsMore");
     assert_eq!(shown(&mut a), ["Medium", "90 %", "0 %", "Off", "On"]);
     assert_eq!(a.ui.settings.audio_volume("music_volume"), 90);
     assert!(!a.ui.settings.dynamic_shadows());
-    for press in ["MusicSlider", "MusicSlider,10", "RendererMore"] {
+    for press in ["MusicSlider", "MusicSlider,10", "QualityMore"] {
         command(&mut a, &format!("fire Menu PressElement {press}"));
     }
     run(&mut a, 5);
@@ -861,7 +863,6 @@ fn a_character_is_chosen_for_each_player() {
     let shown = |who: &str| {
         let all = [
             "Marine: Marine, Helmet",
-            "No helmet: Marine, No helmet",
             "Brute: Brute",
             "Hazmat: Hazmat",
             "Flyer: Flyer",
@@ -878,27 +879,27 @@ fn a_character_is_chosen_for_each_player() {
         all.to_vec()
     };
     assert_eq!(tiles(&mut a), shown("Marine: Marine, Helmet"));
-    press(&mut a, "Look5");
+    press(&mut a, "Look4");
     assert_eq!(tiles(&mut a), shown("Flyer: Flyer"));
     // The flyer, the hazmat man and the marine have a colour to pick; each
     // keeps his own.
     press(&mut a, "Colour8");
     let purple = "Flyer: Flyer, #8020c0";
     assert_eq!(tiles(&mut a), shown(purple));
-    press(&mut a, "Look4");
+    press(&mut a, "Look3");
     press(&mut a, "Colour7");
     let blue = tiles(&mut a);
     assert_eq!(
-        blue[3..],
+        blue[2..],
         ["*Hazmat: Hazmat, #3c73e1", purple, "Angel: Angel"]
     );
     press(&mut a, "Colour4");
-    assert_eq!(tiles(&mut a)[3], "*Hazmat: Hazmat", "his own orange");
-    press(&mut a, "Look5");
+    assert_eq!(tiles(&mut a)[2], "*Hazmat: Hazmat", "his own orange");
+    press(&mut a, "Look4");
     press(&mut a, "Colour1");
-    press(&mut a, "Look6");
+    press(&mut a, "Look5");
     press(&mut a, "Colour3");
-    assert_eq!(tiles(&mut a)[5], "*Angel: Angel, #d73c32");
+    assert_eq!(tiles(&mut a)[4], "*Angel: Angel, #d73c32");
     press(&mut a, "Colour2");
     press(&mut a, "Look1");
     assert_eq!(tiles(&mut a), shown("Marine: Marine, Helmet"));
@@ -909,11 +910,10 @@ fn a_character_is_chosen_for_each_player() {
     turn(&mut a, "GAME", "More");
     turn(&mut a, "PLAYERS HERE", "More");
     press(&mut a, "NextLocal");
-    // All five, the hazmat suit in the team's colour as well.
+    // All four, the hazmat suit in the team's colour as well.
     let shown = |at: usize| {
         let mut all = [
             "Marine: Marine, Helmet, #a4ac48",
-            "No helmet: Marine, No helmet, #a4ac48",
             "Flyer: Flyer, #a4ac48",
             "Hazmat: Hazmat, #a4ac48",
             "Angel: Angel, #a4ac48",
@@ -924,7 +924,7 @@ fn a_character_is_chosen_for_each_player() {
     };
     assert_eq!(tiles(&mut a), shown(0));
     assert_eq!(on_screen(&mut a, "Menu", "ColourLabel"), None);
-    for (tile, at) in [("Look4", 3), ("Look3", 2)] {
+    for (tile, at) in [("Look3", 2), ("Look2", 1)] {
         press(&mut a, tile);
         assert_eq!(tiles(&mut a), shown(at));
     }
@@ -934,21 +934,21 @@ fn a_character_is_chosen_for_each_player() {
         shown(0),
         "the other player has chosen nothing yet"
     );
-    press(&mut a, "Look2");
+    press(&mut a, "Look3");
     press(&mut a, "Play");
     run(&mut a, 20);
     let who = |a: &App| ["character", "character_2"].map(|k| character(a, k));
-    assert_eq!(who(&a), ["Flyer, #a4ac48", "Marine, No helmet, #a4ac48"]);
+    assert_eq!(who(&a), ["Flyer, #a4ac48", "Hazmat, #a4ac48"]);
     let s = a.session.as_ref().unwrap();
     assert_eq!([0, 1].map(|p| s.players[p].body.flies), [true, false]);
     // M shows the match again; with other teams they are others.
     tap(&mut a, KeyCode::KeyM);
     turn(&mut a, "YOUR TEAM", "More");
     press(&mut a, "Next");
-    assert_eq!(tiles(&mut a)[2], "*Flyer: Flyer, #be4812");
+    assert_eq!(tiles(&mut a)[1], "*Flyer: Flyer, #be4812");
     press(&mut a, "Play");
     run(&mut a, 20);
-    assert_eq!(who(&a), ["Flyer, #be4812", "Marine, No helmet, #be4812"]);
+    assert_eq!(who(&a), ["Flyer, #be4812", "Hazmat, #be4812"]);
     // Where everybody flies there is one: charcoal, with teams in theirs.
     tap(&mut a, KeyCode::KeyM);
     turn(&mut a, "MODE", "More");
@@ -995,7 +995,7 @@ fn another_arena_goes_on_with_what_was_chosen() {
     assert_eq!(set_to(&mut a, "MODE"), None);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
-        Some("Orange 0 : 0 Avocado, of 10")
+        Some("First to 10")
     );
     assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 4);
     assert!(
@@ -1053,8 +1053,10 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
     assert_eq!(character(&a, "character"), "Marine, Helmet, #be4812");
     assert_eq!(
         on_screen(&mut a, "Status", "status").as_deref(),
-        Some("Orange flag home   Avocado flag with You")
+        Some("You have the Avocado flag: take it to yours")
     );
+    let flags = |a: &mut App| ["State1", "State2"].map(|e| on_screen(a, "Clock", e).unwrap());
+    assert_eq!(flags(&mut a), ["HOME", "YOU"]);
 
     // Whoever dies drops it where they are, and it goes home by itself.
     go(&mut a, "!player", [0.0, 50.0, 800.0]);

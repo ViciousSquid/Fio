@@ -60,6 +60,7 @@ const ENGINE_IMAGES: [(&str, &str, &[&str]); 4] = [
             "assets/sprites/greenkey.png",
             "assets/sprites/projectile.png",
             "assets/sprites/rocket.png",
+            "assets/sprites/blob_shadow.png",
         ],
     ),
     (

@@ -44,8 +44,11 @@ const TAU: f64 = 6.2831853;
 /// Somebody blown to pieces within so many units of the camera, before it,
 /// spatters it with blood: less from farther off.
 const BLOOD_NEAR: f64 = 420.0;
-const BLOOD_DROPS: [f64; 2] = [8.0, 34.0];
-const BLOOD_RADIUS: [f64; 2] = [0.004, 0.04];
+const BLOOD_DROPS: [f64; 2] = [10.0, 34.0];
+/// The small ones about each large one, and how large that is.
+const BLOOD_ABOUT: usize = 3;
+const BLOOD_LARGE: f64 = 0.014;
+const BLOOD_RADIUS: [f64; 2] = [0.003, 0.05];
 const BLOOD_SECONDS: f64 = 5.0;
 
 /// `wets_bottom_half`: waist deep or more, the eye above the surface.
@@ -180,10 +183,12 @@ impl LensWater {
             let [lo, hi] = BLOOD_RADIUS;
             let r = lo + (hi - lo) * self.random().powf(SPLASH_BIAS) * (0.5 + 0.5 * near);
             let (x, y) = (self.random(), self.random() * 0.9);
-            let mut d = self.drop(x, y, r, self.clock + BLOOD_SECONDS);
-            // (It is thicker than water, and dries later.)
-            (d.blood, d.dry) = (true, 2.0 * BLOOD_SECONDS);
-            self.drops.push(d);
+            self.stains(x, y, r);
+            for _ in 0..if r > BLOOD_LARGE { BLOOD_ABOUT } else { 0 } {
+                let (way, far) = (self.random() * TAU, r * (1.9 + 2.2 * self.random()));
+                let small = r * (0.10 + 0.22 * self.random());
+                self.stains(x + far * way.cos() * 0.6, y + far * way.sin(), small);
+            }
         }
     }
 
@@ -248,6 +253,15 @@ impl LensWater {
             fade_for: FADE_SECONDS,
             strength: 1.0,
             blood: false,
+        }
+    }
+
+    fn stains(&mut self, x: f64, y: f64, r: f64) {
+        if self.drops.len() < MAX_DROPS {
+            let mut d = self.drop(x, y, r, self.clock + BLOOD_SECONDS);
+            // (It is thicker than water, and dries later.)
+            (d.blood, d.dry) = (true, 2.0 * BLOOD_SECONDS);
+            self.drops.push(d);
         }
     }
 
@@ -424,7 +438,7 @@ mod tests {
         assert!(!drops(500.0).active() && !drops(-100.0).active());
         assert!(drops(100.0).drops.len() > drops(400.0).drops.len());
         let mut l = drops(100.0);
-        assert!((12..=34).contains(&l.drops.len()) && l.rows().all(|r| r[5] == 1.0));
+        assert!((12..=MAX_DROPS).contains(&l.drops.len()) && l.rows().all(|r| r[5] == 1.0));
         let before = l.drops.len();
         l.bloodied(&[([100.0, 0.0, 0.0], 1.0)], [0.0; 3], ahead);
         assert_eq!(l.drops.len(), before, "once");
