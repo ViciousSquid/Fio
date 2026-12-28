@@ -2754,6 +2754,10 @@ fn blob(
     let near = [(r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)];
     let near = near.into_iter().filter_map(|(x, z)| under(x, z));
     let near = near.filter(|y| *y - floor < BLOB_SLOPE);
+    // (On dirt, which no ray here meets, somebody stands a little higher.)
+    let foot = at[1] - tall * 0.5;
+    let stands = foot - floor < BLOB_SLOPE;
+    let near = near.chain(stands.then_some(foot));
     let y = near.fold(floor, f64::max) + BLOB_LIFT;
     let size = (wide * (1.0 + 0.6 * high)) as f32;
     Some(SpriteInstance {
