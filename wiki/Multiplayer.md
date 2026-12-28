@@ -16,9 +16,9 @@ Fio's first official extension: five kinds of match on six arenas, or on maps of
 | **DM Fan** | Deathmatch | 7 | A building site over a bottomless pit, before a giant fan |
 | **CTF Tunnel** | Capture the Flag | 7 | A boring machine broke into a cave |
 | **Crossfire** | Capture the Flag | 5 | Small, a flag at each end |
-| **CTF Fortress** | Flying Capture the Flag | 7 | Two fortresses, a flag in each |
+| **CTF Fortress** | Flying Capture the Flag | 7 | Two nests in orbit round a black hole, a flag in each, and a ring planet that turns between them |
 
-CTF Fortress is for Flying CTF alone: it is in the list when that is the **MODE**. Every other arena can be played in every mode. The number is how many bots suit it.
+CTF Fortress is for Flying CTF alone: it is in the list when that is the **MODE**. Its ring turns once in 30 seconds and takes the health, ammo and rocket launcher on it round. What falls out of the bottom of the sky is caught: a flag is home again at once, a body is gone. Every other arena can be played in every mode. The number is how many bots suit it.
 
 ## Keys
 
@@ -89,7 +89,7 @@ Nothing hurts anybody before a match begins or after it ends.
 | Bites | **Never** | **By itself**, whoever it touches |
 | Can use the shotgun and the rocket launcher | Yes | Yes, and its HUD shows the one it has |
 
-You are a flyer when you choose a flying character, or play one of the two flying modes. A flyer and an Angel follow the same rules. The mouth can be dodged and the pistol cannot; being in the air makes up for it.
+You are a flyer when you choose a flying character, or play one of the two flying modes. Those offer only the Flyer and the Angel to choose from, and every bot flies there too, whatever **Bots are** says. A flyer and an Angel follow the same rules. The mouth can be dodged and the pistol cannot; being in the air makes up for it.
 
 ## Weapons
 
@@ -129,7 +129,7 @@ Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from sh
 
 ## Rage
 
-A red power-up that shines red. DM Fan has two of them, DM Retro and CTF Fortress one each. Its place counts down from 90.
+A red power-up that shines red. DM Fan has two of them and DM Retro one. Its place counts down from 90.
 
 - **It lasts 8 seconds**, and ends when you die. You can have it together with Haste.
 - **Three times the damage** to others, with every weapon and the bite. Your own rockets hurt you as much as ever.

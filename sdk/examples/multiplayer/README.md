@@ -6,7 +6,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | | |
 |---|---|
 | `maps/crossfire.json` | Small, with a flag at each end |
-| `maps/CTF_Fortress.json` | Two fortresses, a flag in each, for flyers |
+| `maps/CTF_Fortress.json` | Two nests in space with a turning ring planet between them, a flag in each, for flyers |
 | `maps/kit.json` | What the game needs in a map of the player's own: the screens, the LogicStates and eight bots. No rooms |
 | `maps/*.jpg` | Their pictures, for the menu: a picture beside the map, by its name |
 | `navigation/*.json` | The ways round them (**Tools > Navigation**) |
@@ -16,6 +16,9 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
 | `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
 | `assets/sprites/multiplayer` | The flags, their pictures for the stands, Haste, Rage and their numbers |
+| `assets/backgrounds` | CTF Fortress's sky: three pictures that fade into each other in a loop (`sky_cycle`) |
+| `assets/textures/multiplayer/ringworld` | The ring planet: sea, land, clouds and storms |
+| `src/storms.rs` | Storms: a decal with the property `sea` turns, drifts, fades before land and forms again elsewhere |
 | `assets/sounds/multiplayer` | What whoever has Rage screams: two for who walks, two for flyers |
 | `assets/textures/multiplayer` | The menu's frame, its two figures and the cog |
 | `src/lib.rs` | The match: who is in it, the scores, the screens, orders for the bots, saved games |
@@ -65,7 +68,7 @@ All of them, with the numbers, are in [RULES.md](RULES.md).
 * **Haste** (a Prop called `Haste`, *Collect as* **Event only**): twice as fast on foot, in the air and with a weapon, for 10 seconds. It
   is back after its **Respawn time**, 60 seconds here, and its place counts them.
 * **Rage** (a Prop called `Rage`, *Collect as* **Event only**, picture `assets/sprites/multiplayer/rage.webp`): three times the damage for 8
-  seconds, with a scream. The game makes it shine red. DM Fan has two, DM Retro and CTF Fortress one each.
+  seconds, with a scream. The game makes it shine red. DM Fan has two and DM Retro one.
 * `skill` is `easy`, `normal` or `hard`, `mixed` says whether half of the bots fly in the modes on foot.
 * The bots know the weapons: the pistol never runs out, the shotgun is for close by, rockets are for far away. They fetch
   a weapon they lack, health when hurt, and shells or rockets when those run low and they have the weapon for them.

@@ -48,7 +48,7 @@ Nothing hurts anybody before a match begins or after it ends.
 | Bites | **Never** | **By itself**, whoever it touches |
 | Can use the shotgun and the rocket launcher | Yes | Yes, and its HUD shows the one it has |
 
-You are a flyer when you choose a flying character, or play one of the two flying modes. A flyer and an Angel follow the same rules. The mouth can be dodged and the pistol cannot; being in the air makes up for it.
+You are a flyer when you choose a flying character, or play one of the two flying modes. Those offer only the Flyer and the Angel to choose from, and every bot flies there too, whatever **Bots are** says. A flyer and an Angel follow the same rules. The mouth can be dodged and the pistol cannot; being in the air makes up for it.
 
 ## Weapons
 
@@ -88,7 +88,7 @@ Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from sh
 
 ## Rage
 
-A red power-up that shines red. DM Fan has two of them, DM Retro and CTF Fortress one each. Its place counts down from 90.
+A red power-up that shines red. DM Fan has two of them and DM Retro one. Its place counts down from 90.
 
 - **It lasts 8 seconds**, and ends when you die. You can have it together with Haste.
 - **Three times the damage** to others, with every weapon and the bite. Your own rockets hurt you as much as ever.
