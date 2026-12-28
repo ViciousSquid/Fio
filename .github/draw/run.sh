@@ -4,6 +4,8 @@ cargo build --release -p fio-app 2>&1 | tail -1; app="$CARGO_TARGET_DIR/release/
 draw(){ m=$1; shift; a=(); i=0; for s in "$@"; do a+=(--shot "$s=$out/${m}_$i.png"); i=$((i+1)); done
   cp "navigation/$N.json" "navigation/$m.json" 2>/dev/null
   "$app" --no-window --play --map "maps/$m.json" --renderer Advanced --view-size 1920x1080 --frames ${FR:-6} "${a[@]}" < /dev/null 2>&1 | grep -iE "panick|error" || true; }
-cp -R sdk/examples/multiplayer/assets/. assets/
-N=DM_Atrium; draw DM_Atrium "512,92,640,-120,-3" "416,92,-64,160,-3" "192,92,544,-60,-3" "-160,92,-192,40,-3" "-320,268,512,-50,-3" "416,268,608,-120,-3" "-64,268,-352,100,-3" "384,268,64,90,-3" "-160,444,512,-60,-3" "192,444,544,-100,-3" "416,444,-224,110,-3" "512,444,640,-120,-3" "-64,620,-352,100,-3" "-352,620,512,-50,-3" "448,620,512,-160,-3" "512,620,32,-170,-3" "-288,796,512,-60,-3" "-352,796,0,0,-3" "416,796,-416,130,-3" "224,796,448,-110,-3" "-360,830,-440,48,-22" "40,900,-600,95,-40" "340,150,-60,170,-12" "-150,40,-60,55,48" "640,268,470,-8,-6" "-60,470,-330,60,4" "-420,92,420,-30,-2"
-# 0.7916796409430124
+cp -R sdk/examples/multiplayer/assets/. assets/; cp sdk/examples/multiplayer/maps/CTF_Fortress.json maps/; cp sdk/examples/multiplayer/navigation/CTF_Fortress.json navigation/
+# (Time goes by first, so that storms have formed.)
+wait=(); for i in $(seq 90); do wait+=(--shot "0,1100,1,90,-88=$RUNNER_TEMP/wait.png"); done
+v=(); i=0; for s in "-1500,700,-1250,42,-26" "-1000,330,-300,30,-22" "0,1500,1,90,-88" "-620,190,-560,60,-17" "0,420,-1300,88,2" "0,120,-1250,90,8" "-300,60,-1200,205,-8" "-1960,-40,60,133,-27" "1960,-40,-60,-47,-27" "-1900,20,110,199,-5" "1900,20,-110,19,-5" "1250,200,300,-10,-10" "0,-520,-1050,88,34" "0,330,-770,90,-62" "700,260,-330,150,-50" "0,700,770,90,-88" "0,700,-770,90,-88" "-770,700,0,90,-88"; do v+=(--shot "$s=$out/CTF_Fortress_$i.png"); i=$((i+1)); done
+"$app" --no-window --play --map maps/CTF_Fortress.json --renderer Advanced --view-size 1920x1080 --frames 8 "${wait[@]}" "${v[@]}" < /dev/null 2>&1 | grep -iE "panick|error" || true; rm -f "$RUNNER_TEMP/wait.png"
