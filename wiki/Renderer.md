@@ -43,6 +43,8 @@ Every graphics setting has a slider. Further to the right is always more work fo
 | HD Sky and its sun | only the **Sky image**, and the sun if the map asks for it | yes |
 | Bloom, ambient occlusion, sun shafts, exposure | no | yes |
 
+**At most two lamps cast shadows at once**, the nearest ones (Low: one), and the sun beside them. The others still give light, but it goes through walls: give a lamp that casts no shadow a **Radius** that ends at its room's walls.
+
 A card that can't draw full lighting gets simple lighting, and the top of Settings > Advanced says so. If full lighting fails to start, Fio goes on with simple lighting.
 
 **Sun in simple lighting** is set on the [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start).

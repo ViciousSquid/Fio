@@ -5,6 +5,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Two lamps at most cast shadows at once**, the nearest, at every level of quality; Low has one. The sun's shadows come on top. It was eight. Every other lamp still gives light
 - **Music in Multiplayer.** A match begins with one of nine songs, all equally loud, picked at random. Its intro is heard once, then the song goes on until the match is over, and then comes its ending. The Music volume in the pause menu is its volume
 - **Lift music has the stage to itself.** The game's song comes to its end as the doors of a lift with music open before you, and begins again, intro and all, 1.5 seconds after you have left. A lift that is about to go with you in it makes sure: whatever is still heard of the song dies away at once. There is never more than one song at a time. Only for you: a bot in a lift stops nothing. Outside, you hear the lift's music only near it and with its doors open. These are **Stops other music** and **Walls and doors block it** on a Speaker. DM_Retro's lift and both of DM_Atrium's have them
 - **An announcer** in Multiplayer counts 3, 2, 1 before a match and before its time is up, calls out flags, points and winners, and says when 10 minutes, 5 minutes and 1 minute are left. Choose a male or a female voice in Settings. A klaxon begins the match and a buzzer ends it
