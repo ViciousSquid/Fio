@@ -1622,6 +1622,13 @@ plays as before.
   of numbers each, so typing `dice` in the console does not change what the map rolls next. A saved game goes on where it was.
 * Not there: keeping the highest of several dice, and dice that roll again on their best side.
 
+## LogicSwap (Rust only; owner, 2026-12-28)
+
+* `logic_swap` owns the list of what may change and into what (`fio_logic::swap`); Play reads it, nothing is worked out per frame.
+* A Prop that is carried or turning keeps the collision it had when its model is swapped. A model that would overlap something is not used.
+* "Only when nobody's looking" looks along straight lines from each player. What shows a target in a mirror or through a portal is not thought of.
+* An object's `variations` stay as they are, beside it.
+
 ## Barrels
 
 The Oil Barrel's looks are Rust's own (`fio-entities::prop`): Blue, Orange, Avocado, Black, White (tinted by the Prop's colour), and Red for those that explode and only those; Python's grey one is shown Blue. The preset weighs 190 kg (Python: 20) and is 70 high (Python: 65.18). Textures are made from CC0 photographs of Poly Haven (rusty_metal_03/04/05, rust_coarse_01, green_metal_rust).

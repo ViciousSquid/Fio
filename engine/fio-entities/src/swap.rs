@@ -20,6 +20,8 @@ pub(crate) fn class() -> EntityClass {
         ("pick", s("one")),
         ("on_play", b(true)),
         ("no_repeat", b(false)),
+        // In play, only while no player can see what changes.
+        ("unseen", b(false)),
         ("disabled", b(false)),
     ];
     let defaults = defaults.into_iter().map(|(k, v)| (k.to_string(), v));

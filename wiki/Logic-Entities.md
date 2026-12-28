@@ -10,6 +10,7 @@
 <img width="45" height="45" alt="Camera" title="Spawner" src="https://github.com/user-attachments/assets/ba2fec59-e3cb-421e-9632-9fa09e568323" />
 <img width="45" height="45" alt="LogicState" title="LogicState" src="https://github.com/user-attachments/assets/fec15fb9-afa8-4b7b-8bd2-b3bf3e7e723f" />
 <img width="45" height="45" alt="LogicDice" title="LogicDice" src="https://raw.githubusercontent.com/ViciousSquid/Fio/4.0-RUST-REWRITE/wiki/images/logic_dice.png" />
+<img width="45" height="45" alt="LogicSwap" title="LogicSwap" src="https://raw.githubusercontent.com/ViciousSquid/Fio/4.0-RUST-REWRITE/wiki/images/logic_swap.png" />
 
 **Logic entities** are Things with no presence in the game world. They exist only as nodes in the [I/O system](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System): they receive inputs, hold a little state, and fire outputs. None of them is evaluated per frame except the timer's countdown; everything else happens because a connection delivered an input.
 
@@ -21,6 +22,7 @@
 | LogicCommand | `LogicCommand` | `logic_command` | Run a console command | [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) |
 | LogicState | `LogicState` | `logic_state` | Typed, persistent key/value state | [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) |
 | LogicDice | `LogicDice` | `logic_dice` | *New in 4.0.* Roll dice, random numbers, odds | [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) |
+| LogicSwap | `LogicSwap` | `logic_swap` | *New in 4.0.* Swap things of the map for others | [LogicSwap](https://github.com/ViciousSquid/Fio/wiki/LogicSwap) |
 | LogicCamera | `LogicCamera` | `logic_camera` | Cinematic camera along PathNodes, or a JSON cutscene | [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera), [Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes) |
 | LogicSpawner | `LogicSpawner` | `logic_spawner` | Create entities at runtime | [Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner) |
 | Shaker | `Shake` | `shake` | Shake the screen (camera view only) | this page, [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) |
@@ -29,7 +31,7 @@
 
 Right-click an empty spot in a 2D view:
 
-* **Logic Entities** submenu — *LogicRelay*, *LogicTimer*, *LogicGate*, *LogicCommand*, *LogicDice*, *State Store* (a LogicState).
+* **Logic Entities** submenu — *LogicRelay*, *LogicTimer*, *LogicGate*, *LogicCommand*, *LogicDice*, *LogicSwap*, *State Store* (a LogicState).
 * **Nodes** submenu — *_Camera* (a LogicCamera) and *PathNode*.
 * **Spawner** and **Shaker** are in the top level of the menu.
 
@@ -181,6 +183,18 @@ Typed key/value state shared by `store_name` across worlds, with arithmetic, com
 | Properties | `dice` (`1d20`), `target`, `twice` (`no`), `seed`, `show` (true), `label`, `box_scale`, `box_size`, `disabled` (false) |
 | Inputs | `Roll`, `Check`, `RandomNumber`, `Odds`, `GetResult`, `ClearResults`, `SetDice`, `SetTarget`, `SetSeed`, `Enable`, `Disable` |
 | Outputs | `OnRoll`, `OnRoll_N`, `OnSuccess`, `OnFailure`, `OnResult`, `OnNoResult` |
+
+------------------------------------------------
+
+## <img width="45" height="45" alt="LogicSwap" title="LogicSwap" src="https://raw.githubusercontent.com/ViciousSquid/Fio/4.0-RUST-REWRITE/wiki/images/logic_swap.png" /> LogicSwap
+
+*New in 4.0.* Holds a list of things in the map and of what each may become: other models, textures, cables or groups. It picks as Play starts and at every signal. Full reference: **[LogicSwap](https://github.com/ViciousSquid/Fio/wiki/LogicSwap)**.
+
+| | |
+| :--- | :--- |
+| Properties | `targets`, `looks`, `pick` (`one`), `on_play` (true), `no_repeat` (false), `unseen` (false), `disabled` (false) |
+| Inputs | `Swap`, `SwapTo`, `Next`, `Restore`, `Enable`, `Disable` |
+| Outputs | `OnSwapped`, `OnSwapped_N` |
 
 ------------------------------------------------
 

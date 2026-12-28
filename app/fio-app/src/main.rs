@@ -219,6 +219,8 @@ mod splash;
 mod split_screen;
 #[cfg(test)]
 mod start_up_tests;
+mod swap_guide;
+mod swap_pick;
 mod swap_ui;
 mod sysmon_ui;
 mod terrain_brush;
@@ -1080,6 +1082,7 @@ impl App {
                 self.next_spawn.take().as_deref(),
                 stores.as_ref().unwrap_or(&self.stores),
             );
+            self.sight_to_play();
             self.memory_to_play();
             self.nav_to_play();
             self.stream_play();

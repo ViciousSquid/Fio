@@ -2657,7 +2657,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             | Field::Tint { key, .. } => out.push(key),
             Field::Font => out.push("font"),
             Field::Swap => {
-                out.extend(["targets", "looks", "pick", "on_play", "no_repeat", "disabled"])
+                out.extend(["targets", "looks", "pick", "on_play", "no_repeat", "unseen", "disabled"])
             }
             Field::KeyValue => out.extend(["store_name", "persistent", "capacity", "initial_data"]),
             Field::SpawnFire | Field::SpawnMonster => out.push(SPAWNED),

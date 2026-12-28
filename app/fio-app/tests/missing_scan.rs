@@ -55,3 +55,18 @@ fn sounds_of_console_commands_are_looked_for() {
     let told: Vec<_> = found.iter().filter(|f| f.0.contains("no")).map(|(p, kind, by)| (p.as_str(), *kind, by[0].as_str())).collect();
     assert_eq!(told, [("assets/sounds/no_such_step.wav", "sound", "brush step"), ("assets/music/no such song.ogg", "music", "logiccommand 'say'")]);
 }
+
+#[test]
+fn every_look_of_a_logicswap_is_looked_for() {
+    let level = r#"{"brushes": [{"id": "b", "name": "step", "pos": [0, 0, 0], "size": [64, 64, 64]}],
+        "things": [{"type": "prop", "pos": [0, 0, 0], "properties": {"type": "prop", "id": "p", "model_path": "assets/models/WoodenCrate.obj"}},
+            {"type": "logic_swap", "pos": [0, 0, 0], "properties": {"type": "logic_swap", "id": "k", "name": "Theme", "targets": ["b", "p"],
+            "looks": [{"name": "A", "rows": []}, {"name": "B", "chance": 0, "rows": [
+                {"what": "model", "from": "", "to": "assets/models/no_such.obj"}, {"what": "texture", "from": "", "to": "no_such.png"}]}]}}]}"#;
+    let world = World::from_level(&fio_json::parse(level).unwrap()).unwrap();
+    let index = AssetIndex::scan(&fio_sim::assets::default_project_root());
+    let mut told: Vec<_> = wants(&world).look(&index, None, &Default::default()).into_iter().filter(|f| f.0.contains("no_such")).map(|f| format!("{}: {} for {}", f.1, f.0, f.2.join(", "))).collect();
+    told.sort();
+    told.dedup(); // (A texture is looked for as a model's and as a brush's.)
+    assert_eq!(told, ["model: assets/models/no_such.obj for logic_swap 'Theme'", "texture: assets/textures/no_such.png for logic_swap 'Theme'"]);
+}

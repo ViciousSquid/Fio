@@ -4,7 +4,7 @@ A map can look a little different each time it is played. An object in the map f
 
 DM_Retro does this. Its bunting hangs in one of three places, the seats change colour, the letters on the terminals change desks, and about one game in six every terminal is green.
 
-There is no panel for it in the editor yet: write it in the map file, as one more property of the object.
+It has no panel: write it in the map file, as one more property of the object. To do the same in the editor, and to change things during Play, use a [LogicSwap](https://github.com/ViciousSquid/Fio/wiki/LogicSwap).
 
 ### Sides
 

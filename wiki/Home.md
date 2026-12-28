@@ -35,7 +35,7 @@
 - [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) · [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera)
 - [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-Movers) · [Gravity Volumes](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes) · [Water](https://github.com/ViciousSquid/Fio/wiki/Water) · [Fog](https://github.com/ViciousSquid/Fio/wiki/Fog)
 - [Mirrors](https://github.com/ViciousSquid/Fio/wiki/Mirrors) · [Decals](https://github.com/ViciousSquid/Fio/wiki/Decals) · [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) · [Light Volumes and Cookies](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies) · [Reflection Probe](https://github.com/ViciousSquid/Fio/wiki/Reflection-Probe)
-- [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) · [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) · [LogicTimer](https://github.com/ViciousSquid/Fio/wiki/LogicTimer) · [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) · [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand)
+- [Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities) · [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState) · [LogicTimer](https://github.com/ViciousSquid/Fio/wiki/LogicTimer) · [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) · [LogicSwap](https://github.com/ViciousSquid/Fio/wiki/LogicSwap) · [LogicCommand](https://github.com/ViciousSquid/Fio/wiki/LogicCommand)
 
 ## Engine
 

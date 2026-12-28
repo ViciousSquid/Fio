@@ -557,6 +557,13 @@ impl Settings {
         self.write_text(&set_ini(&text, "Editor", "navigation_guide", py_bool(on)))
     }
 
+    /// `[Editor] swap_guide`, saved at once.
+    pub fn save_swap_guide(&mut self, on: bool) -> std::io::Result<()> {
+        self.prefs.swap_guide = on;
+        let text = read_file(&self.path)?;
+        self.write_text(&set_ini(&text, "Editor", "swap_guide", py_bool(on)))
+    }
+
     /// `[Editor] scout_in_play`, saved at once.
     pub fn save_scout_in_play(&mut self, on: bool) -> std::io::Result<()> {
         self.prefs.scout_in_play = on;

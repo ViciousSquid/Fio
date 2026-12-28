@@ -2435,6 +2435,36 @@ impl Scene {
         if let Some(t) = self.textures.as_mut() {
             crate::sprites::Sprites::precache(world, &self.looks, t);
         }
+        self.precache_swaps(world);
+    }
+
+    /// What a LogicSwap may bring at any moment.
+    fn precache_swaps(&mut self, world: &World) {
+        use fio_sim::swaps::File;
+        let files = fio_sim::swaps::files(world);
+        let (mut textures, mut decals) = (Vec::new(), Vec::new());
+        for file in files.into_iter().flat_map(|(_, files)| files) {
+            match file {
+                File::Model(path) => {
+                    if let Some(m) = self.models.as_mut() {
+                        m.cache.request(&path);
+                    }
+                }
+                File::Texture(name) => textures.push(name),
+                File::Decal(name) => {
+                    let name = name.rsplit(['/', '\\']).next();
+                    decals.push(name.unwrap_or_default().to_string());
+                }
+                // (Read with its model.)
+                File::Skin(_) => {}
+            }
+        }
+        if let Some(t) = self.textures.as_mut() {
+            t.preload(textures.iter().map(String::as_str));
+            if !decals.is_empty() {
+                self.placed.precache(decals, t);
+            }
+        }
     }
 
     /// What is still loading, in words, and how much of it has come (0 to

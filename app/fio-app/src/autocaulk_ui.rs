@@ -107,11 +107,17 @@ enum Want {
 }
 
 /// The textures of the map's brushes that are seen through.
-fn see_through(ed: &Editor, textures: &mut Textures) -> std::collections::HashSet<String> {
+pub(crate) fn see_through(ed: &Editor, textures: &mut Textures) -> std::collections::HashSet<String> {
     let mut names: Vec<String> = Vec::new();
     for rec in &ed.world.brushes.records {
         names.extend(fio_geometry::faces::face_textures(rec));
     }
+    // And those a LogicSwap may give them.
+    let files = fio_sim::swaps::files(&ed.world).into_iter().flat_map(|(_, files)| files);
+    names.extend(files.filter_map(|f| match f {
+        fio_sim::swaps::File::Texture(name) => Some(name),
+        _ => None,
+    }));
     names.sort_unstable();
     names.dedup();
     names.into_iter().filter(|n| textures.has_holes(n)).collect()

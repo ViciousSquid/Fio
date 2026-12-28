@@ -3,6 +3,8 @@
 //! suggestions that says what is most useful next. All of it is judged from
 //! the map and its navigation as they are now; nothing is kept.
 
+use std::cmp::Ordering;
+
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, Ui};
 use fio_editor::paths::PathKind;
 use fio_nav::suggest::Kind;
@@ -120,13 +122,89 @@ impl Has {
     }
 }
 
-fn small(ui: &Ui) -> FontId {
+pub(crate) fn small(ui: &Ui) -> FontId {
     let f = qt::font(ui);
     FontId::new(f.size - 1.0, f.family)
 }
 
+/// A step of a guide.
+pub(crate) struct StepRow<'a> {
+    pub number: u8,
+    /// Whether it is done (less), is the next, or comes later.
+    pub state: Ordering,
+    pub title: &'a str,
+    /// What its button says; empty: it has none.
+    pub word: &'a str,
+    pub about: &'a str,
+}
+
+/// A step, with its button if it is the next, and `more` under that one.
+/// Whether the button is clicked, and where it is.
+pub(crate) fn guide_step(ui: &mut Ui, salt: &str, row: StepRow<'_>, more: impl FnOnce(&mut Ui)) -> (bool, Option<Rect>) {
+    let StepRow { number, state, title, word, about } = row;
+    let (f, text) = (small(ui), qt::p().text);
+    let mine = state == Ordering::Equal;
+    let top = ui.cursor().min;
+    let back = ui.painter().add(egui::Shape::Noop);
+    ui.add_space(2.0);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+    let c = pos2(r.min.x + 18.0, r.center().y);
+    let p = ui.painter();
+    if state == Ordering::Less {
+        p.circle_filled(c, 9.0, TICK);
+        let pen = Stroke::new(2.0, Color32::WHITE);
+        p.line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.5)], pen);
+        p.line_segment([c + vec2(-1.0, 3.5), c + vec2(4.5, -3.5)], pen);
+    } else {
+        p.circle_filled(c, 9.0, if mine { ON } else { BUTTON });
+        p.text(c, Align2::CENTER_CENTER, number.to_string(), f.clone(), if mine { Color32::WHITE } else { DIM });
+    }
+    let end = p.text(pos2(r.min.x + 34.0, c.y), Align2::LEFT_CENTER, title, qt::bold(ui), if mine { text } else { DIM }).right();
+    let (mut wide, mut clicked, mut at) = (0.0, false, None);
+    if mine && !word.is_empty() {
+        let b = Button { text: word, high: 24.0, fill: ON, ink: Color32::WHITE, ..Default::default() };
+        wide = b.wide(ui);
+        let r = Rect::from_min_size(pos2(r.max.x - 8.0 - wide, r.min.y), vec2(wide, 24.0));
+        clicked = b.show(ui, r, ui.scope_id().with((salt, word))).clicked();
+        at = Some(r);
+    }
+    // (One that is not next is a single line, where that has room.)
+    let g = ui.painter().layout_no_wrap(about.into(), f.clone(), DIM);
+    if !mine && end + 10.0 + g.size().x <= r.max.x - 8.0 {
+        ui.painter().galley(pos2(end + 10.0, c.y - g.size().y * 0.5), g, DIM);
+        ui.add_space(3.0);
+        return (clicked, at);
+    }
+    // (Its words go under the button where they are short of room.)
+    let beside = ui.available_width() > 380.0;
+    if wide > 0.0 && !beside {
+        ui.add_space(5.0);
+    }
+    say(ui, 34.0, if beside && wide > 0.0 { wide + 16.0 } else { 8.0 }, about, f, DIM);
+    if mine {
+        more(ui);
+    }
+    ui.add_space(3.0);
+    if mine {
+        let r = Rect::from_min_max(top, pos2(top.x + ui.available_width(), ui.cursor().min.y));
+        ui.painter().set(back, egui::Shape::rect_filled(r, 2.0, Color32::from_rgb(0x26, 0x26, 0x26)));
+        ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, ON);
+    }
+    (clicked, at)
+}
+
+/// The "?" of a guide, its right edge at `at`.
+pub(crate) fn help_at(ui: &Ui, at: egui::Pos2, on: bool, id: egui::Id, tip: &str) -> (bool, Rect) {
+    let r = Rect::from_min_size(pos2(at.x - 22.0, at.y - 11.0), vec2(22.0, 22.0));
+    let resp = ui.interact(r, id, Sense::click());
+    ui.painter().rect_filled(r, 2.0, if on { ON } else { BUTTON });
+    let ink = if on || resp.hovered() { Color32::WHITE } else { DIM };
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, "?", qt::bold(ui), ink);
+    (resp.on_hover_text(tip).clicked(), r)
+}
+
 /// A paragraph `x` in from the left, `right` short of the right edge.
-fn say(ui: &mut Ui, x: f32, right: f32, text: &str, f: FontId, c: Color32) {
+pub(crate) fn say(ui: &mut Ui, x: f32, right: f32, text: &str, f: FontId, c: Color32) {
     let w = ui.available_width();
     let g = ui.painter().layout(text.into(), f, c, (w - x - right).max(60.0));
     let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y), Sense::hover());
@@ -164,15 +242,11 @@ impl App {
     /// The "?" in the title bar, its right edge at `at`: whether it is
     /// clicked, and its left edge.
     pub(crate) fn nav_help_button(&mut self, ui: &Ui, at: egui::Pos2) -> (bool, f32) {
-        let r = Rect::from_min_size(pos2(at.x - 22.0, at.y - 11.0), vec2(22.0, 22.0));
+        let tip = "Start here: how navigation is made";
+        let (clicked, r) = help_at(ui, at, self.ui.nav.guide, ui.scope_id().with("nav-help"), tip);
         #[cfg(test)]
         self.ui.nav.places.insert("help".into(), r);
-        let resp = ui.interact(r, ui.scope_id().with("nav-help"), Sense::click());
-        let on = self.ui.nav.guide;
-        ui.painter().rect_filled(r, 2.0, if on { ON } else { BUTTON });
-        let ink = if on || resp.hovered() { Color32::WHITE } else { DIM };
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, "?", qt::bold(ui), ink);
-        (resp.on_hover_text("Start here: how navigation is made").clicked(), r.min.x)
+        (clicked, r.min.x)
     }
 
     /// "Start here", in the suggestions' place.
@@ -193,48 +267,11 @@ impl App {
             (Step::Try, "Try it", "Test route", "Click two places to see the way a monster would take."),
         ];
         for (step, title, word, about) in steps {
-            let mine = step == next;
-            let top = ui.cursor().min;
-            let back = ui.painter().add(egui::Shape::Noop);
-            ui.add_space(2.0);
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
-            let c = pos2(r.min.x + 18.0, r.center().y);
-            let p = ui.painter();
-            if step < next {
-                p.circle_filled(c, 9.0, TICK);
-                let pen = Stroke::new(2.0, Color32::WHITE);
-                p.line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.5)], pen);
-                p.line_segment([c + vec2(-1.0, 3.5), c + vec2(4.5, -3.5)], pen);
-            } else {
-                p.circle_filled(c, 9.0, if mine { ON } else { BUTTON });
-                p.text(c, Align2::CENTER_CENTER, (step as u8).to_string(), f.clone(), if mine { Color32::WHITE } else { DIM });
-            }
-            let end = p.text(pos2(r.min.x + 34.0, c.y), Align2::LEFT_CENTER, title, qt::bold(ui), if mine { text } else { DIM }).right();
-            let mut wide = 0.0;
-            if mine {
-                let b = Button { text: word, high: 24.0, fill: ON, ink: Color32::WHITE, ..Default::default() };
-                wide = b.wide(ui);
-                let at = Rect::from_min_size(pos2(r.max.x - 8.0 - wide, r.min.y), vec2(wide, 24.0));
-                #[cfg(test)]
-                self.ui.nav.places.insert(format!("step {word}"), at);
-                if b.show(ui, at, ui.scope_id().with(("nav-step", word))).clicked() {
-                    self.nav_do_step(step);
+            let row = StepRow { number: step as u8, state: step.cmp(&next), title, word, about };
+            let shown = guide_step(ui, "nav-step", row, |ui| {
+                if step != Step::Walk {
+                    return;
                 }
-            }
-            // (One that is not next is a single line, where that has room.)
-            let g = ui.painter().layout_no_wrap(about.into(), f.clone(), DIM);
-            if !mine && end + 10.0 + g.size().x <= r.max.x - 8.0 {
-                ui.painter().galley(pos2(end + 10.0, c.y - g.size().y * 0.5), g, DIM);
-                ui.add_space(3.0);
-                continue;
-            }
-            // (Its words go under the button where they are short of room.)
-            let beside = ui.available_width() > 380.0;
-            if mine && !beside {
-                ui.add_space(5.0);
-            }
-            say(ui, 34.0, if beside && mine { wide + 16.0 } else { 8.0 }, about, f.clone(), DIM);
-            if mine && step == Step::Walk {
                 ui.add_space(3.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
                 let end = ui.painter().text(pos2(r.min.x + 34.0, r.center().y), Align2::LEFT_CENTER, "Or:", f.clone(), DIM).right();
@@ -249,12 +286,11 @@ impl App {
                     self.nav_guided_mesh();
                     self.ui.nav.tool = Tool::AddNode;
                 }
-            }
-            ui.add_space(3.0);
-            if mine {
-                let r = Rect::from_min_max(top, pos2(top.x + ui.available_width(), ui.cursor().min.y));
-                ui.painter().set(back, egui::Shape::rect_filled(r, 2.0, Color32::from_rgb(0x26, 0x26, 0x26)));
-                ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, ON);
+            });
+            #[cfg(test)]
+            self.ui.nav.places.extend(shown.1.map(|r| (format!("step {word}"), r)));
+            if shown.0 {
+                self.nav_do_step(step);
             }
         }
         ui.add_space(3.0);

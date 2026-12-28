@@ -432,11 +432,33 @@ fn effect(props: &Map, out: &mut Wants, who: &dyn Fn() -> String) {
     }
 }
 
+/// What a LogicSwap's looks bring, whichever is picked (Rust only).
+fn swaps(w: &World, out: &mut Wants) {
+    use fio_sim::swaps::File;
+    for (h, files) in fio_sim::swaps::files(w) {
+        let Some(r) = w.things.row(h) else { continue };
+        let who = &|| who_of(w, r);
+        for file in files {
+            match file {
+                File::Model(path) => out.add(Look::Model(path), who),
+                File::Skin(name) => out.add(Look::ModelTexture(name), who),
+                File::Texture(name) => out.texture(&name, "textures", who),
+                File::Decal(name) => {
+                    let name = name.replace('\\', "/");
+                    let name = name.rsplit('/').next().unwrap_or_default();
+                    out.add(Look::Decal(name.to_string()), who);
+                }
+            }
+        }
+    }
+}
+
 /// Everything `w` and the engine name.
 pub fn wants(w: &World) -> Wants {
     let mut out = Wants::default();
     brushes(w, &mut out);
     things(w, &mut out);
+    swaps(w, &mut out);
     let items = fio_sim::items::ItemRegistry::from_level(w.level_value("items"));
     for slot in 0..fio_sim::items::ITEM_IDS.len() {
         let Some(item) = items.by_slot(slot) else {

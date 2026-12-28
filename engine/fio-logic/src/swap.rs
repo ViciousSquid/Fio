@@ -16,6 +16,8 @@ pub const SWAP: &str = "logic_swap";
 pub const LOOK: &str = "_look";
 /// Where each target has a look of its own: each one's, -1 as made.
 pub const LOOKS: &str = "_looks";
+/// The looks they are to have once nobody sees them change.
+pub const WAITS: &str = "_waits";
 /// Looks past these have no output of their own.
 const MOST_OUTPUTS: usize = 50;
 
@@ -98,6 +100,8 @@ pub struct Swap {
     pub looks: Vec<Look>,
     pub pick: Pick,
     pub no_repeat: bool,
+    /// In play it changes only what nobody sees.
+    pub unseen: bool,
 }
 
 fn text(m: &Map, key: &str) -> String {
@@ -131,7 +135,7 @@ impl Row {
     }
 
     /// Whether it says what to put there.
-    fn is_whole(&self) -> bool {
+    pub fn is_whole(&self) -> bool {
         match self.what {
             What::Texture => !self.to.is_empty() && !is_tool(&self.to),
             What::Cable => !self.to.is_empty() || self.colour.is_some(),
@@ -170,6 +174,7 @@ impl Swap {
                 _ => Pick::One,
             },
             no_repeat: props.get("no_repeat").is_some_and(Value::truthy),
+            unseen: props.get("unseen").is_some_and(Value::truthy),
         }
     }
 
@@ -402,31 +407,44 @@ impl Swap {
 
     /// The looks of its `count` targets, as `props` has them written.
     pub fn now(&self, props: &Map, count: usize) -> Vec<Option<usize>> {
-        let look = |v: &Value| {
-            let i = usize::try_from(v.as_i64()?).ok()?;
-            (i < self.looks.len()).then_some(i)
-        };
         match self.pick {
-            Pick::One => vec![props.get(LOOK).and_then(look); count],
-            _ => {
-                let all = list(props, LOOKS);
-                (0..count).map(|i| look(all.get(i)?)).collect()
-            }
+            Pick::One => vec![props.get(LOOK).and_then(|v| self.look(v)); count],
+            _ => self.each(list(props, LOOKS), count),
         }
+    }
+
+    fn look(&self, v: &Value) -> Option<usize> {
+        let i = usize::try_from(v.as_i64()?).ok()?;
+        (i < self.looks.len()).then_some(i)
+    }
+
+    fn each(&self, all: &[Value], count: usize) -> Vec<Option<usize>> {
+        (0..count).map(|i| self.look(all.get(i)?)).collect()
+    }
+
+    /// The looks its targets wait for, if they do ([`WAITS`]).
+    pub fn waits(&self, props: &Map, count: usize) -> Option<Vec<Option<usize>>> {
+        let all = props.get(WAITS)?.as_array()?;
+        Some(self.each(all, count))
     }
 
     /// The key that has the looks `now` of its targets, and how.
     pub fn written(&self, now: &[Option<usize>]) -> (&'static str, Option<Value>) {
         let made = now.iter().all(Option::is_none);
-        let int = |i: &Option<usize>| Value::Int(i.map_or(-1, |i| i as i64));
         match self.pick {
-            Pick::One => (LOOK, now.first().filter(|_| !made).map(int)),
-            _ => (
-                LOOKS,
-                (!made).then(|| Value::Array(now.iter().map(int).collect())),
-            ),
+            Pick::One => (LOOK, now.first().filter(|_| !made).map(number)),
+            _ => (LOOKS, (!made).then(|| numbers(now))),
         }
     }
+}
+
+fn number(look: &Option<usize>) -> Value {
+    Value::Int(look.map_or(-1, |i| i as i64))
+}
+
+/// Looks as they are written: from 0, and -1 for as made.
+pub fn numbers(looks: &[Option<usize>]) -> Value {
+    Value::Array(looks.iter().map(number).collect())
 }
 
 /// Whether `when` is so. A key that is not there makes nothing so, and

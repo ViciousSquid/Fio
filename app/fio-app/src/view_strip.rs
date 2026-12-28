@@ -31,6 +31,8 @@ enum Act {
     Cut,
     Again,
     Leave,
+    /// A LogicSwap's targets are picked in the views, or no more.
+    Pick(bool),
 }
 
 struct Button {
@@ -126,6 +128,14 @@ impl App {
                 gizmo(GizmoMode::Scale, "Stretch it by the handles in the 3D view (R goes round the three)"),
             ],
         }];
+        if self.swap_selected().is_some() {
+            let on = self.swap_picking().is_some();
+            groups.push(Group {
+                colour: SHAPE,
+                lead: None,
+                buttons: vec![Button { text: "Pick targets", icon: None, on, tip: "Click the things that this LogicSwap changes, here or in a 2D view:\neach is a target then, and at another click no more. Esc ends it", act: Act::Pick(!on) }],
+            });
+        }
         if brushes > 0 {
             groups.push(Group {
                 colour: TOOLS,
@@ -271,6 +281,7 @@ impl App {
             Act::Keep(k) => self.edit(Command::KeepClip(k)),
             Act::Cut => self.edit(Command::ApplyClip { split: false }),
             Act::Again => self.edit(Command::ClearClip),
+            Act::Pick(on) => self.swap_pick(on),
             Act::Leave => self.edit(Command::SetClipMode(false)),
         }
     }

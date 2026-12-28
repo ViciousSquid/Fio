@@ -23,24 +23,38 @@ pub(crate) struct SwapPage {
     /// The edit of the map it was read at.
     read_at: Option<u64>,
     /// Each target: its UUID and what it is called; none that is gone.
-    targets: Vec<(String, Option<String>)>,
-    uses: Uses,
+    pub(crate) targets: Vec<(String, Option<String>)>,
+    pub(crate) uses: Uses,
     /// The map's visgroups: UUID, name.
     groups: Vec<(String, String)>,
     /// Those selected beside it that are no targets yet.
-    others: usize,
+    pub(crate) others: usize,
+    /// They are picked in the views now.
+    picking: bool,
+    /// Something in the map is wired to it, and the names LogicStates have.
+    pub(crate) wired: bool,
+    pub(crate) stores: Vec<String>,
+    /// "Start here" is asked for; it opens by itself.
+    pub(crate) guide: bool,
+    pub(crate) guide_itself: bool,
     /// What the 3D view shows of it, and whether Play begins with that roll.
-    preview: Option<Preview>,
+    pub(crate) preview: Option<Preview>,
     locked: bool,
-    action: Option<Action>,
+    pub(crate) action: Option<Action>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Action {
+pub(crate) enum Action {
+    /// Targets are picked in the views from here on, or no more.
+    Pick(bool),
     AddSelected,
     SelectTargets,
     Select(String),
     Show(Option<Preview>),
+    /// The next look that replaces something.
+    Next,
+    Guide(bool),
+    Never(bool),
     Roll,
     Lock(bool),
 }
@@ -53,6 +67,10 @@ pub(crate) struct SwapView {
     /// for it.
     read: Option<(Handle, Preview, [u64; 4])>,
     changed: Vec<ObjectRef>,
+    /// The "?" of the page.
+    guide: bool,
+    /// The LogicSwap whose targets are picked in the views (`swap_pick`).
+    pub(crate) picks: Option<Handle>,
 }
 
 /// How high a row's controls are, and how long the arrow between them.
@@ -61,7 +79,7 @@ const ARROW: f32 = 14.0;
 
 const PICTURES: &[&str] = &["png", "jpg", "jpeg", "bmp", "webp", "gif", "tga"];
 
-fn name_of(world: &World, o: ObjectRef) -> String {
+pub(crate) fn name_of(world: &World, o: ObjectRef) -> String {
     let (p, kind) = match o {
         ObjectRef::Brush(h) => (world.brushes.record(h), "Brush"),
         ObjectRef::Thing(h) => {
@@ -83,8 +101,33 @@ fn name_of(world: &World, o: ObjectRef) -> String {
     }
 }
 
+/// Whether an object's wire, or a console command, leads to the LogicSwap
+/// whose record is `own`.
+fn is_wired(world: &World, own: &Map) -> bool {
+    let (id, name) = (text(own, "id"), text(own, "name"));
+    let is = |to: &str| !to.is_empty() && (to == id || to == name);
+    let leads = |c: &Value| {
+        let to = |k: &str| c.get(k).map(py_str).is_some_and(|to| is(to.trim()));
+        to("target") || to("target_id")
+    };
+    let brushes = world.brushes.records.iter();
+    let io = brushes.filter_map(|r| r.get("io_connections")?.as_array());
+    let low = name.to_lowercase();
+    let told = |p: &Map| !low.is_empty() && text(p, "command").to_lowercase().contains(&low);
+    io.flatten().any(leads)
+        || world.things.io.iter().any(|io| io.iter().any(leads))
+        || world.things.props.iter().any(told)
+}
+
+/// What conditions may name a LogicState by.
+fn stores(world: &World) -> Vec<String> {
+    let rows = world.things.of_kind(Kind::LogicState);
+    let names = |r: usize| ["name", "store_name"].map(|k| text(&world.things.props[r], k));
+    rows.flat_map(names).filter(|n| !n.is_empty()).collect()
+}
+
 /// A file as the page writes it: without its folders and ending.
-fn stem(path: &str) -> &str {
+pub(crate) fn stem(path: &str) -> &str {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
@@ -132,6 +175,7 @@ fn arrow(ui: &mut egui::Ui, enabled: bool, right: bool, tip: &str) -> bool {
 
 /// The page of a LogicSwap.
 pub(crate) fn draw(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
+    crate::swap_guide::draw(ui, enabled, b, &mut st.swap);
     crate::props_ui::section(ui, "Targets");
     targets(ui, enabled, b, st);
     crate::props_ui::section(ui, "In the 3D view");
@@ -146,7 +190,7 @@ fn targets(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
     let page = &mut st.swap;
     let mut gone = None;
     if page.targets.is_empty() {
-        ui.label("None yet. Ctrl+click what is to be swapped, then press Add selected.");
+        ui.label("None yet. Press Pick targets, and click things in a view.");
     } else {
         let high = ui.text_style_height(&egui::TextStyle::Body).max(20.0);
         let (list, action) = (&page.targets, &mut page.action);
@@ -179,6 +223,11 @@ fn targets(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
             });
     }
     ui.horizontal_wrapped(|ui| {
+        let pick = egui::Button::new("Pick targets").selected(page.picking);
+        let tip = "Click things in the 3D view or a 2D view: each is a target then, and at another click no more. Esc ends it.";
+        if ui.add_enabled(enabled, pick).on_hover_text(tip).clicked() {
+            page.action = Some(Action::Pick(!page.picking));
+        }
         let add = format!("Add selected ({})", page.others);
         let tip = "What is selected beside this LogicSwap becomes a target too: Props, brushes, decals and cable nodes.";
         if ui
@@ -614,6 +663,13 @@ fn in_play(ui: &mut egui::Ui, enabled: bool, b: &mut Map, _: &mut FormState) {
             "Swap never picks the look there is already, in one Play.",
         ),
         (
+            "unseen",
+            "Only when nobody's looking",
+            false,
+            "During Play it picks a look at once, and waits. When no player can see any of the \
+             targets, they all change together.",
+        ),
+        (
             "disabled",
             "Disabled",
             false,
@@ -632,6 +688,19 @@ fn in_play(ui: &mut egui::Ui, enabled: bool, b: &mut Map, _: &mut FormState) {
 }
 
 impl App {
+    /// What a LogicSwap that goes by what players see has to know of the map.
+    pub(crate) fn sight_to_play(&mut self) {
+        let Some(s) = self.session.as_mut() else {
+            return;
+        };
+        if !fio_sim::swaps::ask_sight(&self.ed.world) {
+            return;
+        }
+        if let Some(t) = self.scene.textures.as_mut() {
+            s.see_through_textures = crate::autocaulk_ui::see_through(&self.ed, t);
+        }
+    }
+
     /// What the page of the LogicSwap `h` shows, before it is drawn.
     pub(crate) fn swap_page(&mut self, h: Handle) {
         let w = &self.ed.world;
@@ -646,6 +715,8 @@ impl App {
             let groups = groups.unwrap_or_default().into_iter();
             page.groups = groups.map(|g| (g.id, g.name)).collect();
             page.uses = uses(w, &ids);
+            page.wired = is_wired(w, &w.things.props[r]);
+            page.stores = stores(w);
             page.targets = (ids.into_iter())
                 .map(|id| {
                     let group = page.groups.iter().find(|g| g.0 == id);
@@ -664,6 +735,9 @@ impl App {
         let has: Vec<Option<ObjectRef>> = page.targets.iter().map(|t| w.lookup_id(&t.0)).collect();
         let new = self.ed.swappable(&others).into_iter();
         page.others = new.filter(|o| !has.contains(&Some(*o))).count();
+        page.guide = self.ui.swap.guide;
+        page.picking = self.ui.swap.picks == Some(h);
+        page.guide_itself = self.ui.settings.prefs.swap_guide;
         page.preview = self.ui.swap.on.filter(|on| on.0 == h).map(|on| on.1);
         page.locked = match (page.preview, self.dice.seeding) {
             (Some(Preview::Roll(seed)), Seeding::Fixed(now)) => seed == now,
@@ -681,6 +755,13 @@ impl App {
             all.filter_map(|t| app.ed.world.lookup_id(&t.0)).collect()
         };
         match action {
+            Action::Pick(on) => {
+                if on && self.ed.selection != [ObjectRef::Thing(h)] {
+                    self.edit(Command::Select(vec![ObjectRef::Thing(h)]));
+                    self.sim_home();
+                }
+                self.swap_pick(on);
+            }
             Action::AddSelected => {
                 let mut all = self.ed.selection.clone();
                 // (Another LogicSwap that is selected is not the one.)
@@ -695,6 +776,17 @@ impl App {
                 }
             }
             Action::Show(what) => self.ui.swap.on = what.map(|w| (h, w)),
+            Action::Next => {
+                let looks = self.page.brush.as_ref().map(|b| Swap::of(b).looks);
+                let has = |l: &fio_logic::swap::Look| l.rows.iter().any(|r| r.is_whole());
+                let at = looks.and_then(|l| l.iter().position(has));
+                self.ui.swap.on = at.map(|i| (h, Preview::Look(i)));
+            }
+            Action::Guide(on) => self.ui.swap.guide = on,
+            Action::Never(never) => {
+                self.ui.swap.guide = !never;
+                self.swap_guide_itself(!never);
+            }
             Action::Roll => {
                 let seed = fio_dice::fresh_seed();
                 self.ui.swap.on = Some((h, Preview::Roll(seed)));
@@ -708,6 +800,12 @@ impl App {
                     };
                 }
             }
+        }
+    }
+
+    fn swap_guide_itself(&mut self, on: bool) {
+        if let Err(e) = self.ui.settings.save_swap_guide(on) {
+            self.ui.status = format!("Settings not saved: {e}");
         }
     }
 
@@ -894,5 +992,31 @@ mod tests {
         undo(&mut a);
         frame(&mut a);
         assert_eq!(a.page.form.swap.targets.len(), 1);
+    }
+
+    #[test]
+    fn targets_are_picked_one_click_each() {
+        let mut a = made("swap-pick");
+        a.edit_now(Command::SwapThese(vec![thing(&a, "d1")]));
+        let swap = a.ed.selection[0];
+        let ObjectRef::Thing(h) = swap else { panic!() };
+        frame(&mut a);
+        press(&mut a, Action::Pick(true));
+        assert_eq!(a.swap_picking(), Some(h));
+        let (one, two) = (thing(&a, "d1"), thing(&a, "d2"));
+        let mut click = |a: &mut App, o| {
+            a.swap_pick_at(h, o);
+            a.sim_home();
+            frame(a);
+            let page = a.page.form.swap.targets.iter();
+            page.map(|t| t.0.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(click(&mut a, two), ["t-d1", "t-d2"]);
+        assert_eq!(click(&mut a, one), ["t-d2"]);
+        assert_eq!(a.swap_picking(), Some(h), "it goes on");
+        undo(&mut a);
+        assert_eq!(click(&mut a, two), ["t-d1"]);
+        a.edit_now(Command::Select(vec![one]));
+        assert_eq!(a.swap_picking(), None);
     }
 }

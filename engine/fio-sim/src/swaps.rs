@@ -15,7 +15,7 @@ use fio_json::{Map, Value};
 use fio_logic::groups::{visgroups_from_json, Visgroup};
 use fio_logic::manager::{set_authored_flag, EntityRef, IoManager};
 use fio_logic::pystr::py_str;
-use fio_logic::swap::{output_of, Pick, Swap, LOOK, LOOKS};
+use fio_logic::swap::{numbers, output_of, Pick, Swap, LOOK, LOOKS, WAITS};
 use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::assets::Assets;
@@ -24,7 +24,8 @@ use crate::io_host::Host;
 use crate::model_cache::Want;
 use crate::model_collision::model_world_box;
 use crate::obj_bounds::model_file_path;
-use crate::session::PlaySession;
+use crate::session::{parts, PlaySession};
+use crate::unseen::Bounds;
 use crate::writes::{StopPolicy, WriteLog};
 
 /// What has a look of its own.
@@ -392,11 +393,15 @@ impl Host<'_> {
         input: &str,
         parameter: &str,
     ) -> Result<(), String> {
+        let of = self.index.thing_handle(target);
         if matches!(input, "enable" | "disable") {
             set_authored_flag(self, target, "disabled", input == "disable");
+            if let Some(h) = of.filter(|_| input == "disable") {
+                self.swap_waits(h, None);
+            }
             return Ok(());
         }
-        let Some(h) = self.index.thing_handle(target) else {
+        let Some(h) = of else {
             return Ok(());
         };
         self.writes.flush(self.world);
@@ -433,12 +438,42 @@ impl Host<'_> {
         };
         // (Nothing can be picked: all stays as it is.)
         let none = |looks: &[Option<usize>]| looks.iter().all(Option::is_none);
-        if none(&now) && (input != "restore" || none(&was)) {
+        if none(&now) && input != "restore" {
             return Ok(());
         }
+        if swap.unseen {
+            self.swap_waits(h, Some(&now));
+        } else if !none(&now) || !none(&was) {
+            self.swap_now(io, h, &swap, &slots, &now);
+        }
+        Ok(())
+    }
+
+    /// The LogicSwap `h` gives its targets these looks once nobody sees it;
+    /// none: it waits no more.
+    fn swap_waits(&mut self, h: Handle, looks: Option<&[Option<usize>]>) {
+        self.state.swaps_waiting.retain(|w| w.0 != h);
+        if looks.is_some() {
+            self.state.swaps_waiting.push((h, 0));
+        }
+        let own = props(self.world, ObjectRef::Thing(h));
+        if looks.is_some() || own.is_some_and(|p| p.contains_key(WAITS)) {
+            let to = vec![(WAITS, looks.map(numbers))];
+            write(self.world, self.writes, ObjectRef::Thing(h), to);
+        }
+    }
+
+    fn swap_now(
+        &mut self,
+        io: &mut IoManager,
+        h: Handle,
+        swap: &Swap,
+        slots: &[Slot],
+        now: &[Option<usize>],
+    ) {
         let groups = Some(&self.index.visgroups[..]);
-        let done = apply(self.world, self.writes, &swap, &slots, &now, groups);
-        note(self.world, self.writes, h, &swap, &now);
+        let done = apply(self.world, self.writes, swap, slots, now, groups);
+        note(self.world, self.writes, h, swap, now);
         self.state.things_touched = true;
         self.state.swapped.extend(done.models);
         for (o, is) in done.shown {
@@ -448,9 +483,71 @@ impl Host<'_> {
                 ObjectRef::Thing(_) => {}
             }
         }
-        say(io, self, h, &swap, &now);
-        Ok(())
+        say(io, self, h, swap, now);
     }
+}
+
+/// Whether some LogicSwap of `world` goes by what players see: it wants
+/// [`PlaySession::see_through_textures`].
+pub fn ask_sight(world: &World) -> bool {
+    let of = |h| props(world, ObjectRef::Thing(h));
+    (all(world).into_iter().filter_map(of)).any(|p| truthy(p, "unseen", false))
+}
+
+/// A LogicSwap that waits looks whether it is seen every so many ticks.
+const LOOK_EVERY: u64 = 6;
+
+/// A file that a look may bring, by where it is looked for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum File {
+    Model(String),
+    /// Another texture for a model.
+    Skin(String),
+    /// Of a brush's face or a cable.
+    Texture(String),
+    Decal(String),
+}
+
+/// What the looks of each LogicSwap of `world` may bring, whatever is picked.
+pub fn files(world: &World) -> Vec<(Handle, Vec<File>)> {
+    let swaps = all(world);
+    if swaps.is_empty() {
+        return Vec::new();
+    }
+    let groups = world.level_value("visgroups").map(visgroups_from_json);
+    let groups = groups.unwrap_or_default();
+    let mut out = Vec::new();
+    for h in swaps {
+        let swap = props(world, ObjectRef::Thing(h)).map(Swap::of);
+        let swap = swap.unwrap_or_default();
+        let (models, textures) = swap.files();
+        let mut kinds: Vec<&str> = Vec::new();
+        for slot in slots(world, &groups, &swap) {
+            if let Slot::Object(o) = slot {
+                let kind = kind(world, o);
+                if !kinds.contains(&kind) {
+                    kinds.push(kind);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        for kind in kinds {
+            let (more, of): (_, fn(String) -> File) = match kind {
+                "brush" | "pathnode" => (&textures, File::Texture),
+                "decal" => (&textures, File::Decal),
+                "prop" | "propphysics" => {
+                    files.extend(models.iter().map(|m| File::Model(m.to_string())));
+                    (&textures, File::Skin)
+                }
+                _ => continue,
+            };
+            files.extend(more.iter().map(|t| of(t.to_string())));
+        }
+        let mut seen = HashSet::new();
+        files.retain(|f| seen.insert(f.clone()));
+        out.push((h, files));
+    }
+    out
 }
 
 /// What the looks of `world` may give its props to collide as: read ahead,
@@ -488,6 +585,17 @@ pub(crate) fn models_wanted(world: &World) -> Vec<Want> {
 
 type Box3 = ([f64; 3], [f64; 3]);
 
+/// The box of a model with these `bounds` where the prop `rec` is.
+fn world_box(rec: &Map, pos: [f64; 3], bounds: Option<&Box3>) -> Box3 {
+    let scale = match rec.get("scale") {
+        Some(v @ Value::Array(_)) => v.as_vec3(),
+        Some(v) => v.as_f64().map(|s| [s; 3]),
+        None => None,
+    };
+    let turn = rec.get("rotation").and_then(Value::as_vec3);
+    model_world_box(bounds, pos, turn, scale.unwrap_or([1.0; 3]))
+}
+
 /// How deep two boxes (a middle and a size) are in one another, the least of
 /// the three ways: none where they are apart.
 fn depth(a: &Box3, b: &Box3) -> f64 {
@@ -496,6 +604,121 @@ fn depth(a: &Box3, b: &Box3) -> f64 {
 }
 
 impl PlaySession {
+    /// The LogicSwaps that wait for nobody to look: each changes all it has
+    /// to at once, when no player sees any of it.
+    pub(crate) fn swap_unseen(&mut self, world: &mut World) {
+        let waiting = &self.gameplay.state.swaps_waiting;
+        if waiting.is_empty() || !self.ticks.is_multiple_of(LOOK_EVERY) {
+            return;
+        }
+        fio_prof::scope!("unseen swaps");
+        let waiting = waiting.clone();
+        self.write_log.flush(world);
+        let eyes = self.all_eyes();
+        for (h, last) in waiting {
+            let own = props(world, ObjectRef::Thing(h));
+            let swap = own.map(Swap::of).unwrap_or_default();
+            let slots = slots(world, &self.index.visgroups, &swap);
+            let looks = own.and_then(|p| swap.waits(p, slots.len().max(1)));
+            if let Some(looks) = &looks {
+                let log = &self.write_log;
+                let made = |o: ObjectRef, k: &str| log.authored_value(world, o, k).cloned();
+                let groups = Some(&self.index.visgroups[..]);
+                let changes = plan(world, &made, &swap, &slots, looks, groups);
+                // (What was seen last is looked at first.)
+                let n = changes.len();
+                let seen = (0..n).map(|i| (i + last) % n).find(|&i| {
+                    let boxes = self.boxes_of(world, &changes[i]);
+                    boxes.iter().any(|b| self.is_seen(world, &eyes, b))
+                });
+                if let Some(i) = seen {
+                    let waiting = self.gameplay.state.swaps_waiting.iter_mut();
+                    waiting.filter(|w| w.0 == h).for_each(|w| w.1 = i);
+                    continue;
+                }
+            }
+            let state = &mut self.gameplay.state;
+            let mut host = Host::new(parts!(self, world), state);
+            host.swap_waits(h, None);
+            if let Some(looks) = looks {
+                host.swap_now(&mut self.gameplay.io, h, &swap, &slots, &looks);
+            }
+        }
+    }
+
+    /// Where an object is, and will be with what `change` makes of it.
+    fn boxes_of(&mut self, world: &World, (o, to): &Change) -> Vec<Bounds> {
+        let whole = |c: [f64; 3], half: [f64; 3]| -> Bounds {
+            std::array::from_fn(|k| match k {
+                0..3 => c[k] - half[k],
+                _ => c[k - 3] + half[k - 3],
+            })
+        };
+        let h = match *o {
+            ObjectRef::Brush(h) => {
+                let movers = &self.gameplay.state.movers;
+                return vec![crate::movers::brush_world_bounds(
+                    world,
+                    &self.solver,
+                    movers,
+                    h,
+                )];
+            }
+            ObjectRef::Thing(h) => h,
+        };
+        let Some(r) = world.things.row(h) else {
+            return Vec::new();
+        };
+        let (rec, at) = (&world.things.props[r], world.things.pos[r].to_array());
+        let number = |k: &str, or: f64| rec.get(k).and_then(Value::as_f64).unwrap_or(or);
+        match world.things.kinds[r] {
+            Kind::Prop | Kind::PropPhysics => {
+                let other = to.iter().find(|(k, _)| *k == MODEL);
+                let models = [rec.get(MODEL), other.and_then(|(_, v)| v.as_ref())];
+                let mut assets = Assets::new(&self.root);
+                let mut of = |model: &Value| {
+                    let file = model_file_path(&py_str(model));
+                    let bounds = self.props.bounds.get(&mut assets, &file);
+                    let (c, size) = world_box(rec, at, bounds.as_ref());
+                    whole(c, size.map(|s| s * 0.5))
+                };
+                let mut out: Vec<Bounds> = models.into_iter().flatten().map(&mut of).collect();
+                if out.is_empty() {
+                    out.push(whole(at, [32.0; 3]));
+                }
+                out
+            }
+            Kind::Decal => {
+                let wide = number("width", 128.0);
+                let half = wide.max(number("height", wide)) * 0.5;
+                vec![whole(at, [half.abs(); 3])]
+            }
+            // (A cable, all the way to the next; how far it hangs is not much.)
+            Kind::PathNode => {
+                let next = rec.get("next_node").map(py_str).unwrap_or_default();
+                let next = (0..world.things.len())
+                    .find(|&n| {
+                        let p = &world.things.props[n];
+                        let is = |k: &str| p.get(k).and_then(Value::as_str) == Some(&next);
+                        !next.is_empty() && (is("id") || is("name"))
+                    })
+                    .map_or(at, |n| world.things.pos[n].to_array());
+                let parts = 8;
+                let along =
+                    |i: usize, k: usize| at[k] + (next[k] - at[k]) * i as f64 / f64::from(parts);
+                (0..parts as usize)
+                    .map(|i| {
+                        std::array::from_fn(|k| match k {
+                            0..3 => along(i, k).min(along(i + 1, k)) - 8.0,
+                            _ => along(i, k - 3).max(along(i + 1, k - 3)) + 8.0,
+                        })
+                    })
+                    .collect()
+            }
+            _ => vec![whole(at, [32.0; 3])],
+        }
+    }
+
     /// What a LogicSwap gave another model collides as that. One that would
     /// have a player in it keeps the model it had.
     pub(crate) fn swap_models(&mut self, world: &mut World) {
@@ -546,13 +769,7 @@ impl PlaySession {
         let bounds = &mut self.props.bounds;
         let mut of = |model: Option<&Value>| {
             let bounds = bounds.get(assets, &model_file_path(&model.map(py_str)?))?;
-            let scale = match rec.get("scale") {
-                Some(Value::Array(_)) => rec.get("scale")?.as_vec3()?,
-                Some(v) => [v.as_f64()?; 3],
-                None => [1.0; 3],
-            };
-            let turn = rec.get("rotation").and_then(Value::as_vec3);
-            Some(model_world_box(Some(&bounds), pos, turn, scale))
+            Some(world_box(rec, pos, Some(&bounds)))
         };
         let (was, now) = (of(was), of(rec.get(MODEL)));
         let Some(now) = now else { return true };
@@ -672,7 +889,7 @@ impl PlaySession {
                 world,
                 &mut self.write_log,
                 o,
-                vec![(LOOK, None), (LOOKS, None)],
+                vec![(LOOK, None), (LOOKS, None), (WAITS, None)],
             );
         }
         models
@@ -685,6 +902,9 @@ impl PlaySession {
             return;
         }
         self.write_log.flush(world);
+        let waits = |h: &Handle| props(world, ObjectRef::Thing(*h))?.get(WAITS);
+        let waiting = swaps.iter().filter(|h| waits(h).is_some());
+        self.gameplay.state.swaps_waiting = waiting.map(|h| (*h, 0)).collect();
         for h in swaps {
             let Some(own) = props(world, ObjectRef::Thing(h)) else {
                 continue;
