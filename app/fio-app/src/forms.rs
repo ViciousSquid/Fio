@@ -290,6 +290,8 @@ pub enum Field {
     /// Value / State table of its designer defaults
     /// (`_build_keyvalue_group`).
     KeyValue,
+    /// A LogicSwap's targets and looks.
+    Swap,
     /// A portal's Portal Target: the other portals, and "Select ->"
     /// (`_build_portal_target`).
     PortalTarget,
@@ -2642,6 +2644,9 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             | Field::PercentSlider { key, .. }
             | Field::Tint { key, .. } => out.push(key),
             Field::Font => out.push("font"),
+            Field::Swap => {
+                out.extend(["targets", "looks", "pick", "on_play", "no_repeat", "disabled"])
+            }
             Field::KeyValue => out.extend(["store_name", "persistent", "capacity", "initial_data"]),
             Field::SpawnFire | Field::SpawnMonster => out.push(SPAWNED),
             Field::StartPrimary => out.push("primary"),
@@ -4928,6 +4933,7 @@ pub fn thing_groups(kind: &str) -> &'static [Field] {
         Class::LogicState => LOGIC_STATE,
         Class::Other if crate::props::token(kind) == "playerstart" => PLAYER_START,
         Class::Other if crate::props::token(kind) == "levelchanger" => &[Field::Destination],
+        Class::Other if crate::props::token(kind) == "logicswap" => &[Field::Swap],
         _ => &[],
     }
 }

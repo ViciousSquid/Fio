@@ -299,6 +299,14 @@ fn spell(level: &mut Map, changed: &mut Vec<(String, String)>) {
             }
         }
     }
+    in_swaps(level, &mut |id| {
+        let new = Some(&*id)
+            .filter(|v| !is_official(v))
+            .and_then(|v| official(v));
+        if let Some(new) = new {
+            *id = new;
+        }
+    });
     let places = level
         .get_mut("logic_graph")
         .and_then(Value::as_object_mut)
@@ -337,8 +345,47 @@ fn spell(level: &mut Map, changed: &mut Vec<(String, String)>) {
         .for_each(ground);
 }
 
-/// What else goes by an object's id: the visgroups it is in, and its place in
-/// the Logic Graph.
+/// `f` is given every id the LogicSwaps of `level` name: their targets, and
+/// the visgroups their looks show.
+fn in_swaps(level: &mut Map, f: &mut dyn FnMut(&mut String)) {
+    let things = level.get_mut("things").and_then(Value::as_array_mut);
+    let props = things
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.as_object_mut()?.get_mut("properties")?.as_object_mut());
+    for p in props {
+        in_swap(p, f);
+    }
+}
+
+/// [`in_swaps`] of the entity whose properties are `p`; none if it is
+/// another.
+pub fn in_swap(p: &mut Map, f: &mut dyn FnMut(&mut String)) {
+    if p.get("type").and_then(Value::as_str) != Some("logic_swap") {
+        return;
+    }
+    let targets = p.get_mut("targets").and_then(Value::as_array_mut);
+    for id in targets.into_iter().flatten() {
+        if let Value::Str(id) = id {
+            f(id);
+        }
+    }
+    let looks = p.get_mut("looks").and_then(Value::as_array_mut);
+    let rows = looks
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.as_object_mut()?.get_mut("rows")?.as_array_mut());
+    for row in rows.flatten().filter_map(Value::as_object_mut) {
+        if row.get("what").and_then(Value::as_str) == Some("show") {
+            if let Some(Value::Str(id)) = row.get_mut("to") {
+                f(id);
+            }
+        }
+    }
+}
+
+/// What else goes by an object's id: the visgroups it is in, the LogicSwaps
+/// it is a target of, and its place in the Logic Graph.
 fn follow(level: &mut Map, changed: &[(String, String)]) {
     if changed.is_empty() {
         return;
@@ -364,6 +411,15 @@ fn follow(level: &mut Map, changed: &[(String, String)]) {
         // (A UUID shared by several is still the first one's.)
         ids.retain(|i| i.as_str().is_none_or(is_official));
     }
+    in_swaps(level, &mut |id| {
+        // (A UUID shared by several is still the first one's.)
+        let new = changed
+            .iter()
+            .find(|(old, _)| old == id && !is_official(old));
+        if let Some((_, new)) = new {
+            id.clone_from(new);
+        }
+    });
     let places = level
         .get_mut("logic_graph")
         .and_then(Value::as_object_mut)

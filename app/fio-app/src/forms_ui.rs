@@ -83,6 +83,8 @@ pub(crate) struct FormState {
     /// Keys written on this object alone, not through
     /// `update_object_prop` (Explodes' settings, Collision Size).
     pub own: Vec<&'static str>,
+    /// What a LogicSwap's page shows beside it, and what was pressed there.
+    pub swap: crate::swap_ui::SwapPage,
     /// What the Collision rows show (`_refresh_collision_status`), set by
     /// the page each frame.
     pub collision: fio_app::collision::Rows,
@@ -115,6 +117,8 @@ enum Item<'a> {
     Section(&'a Field, bool),
     /// A field as wide as the page, outside the form's two columns.
     Wide(bool),
+    /// A LogicSwap's, as wide as the page.
+    Swap(bool),
     /// The HD Sky section, as wide as the page.
     HdSky(bool),
     /// Fields two to a line.
@@ -148,6 +152,7 @@ fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'
             Field::Group { .. } => out.push(Item::Group(f, enabled)),
             Field::Section { .. } => out.push(Item::Section(f, enabled)),
             Field::KeyValue => out.push(Item::Wide(enabled)),
+            Field::Swap => out.push(Item::Swap(enabled)),
             Field::HdSky => out.push(Item::HdSky(enabled)),
             Field::Heading(text) => out.push(Item::Heading(text)),
             _ => out.push(Item::Row(f, enabled)),
@@ -237,6 +242,10 @@ pub(crate) fn draw(
             Item::Wide(enabled) => {
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
                 key_value(ui, enabled, b, st, &mut refused);
+            }
+            Item::Swap(enabled) => {
+                flush(ui, &mut run, b, st, &mut refused, &mut n);
+                crate::swap_ui::draw(ui, enabled, b, st);
             }
             Item::HdSky(enabled) => {
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
@@ -497,7 +506,7 @@ fn combo(
     combo_tip(ui, id, width, idx, labels, enabled, "")
 }
 
-fn combo_tip(
+pub(crate) fn combo_tip(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     width: f32,
@@ -764,7 +773,7 @@ fn inventory(
 /// A text field holding `initial` until edited; `Some(text)` when editing
 /// ends.
 #[allow(clippy::too_many_arguments)]
-fn text_field(
+pub(crate) fn text_field(
     ui: &mut egui::Ui,
     st: &mut FormState,
     slot: String,
@@ -2875,6 +2884,7 @@ fn row(
         | Field::Enabled { .. }
         | Field::Rows(_)
         | Field::Pairs(_)
+        | Field::Swap
         | Field::HdSky => {}
     }
 }

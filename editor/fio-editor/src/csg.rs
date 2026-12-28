@@ -154,7 +154,9 @@ impl Editor {
             }
             made.push(ObjectRef::Brush(self.insert_brush(row + i, rec)));
         }
-        self.join_visgroups(was.get("id").and_then(Value::as_str).unwrap_or(""), &new_ids);
+        let id = was.get("id").and_then(Value::as_str).unwrap_or("");
+        self.join_visgroups(id, &new_ids);
+        self.pieces_swapped_too(id, &new_ids);
         made
     }
 

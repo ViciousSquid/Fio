@@ -50,7 +50,7 @@ pub(crate) struct Page {
     /// groups' controls write it, and what
     /// differs from `base` is sent once the mouse is up and no field is
     /// being typed in.
-    brush: Option<Map>,
+    pub(crate) brush: Option<Map>,
     /// The brush as last sent (or as the page was built).
     base: Option<Map>,
     /// The brush's kind tabs, beside their titles in `tabs`.
@@ -172,6 +172,9 @@ impl App {
                 self.page.form.collision = self.collision_rows(h, &p);
                 self.page.brush = Some(p);
             }
+        }
+        if let (ObjectRef::Thing(h), "logic_swap" | "logicswap") = (o, self.page.kind.as_str()) {
+            self.swap_page(h);
         }
         self.page.form.previewing = self.ui.previews.of(o);
         // Only while a key door is on show: the first Prop that opens it.
@@ -318,6 +321,7 @@ impl App {
             }
         }
         if let ObjectRef::Thing(h) = o {
+            self.swap_page_done(h);
             if let Some(on) = self.page.form.eye_action.take() {
                 self.ui.previews.eye = on.then_some(h);
             }

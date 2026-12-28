@@ -935,6 +935,8 @@ pub struct Scene {
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
     things_full: bool,
+    /// How often the whole map was read, not what changed alone.
+    pub whole_reads: u64,
     /// [`Scene::ask`] has asked for the brushes' pictures and read the things
     /// for the first `sync`.
     asked: bool,
@@ -1166,6 +1168,7 @@ impl Scene {
             graphics: Default::default(),
             thing_changes: Vec::new(),
             things_full: true,
+            whole_reads: 0,
             asked: false,
             heard: None,
             entities_play: None,
@@ -1510,6 +1513,7 @@ impl Scene {
             },
         }
         rebuild |= std::mem::take(&mut self.restyle);
+        self.whole_reads += u64::from(rebuild);
         self.objects_version += u64::from(rebuild || !touched.is_empty());
         if std::mem::take(&mut self.repaint) {
             touched.extend(self.selected.iter().map(|o| match o {
