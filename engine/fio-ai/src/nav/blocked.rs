@@ -46,7 +46,7 @@ fn into(b: &[P3; 2], p: P3, tall: f64) -> Option<f64> {
     let over = p[1] < b[1][1] && p[1] + tall > b[0][1];
     let at = |k: usize| p[k] > b[0][k] - OFF && p[k] < b[1][k] + OFF;
     let mid = |k: usize| p[k] - (b[0][k] + b[1][k]) * 0.5;
-    (over && at(0) && at(2)).then(|| mid(0).hypot(mid(2)))
+    (over && at(0) && at(2)).then(|| fio_math::det::hypot(mid(0), mid(2)))
 }
 
 /// Whether the way from `a` to `b`, feet, goes through the box.
@@ -199,7 +199,7 @@ impl MonsterAi {
             };
             let p = world.things.pos[row].to_array();
             all.retain(|b| {
-                let near = (p[0] - b.lo[0]).hypot(p[2] - b.lo[2]) < 500.0;
+                let near = fio_math::det::hypot(p[0] - b.lo[0], p[2] - b.lo[2]) < 500.0;
                 b.until > now && (!near || still(b.body, b.lo, b.hi))
             });
             !all.is_empty()
@@ -282,7 +282,10 @@ impl MonsterAi {
     pub fn foe_in_sight(&self, cx: &Cx, monster: Handle, far: f64) -> Option<P3> {
         let at = self.after(cx.world, monster)?;
         let (from, to) = (pos64(cx.world, monster), pos64(cx.world, at));
-        let near = (0..3).map(|k| (from[k] - to[k]).powi(2)).sum::<f64>() < far * far;
+        let near = (0..3)
+            .map(|k| fio_math::det::powi(from[k] - to[k], 2))
+            .sum::<f64>()
+            < far * far;
         let sees = || {
             let p = |a: P3| v3(a[0], a[1] + 30.0, a[2]);
             cx.grid.has_line_of_sight(p(from), p(to), true)

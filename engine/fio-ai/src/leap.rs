@@ -100,7 +100,7 @@ pub(crate) fn ledges(doc: &Navigation) -> Vec<Vec<(P3, P3)>> {
 }
 
 fn flat(a: P3, b: P3) -> f64 {
-    (a[0] - b[0]).hypot(a[2] - b[2])
+    fio_math::det::hypot(a[0] - b[0], a[2] - b[2])
 }
 
 impl MonsterAi {

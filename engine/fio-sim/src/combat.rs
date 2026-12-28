@@ -3008,13 +3008,14 @@ mod tests {
             w.things.props[1].get("_wounds").and_then(Value::as_i64),
             Some(5)
         );
-        // One second: on the session clock the 60th tick after is a hair
-        // short of it (see the module's note), the 61st is past it.
-        for _ in 0..60 {
+        // 0.4 seconds: 24 ticks, or one more by the session clock.
+        for _ in 0..23 {
             shoot(&mut s, &mut w);
         }
         assert_eq!(s.players.arms.shots, 1);
-        shoot(&mut s, &mut w);
+        for _ in 0..2 {
+            shoot(&mut s, &mut w);
+        }
         assert_eq!((s.players.arms.shots, s.players.arms.ammo), (2, 6));
         s.stop(&mut w);
     }

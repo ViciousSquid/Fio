@@ -696,10 +696,10 @@ mod tests {
         assert_eq!(pistol.cooldown, 0.0);
         let shotgun = reg.resolve("gun2").unwrap().weapon.clone().unwrap();
         assert_eq!((shotgun.damage, shotgun.pellets), (11, 7));
-        assert_eq!((shotgun.spread, shotgun.cooldown), (5.6, 1.0));
+        assert_eq!((shotgun.spread, shotgun.cooldown), (5.6, 0.4));
         assert_eq!((shotgun.ammo, shotgun.ammo_per_shot), (8, 1));
         let rocket = reg.resolve("gun3").unwrap().weapon.clone().unwrap();
-        assert_eq!(rocket.mode, Mode::Projectile);
+        assert_eq!((rocket.mode, rocket.cooldown), (Mode::Projectile, 0.4));
         assert_eq!((rocket.splash_damage, rocket.splash_radius), (100, 300.0));
         assert!(!reg
             .resolve("custom1")
