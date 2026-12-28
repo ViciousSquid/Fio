@@ -2935,6 +2935,10 @@ ff2f6e4c assets/textures/undercroft/bt_crushed.mat.json
 daa9094c assets/textures/undercroft/cable_red.webp
 61867b2a assets/textures/undercroft/cable_yellow.webp
 ddafff7e assets/textures/undercroft/crane_sign.webp
+a7d1417f assets/textures/undercroft/dirt_heap.mat.json
+439dc997 assets/textures/undercroft/dirt_heap.webp
+a6cff11f assets/textures/undercroft/dirt_heap_m.webp
+24c2cc24 assets/textures/undercroft/dirt_heap_n.webp
 a975c9ca assets/textures/undercroft/dn_blue.mat.json
 852e0562 assets/textures/undercroft/dn_blue.webp
 d4f537b9 assets/textures/undercroft/dn_blue_m.webp
