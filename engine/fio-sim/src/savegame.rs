@@ -1005,6 +1005,10 @@ impl PlaySession {
         // A chase's way round an obstacle, a shove still pushing, a walk to
         // a pickup.
         let (stuck, shoved) = self.monsters.ai.saved_moves();
+        // (What the pauses between its shots go by.)
+        let mut m = Map::new();
+        m.insert("steps", Value::Int(self.monsters.ai.steps_taken() as i64));
+        put("ai", m);
         let errands = self.monsters.ai.saved_errands(|h| thing_id(world, h));
         for (key, rows) in [
             ("chase_stuck", stuck),
@@ -1712,6 +1716,10 @@ impl PlaySession {
             let rows = object(rust, key).unwrap_or(&none).iter();
             rows.filter_map(|(id, v)| Some((*things.get(id.as_str())?, v)))
         };
+        let steps = object(rust, "ai").and_then(|m| m.get("steps"));
+        if let Some(n) = steps.and_then(Value::as_i64) {
+            self.monsters.ai.restore_steps(n.max(0) as u64);
+        }
         self.monsters
             .ai
             .restore_moves(moves("chase_stuck"), moves("knockback"));

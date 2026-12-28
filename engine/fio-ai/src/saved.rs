@@ -331,6 +331,15 @@ impl MonsterAi {
         self.gravity_reset(world);
     }
 
+    /// How many steps its hearing has counted, which the pauses between
+    /// shots go by (Rust-only), and that of a save.
+    pub fn steps_taken(&self) -> u64 {
+        self.alerts.tick
+    }
+    pub fn restore_steps(&mut self, steps: u64) {
+        self.alerts.tick = steps;
+    }
+
     /// What a monster was doing beside its state, for a save: `_chase_stuck`
     /// (its way round what stands between it and whom it chases) and
     /// `_knockback`, each in order (Rust-only: Python forgets both).

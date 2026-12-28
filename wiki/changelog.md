@@ -14,6 +14,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **CTF_Tunnel's north cave is new.** A low rock vault with a narrow hole full of blinding light, a shaft of sun that turns slowly, and hanging green. The crane and its tower are gone, and stones from the floor and the roof stand where the fence was: see and shoot between them, but not walk through. The boring machine is closed in by rock, every pickup has a lamp on the wall pointing at it, and one health and one ammo pickup float high up for flyers
 - **Blood and spit lie on every surface.** On slopes, curves, models and loose Props the mark now lies flat where it is seen. Example: spit at an oil drum wraps round the drum. A mark stays where it was made when a loose Prop is moved away
 - **Shots stop at the true shape of things.** Bullets, rockets and spit used to stop at the box round a slope, a curve or a Mesh or Simplified model. Example: a rocket now flies through under a curved arch. Clip brushes stop only players, monsters and Props, as before
+- CTF_Tunnel: natural sunlight falls into the northern cave; the works in the south keep their lamps
 - CTF_Tunnel: the boring machine stops shots. Before, they flew through it
 - **Saved games keep shots in the air.** A rocket or a flyer's ball that was on its way when you saved flies on when you load. Before, it was gone. Small props that lie still also stay exactly where they were
 - The asset browser's pictures of very long, thin models show a piece of them instead of a hair-thin line. Example: a hoist's chain
