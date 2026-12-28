@@ -80,6 +80,7 @@ pub const MAP_MAY: &[&str] = &[
     "alert_marks",
     "deathcam",
     "sound",
+    "music",
     "pause",
     "portal_create",
     "portal_link",

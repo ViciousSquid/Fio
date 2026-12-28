@@ -12,9 +12,18 @@ What holds in every match, with the numbers. The wiki has the same with how to p
 | Score to win, Capture the Flag | 10 captures | 1, 3, 5, 10, 15, or no limit |
 | Bots | 4 | 0 to 8 |
 | Bots are | Mixed: half on foot, half flying | Mixed, or all on foot |
+| The announcer counts | 4 seconds | |
 | Between two matches | 12 seconds | |
 
 Nothing hurts anybody before a match begins or after it ends.
+
+### How it begins and ends
+
+The announcer counts 3, 2, 1, and nobody can move. A klaxon begins the match, and the music with it. When the time is up there is a buzzer.
+The music comes to its end as the match does, whether that is by time or by score.
+
+Each match has a song of its own, picked at random. Its volume is **Music** in Settings. The announcer is a man or a woman, as you choose in
+Settings. In a match for teams they also call out the flags, the points and the winner.
 
 | Mode | Teams | Who plays | A point for |
 | :--- | :--- | :--- | :--- |

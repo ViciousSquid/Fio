@@ -102,6 +102,47 @@ const PAIN: [&str; 3] = ["pain01.mp3", "pain02.mp3", "pain03.mp3"];
 const DEATH: &str = "death.mp3";
 const FLAG_TAKEN: &str = "assets/sounds/multiplayer/flag_taken.mp3";
 const CAPTURED: &str = "assets/sounds/multiplayer/captured.mp3";
+/// The time is up.
+const BUZZER: &str = "assets/sounds/multiplayer/buzzer.ogg";
+/// A match has any one of them, its intro first and, as it is over, its
+/// ending (Fio finds both beside it); and how loud, of what
+/// each player has in Settings: the shots are to be heard, and one track as
+/// loud as another.
+const TRACKS: [(&str, &str); 7] = [
+    ("assets/music/Track 01.ogg", "0.35"),
+    ("assets/music/Track 02.ogg", "0.29"),
+    ("assets/music/Track 03.ogg", "0.41"),
+    ("assets/music/Track 04.ogg", "0.27"),
+    ("assets/music/Track 05.ogg", "0.5"),
+    ("assets/music/Track 06.ogg", "0.25"),
+    ("assets/music/Track 07.ogg", "0.27"),
+];
+/// How long they are, in seconds: the announcer speaks after them.
+const FLAG_TAKEN_LASTS: f64 = 2.8;
+const CAPTURED_LASTS: f64 = 1.3;
+const BUZZER_LASTS: f64 = 1.5;
+/// What the announcer says, in the voice each player has chosen: before a
+/// match, and of the flags and the teams, Orange first. (There is no word yet
+/// for Orange's flag, when it has been captured.)
+const COUNT: &str = "assets/sounds/multiplayer/{options.announcer}_321.mp3";
+const RETURNED: [&str; 2] = [
+    "assets/sounds/multiplayer/{options.announcer}_orange_returned.mp3",
+    "assets/sounds/multiplayer/{options.announcer}_green_returned.mp3",
+];
+const WAS_CAPTURED: [Option<&str>; 2] =
+    [None, Some("assets/sounds/multiplayer/{options.announcer}_green_captured.mp3")];
+const SCORES: [&str; 2] = [
+    "assets/sounds/multiplayer/{options.announcer}_orange_scores.mp3",
+    "assets/sounds/multiplayer/{options.announcer}_green_scores.mp3",
+];
+const WINS: [&str; 2] = [
+    "assets/sounds/multiplayer/{options.announcer}_orange_wins.mp3",
+    "assets/sounds/multiplayer/{options.announcer}_green_wins.mp3",
+];
+/// How long the announcer takes for one, and how many can wait: of more than
+/// that nobody wants to hear any more.
+const SAYING: f64 = 2.3;
+const WAITING: usize = 4;
 /// The teams' flags, as whoever carries one wears it.
 const FLAGS: [&str; 2] = [
     "assets/sprites/multiplayer/red_flag.png",
@@ -176,7 +217,7 @@ const BOUT: u32 = 360;
 /// Units a second (Fio's `MONSTER_PROJECTILE_SPEED`).
 const SPIT_FLIES: f32 = 512.0;
 /// The rows of the settings page: Fio changes them, for the player.
-const OPTIONS: [&str; 10] = [
+const OPTIONS: [&str; 11] = [
     "Quality",
     "Resolution",
     "Fullscreen",
@@ -185,6 +226,7 @@ const OPTIONS: [&str; 10] = [
     "Sound",
     "Gore",
     "Corpses",
+    "Announcer",
     "Mouse",
     "Invert",
 ];
@@ -348,6 +390,8 @@ enum Phase {
     Waiting,
     Fighting,
     Over,
+    /// The announcer counts: everybody stands where they begin.
+    Counting,
 }
 
 #[derive(Default)]
@@ -461,6 +505,12 @@ struct Multiplayer {
     fighters: Vec<Fighter>,
     feed: Vec<String>,
     flags: [Flag; 2],
+    /// What the announcer has yet to say, and for how many ticks something
+    /// else is heard. (Not kept: a saved game goes on without a word.)
+    calls: Vec<&'static str>,
+    quiet: u32,
+    /// Which of [`TRACKS`] this match has, once there was one.
+    track: Option<usize>,
     /// The first player flies about and is in no match.
     watching: bool,
     /// The player whose character the menu is about.
@@ -866,8 +916,12 @@ impl Multiplayer {
                 ..Fighter::default()
             });
             let i = self.fighters.len() - 1;
-            if self.phase == Phase::Fighting && !self.fighters[i].out {
+            let playing = matches!(self.phase, Phase::Fighting | Phase::Counting);
+            if playing && !self.fighters[i].out {
                 self.bring_back(fio, i);
+                if self.phase == Phase::Counting {
+                    self.hold(fio, i);
+                }
                 self.show_scores(fio);
             }
         }
@@ -1251,9 +1305,103 @@ impl Multiplayer {
             self.show(fio, screen, on);
         }
         self.show_feed(fio);
+        self.calls.clear();
+        self.quiet = 0;
+        // (Any of them, but not the same twice in a row.)
+        let any = |of: usize| ((fio.random() * of as f64) as usize).min(of - 1);
+        self.track = Some(match self.track {
+            Some(last) => (last + 1 + any(TRACKS.len() - 1)) % TRACKS.len(),
+            None => any(TRACKS.len()),
+        });
+        // (Not a note before the klaxon.)
+        self.music(fio, false);
+        if self.settings.countdown > 0.0 {
+            self.phase = Phase::Counting;
+            for i in 0..self.fighters.len() {
+                self.hold(fio, i);
+            }
+            self.say(COUNT);
+        } else {
+            self.sound(fio, FLAG_TAKEN, FLAG_TAKEN_LASTS);
+            self.music(fio, true);
+        }
         self.show_scores(fio);
         self.show_clock(fio);
         self.show_status(fio);
+    }
+
+    /// Fighter `i` stands where they are, with nothing in their hands.
+    fn hold(&self, fio: &Fio, i: usize) {
+        let f = &self.fighters[i];
+        if f.out {
+            return;
+        }
+        if f.bot {
+            fio.input(f.who, "Disable", "");
+        } else {
+            fio.command(&format!("speed {} 0", f.id));
+            fio.command(&format!("take {} all", f.id));
+        }
+    }
+
+    /// The announcer has counted: the match begins.
+    fn let_go(&mut self, fio: &Fio) {
+        (self.phase, self.ticks) = (Phase::Fighting, 0);
+        self.sound(fio, FLAG_TAKEN, FLAG_TAKEN_LASTS);
+        self.music(fio, true);
+        for i in 0..self.fighters.len() {
+            let (flies, f) = (self.is_flyer(i), &self.fighters[i]);
+            if f.out {
+                continue;
+            }
+            if f.bot {
+                fio.input(f.who, "Enable", "");
+                continue;
+            }
+            fio.command(&format!("speed {} 1", f.id));
+            if !flies {
+                fio.command(&format!("give {} gun1", f.id));
+            }
+        }
+        self.show_clock(fio);
+        self.show_status(fio);
+    }
+
+    /// This match's track from its beginning; or it comes to its end.
+    fn music(&self, fio: &Fio, on: bool) {
+        let track = self.track.filter(|_| on).map(|t| TRACKS[t]);
+        fio.command(&match track {
+            Some((file, loud)) => format!("music \"{file}\" {loud}"),
+            None => "music".into(),
+        });
+    }
+
+    /// `3`, `2` or `1`, while the announcer counts.
+    fn counted(&self) -> u32 {
+        let whole = ticks(self.settings.countdown).max(1);
+        3 - (self.ticks * 3 / whole).min(2)
+    }
+
+    /// Everybody hears `file`, and the announcer waits until it is over.
+    fn sound(&mut self, fio: &Fio, file: &str, lasts: f64) {
+        fio.command(&format!("sound \"{file}\""));
+        self.quiet = self.quiet.max(ticks(lasts));
+    }
+
+    /// The announcer says `what`, after all that is to be said before it.
+    fn say(&mut self, what: &'static str) {
+        if self.calls.len() < WAITING && !self.calls.contains(&what) {
+            self.calls.push(what);
+        }
+    }
+
+    fn step_calls(&mut self, fio: &Fio) {
+        if self.quiet > 0 {
+            self.quiet -= 1;
+        } else if !self.calls.is_empty() {
+            let what = self.calls.remove(0);
+            self.sound(fio, what, SAYING);
+        }
     }
 
     fn end_match(&mut self, fio: &Fio) {
@@ -1270,6 +1418,11 @@ impl Multiplayer {
         fio.log(&format!("The match is over. {}", self.leader()));
         self.show(fio, BOARD, true);
         self.show_end(fio);
+        self.music(fio, false);
+        let [orange, green] = [0, 1].map(|t| self.team_score(t));
+        if self.settings.teams() && orange != green {
+            self.say(WINS[usize::from(green > orange)]);
+        }
     }
 
     /// Everybody sees the arena behind the scores. Of several cameras the
@@ -1510,6 +1663,7 @@ impl Multiplayer {
             self.tell(fio, line);
             if lost {
                 self.tell(fio, format!("The {} flag is home again", TEAMS[flag].title));
+                self.say(RETURNED[flag]);
             }
         }
     }
@@ -1547,17 +1701,25 @@ impl Multiplayer {
             let (flag, by, did) = match event {
                 Event::Taken { flag, by, home } => {
                     if home {
-                        fio.command(&format!("sound \"{FLAG_TAKEN}\""));
+                        self.sound(fio, FLAG_TAKEN, FLAG_TAKEN_LASTS);
                     }
                     (flag, Some(by), "took")
                 }
-                Event::Returned { flag, by } => (flag, by, "brought back"),
+                Event::Returned { flag, by } => {
+                    self.say(RETURNED[flag]);
+                    (flag, by, "brought back")
+                }
                 Event::Captured { flag, by } => {
                     self.fighters[by].captures += 1;
                     captured = true;
-                    let team = TEAMS[self.fighters[by].team].title;
-                    fio.command(&format!("message \"{team} team captured the flag!\""));
-                    fio.command(&format!("sound \"{CAPTURED}\""));
+                    let team = self.fighters[by].team;
+                    let title = TEAMS[team].title;
+                    fio.command(&format!("message \"{title} team captured the flag!\""));
+                    self.sound(fio, CAPTURED, CAPTURED_LASTS);
+                    if let Some(what) = WAS_CAPTURED[flag] {
+                        self.say(what);
+                    }
+                    self.say(SCORES[team]);
                     (flag, Some(by), "captured")
                 }
             };
@@ -1612,11 +1774,19 @@ impl Multiplayer {
             _ if self.settings.time_limit == 0 => return None,
             _ => ticks(f64::from(self.settings.time_limit)),
         };
-        Some(whole.saturating_sub(self.ticks))
+        Some(whole.saturating_sub(self.played()))
+    }
+
+    /// Ticks since the match began: none while the announcer counts.
+    fn played(&self) -> u32 {
+        match self.phase {
+            Phase::Counting => 0,
+            _ => self.ticks,
+        }
     }
 
     fn show_clock(&self, fio: &Fio) {
-        let seconds = self.left().unwrap_or(self.ticks).div_ceil(TICKS as u32);
+        let seconds = self.left().unwrap_or(self.played()).div_ceil(TICKS as u32);
         self.put_value(
             fio,
             "clock",
@@ -1769,6 +1939,7 @@ impl Multiplayer {
         }
         match self.phase {
             Phase::Waiting => lines.push("Esc: the menu".into()),
+            Phase::Counting => lines.push(format!("The match begins in {}", self.counted())),
             // (Fio shows the controls, for a while.)
             _ if self.watching => {}
             Phase::Fighting => {
@@ -2964,6 +3135,9 @@ impl Multiplayer {
             text += &format!("place\t{x}\t{y}\t{z}\n");
         }
         let (watching, going) = (u8::from(self.watching), self.going.map_or(-1, i64::from));
+        if let Some(track) = self.track {
+            text += &format!("track\t{track}\n");
+        }
         text += &format!("match\t{phase}\t{}\t{watching}\t{going}\n", self.ticks);
         for Flag {
             home: [x, y, z],
@@ -3045,6 +3219,7 @@ impl Multiplayer {
                     self.phase = match next!() {
                         0 => Phase::Waiting,
                         1 => Phase::Fighting,
+                        3 => Phase::Counting,
                         _ => Phase::Over,
                     };
                     self.ticks = next!();
@@ -3069,6 +3244,7 @@ impl Multiplayer {
                     self.busy.push((at, next!()));
                 }
                 "warm" => self.warm.push(next!()),
+                "track" => self.track = Some(words.next()?.parse::<usize>().ok()? % TRACKS.len()),
                 "feed" => self.feed.push(rest.into()),
                 "fighter" => {
                     let id = words.next()?;
@@ -3156,6 +3332,7 @@ impl Game for Multiplayer {
     fn tick(&mut self, fio: &Fio, _dt: f64) {
         self.ticks += 1;
         self.storms.tick(fio, self.ticks);
+        self.step_calls(fio);
         if let Some(left) = &mut self.going {
             *left -= 1;
             if *left == 0 {
@@ -3178,7 +3355,12 @@ impl Game for Multiplayer {
                 self.chosen.arena = self.settings.arena;
                 self.begin_match(fio);
             }
-            Phase::Fighting if self.left() == Some(0) => self.end_match(fio),
+            Phase::Fighting if self.left() == Some(0) => {
+                self.sound(fio, BUZZER, BUZZER_LASTS);
+                self.end_match(fio);
+            }
+            Phase::Counting if self.ticks >= ticks(self.settings.countdown) => self.let_go(fio),
+            Phase::Counting => self.show_status(fio),
             Phase::Fighting => {
                 self.cry(fio);
                 self.fight(fio);
@@ -3276,6 +3458,8 @@ impl Game for Multiplayer {
                     self.show_status(fio);
                 }
             }
+            // (Not while the announcer counts: that is over in a moment.)
+            "R" | "V" if self.phase == Phase::Counting => {}
             "R" if down && self.phase != Phase::Waiting => {
                 self.chosen.arena = self.settings.arena;
                 self.begin_match(fio);
@@ -3372,8 +3556,11 @@ impl Game for Multiplayer {
                 for i in 0..self.fighters.len() {
                     self.scream(fio, i);
                 }
-                if self.phase == Phase::Over {
-                    self.show_end(fio);
+                // (Nor what plays.)
+                match self.phase {
+                    Phase::Over => self.show_end(fio),
+                    Phase::Fighting => self.music(fio, true),
+                    _ => {}
                 }
             }
             Some(false) => {

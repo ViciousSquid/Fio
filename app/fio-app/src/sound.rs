@@ -32,6 +32,8 @@ pub struct GameAudio {
     queue: Vec<SoundRequest>,
     engines: Engines,
     voices: Voices,
+    /// The music that plays.
+    music: Option<(String, f64)>,
 }
 
 /// What a rocket sounds like as it flies.
@@ -161,6 +163,9 @@ impl Voices {
     }
 }
 
+/// The music's owner number: apart from all others.
+const MUSIC: u64 = 1 << 60;
+
 /// Where whoever has a voice is drawn.
 fn voices<'a>(s: &'a PlaySession, world: &World) -> Vec<(Whose, &'a str, [f64; 3])> {
     let place = |who: Whose| match who {
@@ -282,6 +287,7 @@ impl GameAudio {
             queue: Vec::new(),
             engines: Engines::default(),
             voices: Voices::default(),
+            music: None,
         }
     }
 
@@ -319,7 +325,9 @@ impl GameAudio {
         listeners: &[Listener],
     ) {
         let (mut flying, mut along) = (Vec::new(), Vec::new());
+        let mut music = None;
         if let Some(s) = session {
+            music = Some(s.music.clone());
             s.drain_sounds(&mut self.queue);
             place(&mut self.queue, &s.motion);
             flying = rockets(s);
@@ -328,7 +336,40 @@ impl GameAudio {
         let mut requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
         self.engines.follow(&flying, &mut requests);
         self.voices.follow(&along, &mut requests);
+        if let Some(music) = music {
+            self.play_music(music, &mut requests);
+        }
         self.view.frame_at(requests, listeners);
+    }
+
+    /// The music is `now` this. It begins once it is loaded, which a long
+    /// one does while the game goes on.
+    fn play_music(&mut self, now: Option<(String, f64)>, out: &mut Vec<Request>) {
+        if self.music == now {
+            return;
+        }
+        if let Some((was, _)) = self.music.take() {
+            out.push(Request::Stop { owner: MUSIC });
+            // (Minutes of it are tens of megabytes.)
+            if now.as_ref().is_none_or(|n| n.0 != was) {
+                self.view.library.forget(&was);
+            }
+        }
+        let Some((file, volume)) = now else { return };
+        if self.view.is_open() && !self.view.library.fetch(&file) {
+            return;
+        }
+        out.push(Request::Play(Play {
+            file: file.clone(),
+            volume,
+            looping: true,
+            owner: Some(MUSIC),
+            wanted_by: "music".into(),
+            position: None,
+            radius: None,
+            global: true,
+        }));
+        self.music = Some((file, volume));
     }
 
     /// `stop_all_sounds()`: the game's sounds stop and the requests still
@@ -340,6 +381,7 @@ impl GameAudio {
         self.queue.clear();
         self.engines.on.clear();
         self.voices.on.clear();
+        self.music = None;
         self.view.stop_all();
     }
 

@@ -27,7 +27,7 @@ use crate::game_data::GameData;
 use crate::own_paths::{self, OwnPaths};
 use crate::package::{self, MapSource};
 use crate::package_assets::{
-    companion_assets, gui_fonts, map_assets, other_files, texture_companions, ProjectAssets, Raw,
+    companion_assets, gui_fonts, map_assets, named_in_code, other_files, texture_companions, ProjectAssets, Raw,
     COMPANION_SUFFIXES,
 };
 use crate::package_session::PackageSession;
@@ -421,6 +421,12 @@ pub fn export_with(
             .filter(|(n, sure)| *sure || sources.resolve(n).is_some())
             .map(|(n, _)| n),
     );
+    if let Some(code) = code {
+        wanted.extend(named_in_code(code, sources.sources.keys()));
+    }
+    let ends = wanted.iter().filter_map(|n| crate::audio_paths::music_ends(n));
+    let ends: Vec<String> = ends.flatten().filter(|n| sources.resolve(n).is_some()).collect();
+    wanted.extend(ends);
     let mut prefixes: Vec<&str> = Vec::new();
     if entities {
         prefixes.extend([

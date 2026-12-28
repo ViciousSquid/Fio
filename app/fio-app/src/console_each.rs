@@ -964,7 +964,17 @@ impl App {
         if !self.require_play("sound") {
             return;
         }
-        let (file, to) = fio_format::package::sound_and_place(a);
+        // `{options.announcer}` in its name: what each player has chosen.
+        let mut a = a.to_string();
+        let own = a.contains("{options.");
+        if own {
+            self.tell_options();
+            let options = self.session.as_ref().and_then(|s| s.players.iter().next());
+            for (key, value) in options.into_iter().flat_map(|p| p.gui.options.iter()) {
+                a = a.replace(&format!("{{options.{key}}}"), &value.to_lowercase());
+            }
+        }
+        let (file, to) = fio_format::package::sound_and_place(&a);
         if file.is_empty() {
             return self.log(
                 "Error",
@@ -977,6 +987,10 @@ impl App {
                 format!("sound: '{file}' is not a sound in assets/sounds or assets/music"),
             );
         };
+        // (Not every voice has every word.)
+        if own && !self.audio.view.library.has(&path) {
+            return self.log("Info", format!("There is no {file}"));
+        }
         let at = match to {
             "" => None,
             _ => match self.place(to) {
@@ -988,6 +1002,33 @@ impl App {
             s.play_sound(path, at);
         }
         self.log("Info", format!("Played {file}"));
+    }
+
+    /// `music [file] [times]`: what plays over and over until it is another.
+    pub(crate) fn cmd_music(&mut self, a: &str) {
+        if !self.require_play("music") {
+            return;
+        }
+        let (file, times) = fio_format::package::sound_and_place(a);
+        let loud = match times {
+            "" => Some(1.0),
+            n => n.parse::<f64>().ok().filter(|n| (0.0..=1.0).contains(n)),
+        };
+        let path = fio_format::audio_paths::music_path(file);
+        let (music, said) = match (file, path, loud) {
+            ("", ..) => (None, "Music: none".to_string()),
+            (_, Some(path), Some(loud)) => (Some((path, loud)), format!("Music: {file}")),
+            _ => {
+                return self.log(
+                    "Error",
+                    "Usage: music [file] [0 to 1]   (example: music \"Track 01.ogg\" 0.4; without a file: it ends)",
+                )
+            }
+        };
+        if let Some(s) = self.session.as_mut() {
+            s.music = music;
+        }
+        self.log("Info", said);
     }
 
     /// `pause [on|off]`: the pause menu.

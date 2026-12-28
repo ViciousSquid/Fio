@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use fio_format::audio_paths::{is_audio_name, is_music, speaker_sound_path, valid_member};
 
-use crate::decode::{decode, Pcm};
+use crate::decode::{decode, decode_with, Ends, Pcm};
 
 /// Most missing names remembered; past it the set starts again.
 pub const MISSING_SOUNDS_KEPT: usize = 1024;
@@ -58,6 +58,8 @@ pub struct Library {
     core: HashSet<String>,
     missing: HashSet<String>,
     user_packs: Option<UserPacks>,
+    /// What [`Library::fetch`] is decoding.
+    fetched: HashMap<String, Receiver<Result<Pcm, String>>>,
     preload: Option<Receiver<(Vec<String>, Arc<Pcm>)>>,
     /// What a level's sounds may take ([`MOST_BYTES`]; less in a test).
     most: u64,
@@ -81,6 +83,7 @@ impl Library {
             core: HashSet::new(),
             missing: HashSet::new(),
             user_packs: None,
+            fetched: HashMap::new(),
             preload: None,
             most: MOST_BYTES,
             reports: Vec::new(),
@@ -241,13 +244,14 @@ impl Library {
             .retain(|k, _| core.contains(k) || wanted.contains(k));
         names.sort();
         // Read the files here, decode them on all cores.
-        let mut pending: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut pending: Vec<(String, Vec<u8>, Ends)> = Vec::new();
         let mut held = self.level_bytes();
         for name in &names {
             if self.peek(name).is_none() {
                 if let Some((_, bytes)) = self.find_bytes(name) {
                     if self.fits(name, &bytes, &mut held) {
-                        pending.push((name.clone(), bytes));
+                        let ends = self.ends(name, &mut held);
+                        pending.push((name.clone(), bytes, ends));
                     } else {
                         // (Not to be tried again below.)
                         self.missing.insert(name.clone());
@@ -262,10 +266,10 @@ impl Library {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let work = || {
             let mut done: Vec<(String, Result<Pcm, String>)> = Vec::new();
-            while let Some((name, bytes)) =
+            while let Some((name, bytes, ends)) =
                 pending.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
             {
-                done.push((name.clone(), decode(bytes)));
+                done.push((name.clone(), decode_with(ends, bytes)));
             }
             done
         };
@@ -373,6 +377,88 @@ impl Library {
         found
     }
 
+    /// What is heard once before the music `name` repeats, and as it stops,
+    /// where there is a file of it beside it that still fits.
+    fn ends(&mut self, name: &str, held: &mut u64) -> Ends {
+        let names = explicit_rel(name).and_then(|n| fio_format::audio_paths::music_ends(&n));
+        let Some(names) = names else {
+            return [None, None];
+        };
+        names.map(|end| {
+            let told = self.reports.len();
+            let found = self.find_bytes(&end);
+            self.reports.truncate(told);
+            let (_, bytes) = found?;
+            self.fits(&end, &bytes, held).then_some(bytes)
+        })
+    }
+
+    /// Let go of `name`, a long one that has played.
+    pub fn forget(&mut self, name: &str) {
+        for k in self.keys_for(name) {
+            if !self.core.contains(&k) {
+                self.pool.remove(&k);
+            }
+        }
+    }
+
+    /// Decode `name` in the background, a long one: true once it is there, or
+    /// known not to be.
+    pub fn fetch(&mut self, name: &str) -> bool {
+        if self.missing.contains(name) || self.peek(name).is_some() {
+            return true;
+        }
+        if let Some(rx) = self.fetched.get(name) {
+            let done = match rx.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+                Ok(done) => done,
+                Err(_) => Err("its thread ended".into()),
+            };
+            self.fetched.remove(name);
+            match done {
+                Ok(pcm) => {
+                    let pcm = Arc::new(pcm);
+                    for k in self.keys_for(name) {
+                        self.pool.insert(k, pcm.clone());
+                    }
+                }
+                Err(e) => {
+                    self.errors
+                        .push(format!("[Audio] Failed to load {name}: {e}"));
+                    self.missing.insert(name.to_string());
+                }
+            }
+            return true;
+        }
+        let Some((_, bytes)) = self.find_bytes(name) else {
+            self.missing.insert(name.to_string());
+            self.toasts
+                .push(format!("Sound skipped: {name} (file not found)"));
+            return true;
+        };
+        let mut held = self.level_bytes();
+        if !self.fits(name, &bytes, &mut held) {
+            self.missing.insert(name.to_string());
+            return true;
+        }
+        let ends = self.ends(name, &mut held);
+        let (tx, rx) = channel();
+        let work = move || drop(tx.send(decode_with(&ends, &bytes)));
+        // (Without a thread its end is gone, and the next look says so.)
+        drop(std::thread::Builder::new().name("music".into()).spawn(work));
+        self.fetched.insert(name.to_string(), rx);
+        false
+    }
+
+    /// Whether there is a sound of that name: a miss is told to nobody.
+    pub fn has(&mut self, name: &str) -> bool {
+        self.poll();
+        let told = self.reports.len();
+        let there = self.peek(name).is_some() || self.find_bytes(name).is_some();
+        self.reports.truncate(told);
+        there
+    }
+
     /// `_lookup_sound_instance(name)` past the cache.
     fn lookup(&mut self, name: &str) -> Option<Arc<Pcm>> {
         let (keys, bytes) = self.find_bytes(name)?;
@@ -380,7 +466,8 @@ impl Library {
         if !self.fits(name, &bytes, &mut held) {
             return None;
         }
-        match decode(&bytes) {
+        let ends = self.ends(name, &mut held);
+        match decode_with(&ends, &bytes) {
             Ok(pcm) => {
                 let pcm = Arc::new(pcm);
                 for k in keys {

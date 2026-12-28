@@ -140,6 +140,8 @@ pub struct Prefs {
     /// Whoever comes back to life leaves their body behind
     /// (`Sprites::BODIES` at most).
     pub corpses_remain: bool,
+    /// The voice of a game's announcer, a man's else (`{options.announcer}`).
+    pub female_announcer: bool,
     pub physics: bool,
     /// Leaving Play puts the world back as authored; off, what Play changed
     /// stays. (Python's fallback is off; this editor has always restored.)
@@ -188,6 +190,7 @@ impl Prefs {
             high_dpi: flag(text, "Display", "high_dpi_scaling", true),
             gore: gore_level(text),
             corpses_remain: flag(text, "Settings", "corpses_remain", true),
+            female_announcer: get_ini(text, "Settings", "announcer").is_some_and(|v| v.trim().eq_ignore_ascii_case("female")),
             physics: physics_on(text),
             restore_world: flag(text, "Settings", "restore_world_on_stop", true),
             run_game_code: flag(text, "Settings", "run_game_code", true),

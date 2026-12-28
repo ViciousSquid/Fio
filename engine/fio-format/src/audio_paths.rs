@@ -18,6 +18,25 @@ pub fn is_audio_name(name: &str) -> bool {
     AUDIO_EXTENSIONS.iter().any(|e| lower.ends_with(e))
 }
 
+/// What is heard once before the music `path` repeats, and once as it stops:
+/// `Track 01 Intro.ogg` and `Track 01 Ending.ogg` beside `Track 01.ogg`
+/// (Rust only).
+pub fn music_ends(path: &str) -> Option<[String; 2]> {
+    let (name, ext) = path.rsplit_once('.')?;
+    let ends = ["Intro", "Ending"];
+    let is = |end: &&str| name.ends_with(&format!(" {end}"));
+    let has = path.starts_with("assets/music/") && !ends.iter().any(|e| is(e));
+    has.then(|| ends.map(|end| format!("{name} {end}.{ext}")))
+}
+
+/// The console's `music`: a bare name is one of `assets/music` (Rust only).
+pub fn music_path(value: &str) -> Option<String> {
+    match value.contains(['/', '\\']) {
+        true => speaker_sound_path(value),
+        false => speaker_sound_path(&format!("music/{value}")),
+    }
+}
+
 /// `speaker_sound_path(value)`: `assets/<sounds|music>/...` for `value`, or
 /// `None` when not allowed. Accepts `assets/music/x.ogg`, `music/x.ogg` and a
 /// bare `x.wav` (meaning `assets/sounds/x.wav`), with either slash.

@@ -20,6 +20,8 @@ respawn        3
 protection     1.5
 flag_return    40
 intermission   12
+# The announcer counts 3, 2, 1 for so long, and nobody moves; 0: the match begins at once.
+countdown      4
 friendly_fire  no
 # `no`: bots that nobody has played with yet know nothing, not even what they
 # learned from each other before the game was shipped.

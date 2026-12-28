@@ -298,6 +298,7 @@ impl App {
             "deathcam" => self.cmd_deathcam(a),
             "damage_numbers" | "alert_marks" => self.cmd_marks(&cmd, a),
             "sound" => self.cmd_sound(a),
+            "music" => self.cmd_music(a),
             "pause" => self.cmd_pause(a),
             "each" => self.cmd_each(a, from_map),
             "r_quality" => self.cmd_quality(a),

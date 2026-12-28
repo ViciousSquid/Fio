@@ -84,6 +84,31 @@ pub fn decode(bytes: &[u8]) -> Result<Pcm, String> {
     Ok(Pcm { rate: MIX_RATE, samples, loops })
 }
 
+/// The files heard once before music and once as it stops, where it has them.
+pub type Ends = [Option<Vec<u8>>; 2];
+
+/// Music and its [`Ends`] as one sound, of which the music repeats.
+pub fn decode_with(ends: &Ends, bytes: &[u8]) -> Result<Pcm, String> {
+    let mut pcm = decode(bytes)?;
+    let end = |i: usize| ends[i].as_ref().and_then(|b| decode(b).ok());
+    let (intro, ending) = (end(0), end(1));
+    if intro.is_none() && ending.is_none() {
+        return Ok(pcm);
+    }
+    let first = intro.as_ref().map_or(0, Pcm::frames);
+    let [from, to] = pcm.loops.unwrap_or([0, pcm.frames()]);
+    pcm.loops = Some([first + from, first + to]).filter(|[from, to]| from < to);
+    if let Some(intro) = intro {
+        pcm.samples.splice(0..0, intro.samples);
+    }
+    if let Some(ending) = ending {
+        // (An end of its own after what repeats gives way to it.)
+        pcm.samples.truncate(2 * (first + to));
+        pcm.samples.extend(ending.samples);
+    }
+    Ok(pcm)
+}
+
 /// `bytes` decoded at their own rate, as stereo.
 pub fn decode_native(bytes: &[u8]) -> Result<(u32, Vec<f32>), String> {
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {

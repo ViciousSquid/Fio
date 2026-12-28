@@ -250,7 +250,12 @@ pub fn object_sounds(command: Option<&str>, wires: &[Value]) -> Vec<String> {
 fn sound_of(told: Told<'_>) -> Option<String> {
     let Told::Command(line) = told else { return None };
     let (word, rest) = line.split_once(char::is_whitespace)?;
-    word.eq_ignore_ascii_case("sound").then(|| crate::audio_paths::speaker_sound_path(sound_and_place(rest).0))?
+    let file = sound_and_place(rest).0;
+    match word.to_lowercase().as_str() {
+        "sound" => crate::audio_paths::speaker_sound_path(file),
+        "music" => crate::audio_paths::music_path(file),
+        _ => None,
+    }
 }
 
 /// What follows `sound`: the file (in quotes, if there are blanks in its

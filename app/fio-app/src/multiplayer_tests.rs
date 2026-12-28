@@ -118,7 +118,12 @@ fn whole_with(
             std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
         }
     }
-    crate::example_game_tests::package_with(dir, "multiplayer", map, rules, changed)
+    // (The match begins at once, unless it is the package as it is.)
+    let mut rules = rules.to_vec();
+    if (map == "courtyard" || !rules.is_empty()) && !rules.iter().any(|r| r.0 == "countdown") {
+        rules.push(("countdown", "0"));
+    }
+    crate::example_game_tests::package_with(dir, "multiplayer", map, &rules, changed)
 }
 
 /// The match straight away, with nobody else in it and no end to it.
@@ -334,6 +339,13 @@ fn the_package_has_every_arena_and_what_it_needs() {
             "assets/textures/multiplayer/frame.png",
             "game/data/match.txt",
             "game/data/arenas.txt",
+            // (Those only the code names.)
+            "assets/sounds/multiplayer/flag_taken.mp3",
+            "assets/sounds/multiplayer/buzzer.ogg",
+            "assets/music/Track 01.ogg",
+            "assets/music/Track 06 Intro.ogg",
+            "assets/sounds/multiplayer/male_321.mp3",
+            "assets/sounds/multiplayer/female_orange_scores.mp3",
         ] {
             assert!(names.contains(file), "{names:?}");
         }
@@ -767,6 +779,11 @@ fn the_settings_page_is_the_player_s_alone() {
     press_at(&mut a, "MusicSlider", 0.88);
     press_at(&mut a, "SoundSlider", 0.0);
     press(&mut a, "ShadowsMore");
+    assert!(!a.ui.settings.prefs.female_announcer);
+    press(&mut a, "AnnouncerMore");
+    shown(&mut a);
+    assert_eq!(on_screen(&mut a, "Menu", "Announcer").as_deref(), Some("Female"));
+    assert!(a.ui.settings.prefs.female_announcer);
     assert_eq!(shown(&mut a), ["Medium", "90 %", "0 %", "Off", "On"]);
     assert_eq!(a.ui.settings.audio_volume("music_volume"), 90);
     assert!(!a.ui.settings.dynamic_shadows());
@@ -778,6 +795,58 @@ fn the_settings_page_is_the_player_s_alone() {
     assert_eq!(along(&mut a, "MusicSlider"), Some(0.9));
     press(&mut a, "SettingsBack");
     assert_eq!(on_screen(&mut a, "Menu", "Host").as_deref(), Some("START"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Before a match the announcer counts, in the voice the player has chosen,
+/// and nobody moves; a klaxon and the music begin it, a buzzer ends it.
+#[test]
+fn the_announcer_counts_and_the_music_begins() {
+    let _one = one_package();
+    let dir = folder("multiplayer-announcer");
+    let rules = [
+        ("menu", "no"),
+        ("bots", "2"),
+        ("mode", "teams"),
+        ("time_limit", "4"),
+        ("countdown", "4"),
+        ("mixed", "no"),
+    ];
+    let mut a = package(&dir, "courtyard", &rules);
+    let heard = |a: &App, file: &str| said(a, &format!("Played assets/sounds/multiplayer/{file}"));
+    run(&mut a, 30);
+    assert_eq!(heard(&a, "male_321.mp3"), 1);
+    assert_eq!(heard(&a, "flag_taken.mp3"), 0);
+    let status = |a: &mut App| on_screen(a, "Status", "status").unwrap();
+    assert_eq!(status(&mut a), "The match begins in 3");
+    // Forward is held, and nobody goes anywhere; the clock waits.
+    let places = |a: &mut App| rows(a).iter().map(|r| r.at).collect::<Vec<_>>();
+    key(&mut a, KeyCode::KeyW, true);
+    let before = places(&mut a);
+    run(&mut a, 2 * SECOND);
+    assert_eq!(places(&mut a), before);
+    assert_eq!(status(&mut a), "The match begins in 2");
+    assert_eq!(on_screen(&mut a, "Clock", "clock").as_deref(), Some("0:04"));
+    let music = |a: &App| a.session.as_ref().unwrap().music.clone();
+    assert_eq!(music(&a), None, "not before the match");
+    run(&mut a, 2 * SECOND);
+    assert_eq!(heard(&a, "flag_taken.mp3"), 1);
+    let (track, loud) = music(&a).unwrap();
+    assert!(track.starts_with("assets/music/Track 0") && loud <= 0.5);
+    run(&mut a, SECOND);
+    assert_ne!(places(&mut a), before);
+    key(&mut a, KeyCode::KeyW, false);
+    assert_eq!(heard(&a, "buzzer.ogg"), 0);
+    run(&mut a, 3 * SECOND + 10);
+    assert_eq!(heard(&a, "buzzer.ogg"), 1);
+    assert_eq!(music(&a), None);
+    a.ui.settings.prefs.female_announcer = true;
+    a.take_options();
+    command(&mut a, "sound \"assets/sounds/multiplayer/{options.announcer}_321.mp3\"");
+    assert_eq!(heard(&a, "female_321.mp3"), 1);
+    // (She has no word for it yet, and nobody is told that a file is missing.)
+    command(&mut a, "sound \"assets/sounds/multiplayer/{options.announcer}_green_wins.mp3\"");
+    assert_eq!(heard(&a, "female_green_wins.mp3"), 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

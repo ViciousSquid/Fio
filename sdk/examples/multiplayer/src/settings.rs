@@ -185,6 +185,9 @@ pub struct Settings {
     pub protection: f64,
     pub flag_return: f64,
     pub intermission: f64,
+    /// Seconds the announcer counts before a match, for which nobody moves;
+    /// 0: it begins at once.
+    pub countdown: f64,
     /// (In the menu, with teams.)
     pub friendly_fire: bool,
     /// The bots begin with what they learned before the game was shipped.
@@ -211,6 +214,7 @@ impl Default for Settings {
             protection: 1.5,
             flag_return: 40.0,
             intermission: 12.0,
+            countdown: 4.0,
             friendly_fire: false,
             practised: true,
             menu: true,
@@ -345,6 +349,7 @@ impl Settings {
             "protection" => self.protection = number()?,
             "flag_return" => self.flag_return = number()?,
             "intermission" => self.intermission = number()?,
+            "countdown" => self.countdown = number()?,
             "friendly_fire" => self.friendly_fire = yes()?,
             "practised" => self.practised = yes()?,
             "menu" => self.menu = yes()?,

@@ -245,6 +245,7 @@ looked at in both. Closed then:
 * **Play:** aiming and use triggers follow the player's gravity frame; LogicState stores go along to another world, and
   outlast Stop when it keeps the world (`KeptStores`); Big World is fitted to an overhead player's screen, and a monster
   in its distant tier hears no shout and sees no body or shot; a mover, a camera or a cutscene sent to nothing says so.
+* **Music with an intro and an ending** (`music`, `Library::fetch`, `decode_with`): decoded aside as the game goes on, one sound of which the middle repeats. `{options.announcer}` in a `sound`.
 * **Sound:** Ogg Vorbis (`fio-audio::ogg`, checked against pygame); three to eight channels are mixed down as SDL does.
 * **Editor:** the window's title, size and place; the face highlight hidden by what is in front of it; faces of filtered
   brushes not picked; a burst of nudges one undo step, in a 2D view too; a bound key before the editor's own; layout

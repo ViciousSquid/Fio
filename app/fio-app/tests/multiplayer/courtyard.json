@@ -2450,6 +2450,108 @@
       },
       {
        "type": "text",
+       "name": "AnnouncerLabel",
+       "rect": [
+        100,
+        620,
+        270,
+        48
+       ],
+       "text": "ANNOUNCER",
+       "font": "VT323",
+       "size": 34,
+       "colour": [
+        240,
+        150,
+        60
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "AnnouncerLess",
+       "rect": [
+        376,
+        620,
+        56,
+        48
+       ],
+       "text": "<",
+       "font": "VT323",
+       "size": 38,
+       "align": "center",
+       "option": "announcer less",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "Announcer",
+       "rect": [
+        436,
+        620,
+        264,
+        48
+       ],
+       "text": "{options.announcer}",
+       "font": "VT323",
+       "size": 34,
+       "colour": [
+        255,
+        225,
+        190
+       ],
+       "align": "center",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "AnnouncerMore",
+       "rect": [
+        704,
+        620,
+        56,
+        48
+       ],
+       "text": ">",
+       "font": "VT323",
+       "size": 38,
+       "align": "center",
+       "option": "announcer more",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "page": "Settings"
+      },
+      {
+       "type": "text",
        "name": "PlayLabel",
        "rect": [
         840,

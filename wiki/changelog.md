@@ -5,6 +5,9 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Music in Multiplayer.** A match begins with one of seven songs, picked at random. Its intro is heard once, then the song goes on until the match is over, and then comes its ending. The Music volume in the pause menu is its volume
+- **An announcer** in Multiplayer counts 3, 2, 1 before a match, and calls out flags, points and winners. Choose a male or a female voice in Settings. A klaxon begins the match and a buzzer ends it
+- **`music`** plays a song in any map, over and over. Example: `music "Track 01.ogg" 0.4`. Put `Track 01 Intro.ogg` and `Track 01 Ending.ogg` beside it, and they are heard first and last
 - **Multiplayer's menu is clearer.** The chosen arena fills the right side, with its picture, its name and what it is. **PLAY** is there too, for whoever plays alone. Over a match the first page has **RESUME**, **NEW MATCH**, **RESTART** and **SAVE OR LEAVE**
 - **More settings in Multiplayer's menu**: gore, corpses, mouse speed and invert mouse, beside the keys. Mouse speed is in Settings (Mouse) as well, for every game. With teams, friendly fire can be on or off
 - **The scores are in columns** in Multiplayer, with the teams' colours and your own line marked. Both teams' captures and flags are beside the clock

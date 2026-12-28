@@ -99,7 +99,7 @@ fn played(
     // (Those of the match before are after the empty line.)
     let rules = rules.split("\n\n").next().unwrap().to_string()
         + &format!(
-            "\n\nmenu no\nmode {mode}\nskill {skill}\nbots 8\ntime_limit 0\ncapture_limit 0\n"
+            "\n\nmenu no\nmode {mode}\nskill {skill}\nbots 8\ntime_limit 0\ncapture_limit 0\ncountdown 0\n"
         );
     std::fs::write(project.join("game/data/match.txt"), rules).unwrap();
     let map = project.join(format!("maps/{map}.json"));

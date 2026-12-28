@@ -25,6 +25,8 @@ const SIZES: [(u32, u32); 12] = [
 ];
 /// What a press changes a volume by, in percent.
 const STEP: i32 = 5;
+/// The announcer's voices, as a game's files are named after them.
+const VOICES: [&str; 2] = ["Male", "Female"];
 /// The gore levels, as Settings call them.
 const GORE: [&str; 4] = ["Off", "Normal", "Heavy", "Verhoeven"];
 
@@ -78,6 +80,7 @@ impl App {
             ("music", percent("music_volume")),
             ("gore", GORE[s.prefs.gore.min(3)].to_string()),
             ("corpses", yes(s.prefs.corpses_remain)),
+            ("announcer", VOICES[usize::from(s.prefs.female_announcer)].to_string()),
             ("mouse", format!("{} %", s.mouse_speed)),
             ("invert", yes(s.invert_mouse)),
         ]
@@ -171,6 +174,11 @@ impl App {
                 saved = self.ui.settings.save_key("Settings", "corpses_remain", if on { "True" } else { "False" });
                 self.apply_prefs();
             }
+            "announcer" => {
+                let to = !self.ui.settings.prefs.female_announcer;
+                self.ui.settings.prefs.female_announcer = to;
+                saved = self.ui.settings.save_key("Settings", "announcer", VOICES[usize::from(to)]);
+            }
             "invert" => {
                 let on = !self.ui.settings.invert_mouse;
                 self.ui.settings.invert_mouse = on;
@@ -192,7 +200,7 @@ impl App {
                 saved = self.ui.settings.set_audio_volume(&key, to);
                 self.apply_audio_volumes();
             }
-            _ => self.log("Warning", format!("A GUI button's option is '{press}': quality, resolution, fullscreen, shadows, sound, music, gore, corpses, mouse or invert, then less or more; or network, networking, host, join or pause")),
+            _ => self.log("Warning", format!("A GUI button's option is '{press}': quality, resolution, fullscreen, shadows, sound, music, gore, corpses, announcer, mouse or invert, then less or more; or network, networking, host, join or pause")),
         }
         if let Err(e) = saved {
             self.ui.status = format!("Could not save the settings: {e}");

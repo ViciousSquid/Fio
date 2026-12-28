@@ -391,6 +391,9 @@ pub struct PlaySession {
     pub hurt_numbers: crate::hurt_numbers::HurtNumbers,
     /// Whom a sound goes along with, over and over (the console's `voice`).
     pub voices: Vec<(crate::hurt_numbers::Whose, String)>,
+    /// What plays over and over, everywhere, and how loud, 1 as it is (the
+    /// console's `music`; Rust only).
+    pub music: Option<(String, f64)>,
     /// The dead player's camera follows their killer: a click is the game's,
     /// whether the map lists it or not (`deathcam`; Rust only).
     pub deathcam: bool,
@@ -780,6 +783,7 @@ impl PlaySession {
             always_run: false,
             hurt_numbers: Default::default(),
             voices: Vec::new(),
+            music: None,
             no_alert_marks: false,
             deathcam: false,
             clock: CLOCK_START,

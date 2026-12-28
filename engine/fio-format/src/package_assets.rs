@@ -116,6 +116,26 @@ pub fn other_files(node: &Value) -> BTreeMap<String, bool> {
     out
 }
 
+/// Those of `files` that a game's code names (`assets/sounds/horn.mp3`), with
+/// all that a `{word}` in the name can stand for (Rust only).
+pub fn named_in_code<'a>(code: &[u8], files: impl Iterator<Item = &'a String>) -> BTreeSet<String> {
+    fn begins(code: &[u8], file: &[u8]) -> bool {
+        match (code.first(), file.first()) {
+            (_, None) => true,
+            (Some(b'{'), Some(_)) => {
+                let Some(end) = code.iter().take(40).position(|c| *c == b'}') else { return false };
+                let part = file.iter().position(|c| *c == b'/').unwrap_or(file.len());
+                (1..=part).any(|n| begins(&code[end + 1..], &file[n..]) && n < file.len())
+            }
+            (Some(a), Some(b)) => a == b && begins(&code[1..], &file[1..]),
+            _ => false,
+        }
+    }
+    let start = b"assets/";
+    let named: Vec<&[u8]> = (0..code.len()).filter(|&i| code[i..].starts_with(start)).map(|i| &code[i..]).collect();
+    files.filter(|f| f.as_bytes().starts_with(start) && named.iter().any(|n| begins(n, f.as_bytes()))).cloned().collect()
+}
+
 /// The fonts GUIs in `node` are drawn in, as `map_assets` has a decal's
 /// (Rust only: Python leaves the user's own behind).
 pub fn gui_fonts(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) -> BTreeSet<String> {

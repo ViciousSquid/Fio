@@ -29,6 +29,31 @@ fn pack(members: &[(&str, u32, u16)]) -> Vec<u8> {
     z.finish().unwrap()
 }
 
+/// Music with an intro and an ending beside it is one sound: the intro once,
+/// the music over and over, and the ending as it stops.
+#[test]
+fn music_has_its_intro_and_its_ending() {
+    let root = std::env::temp_dir().join(format!("fio_audio_ends_{}", std::process::id()));
+    std::fs::create_dir_all(root.join("assets/music")).unwrap();
+    for (name, n) in [("a Intro", 100), ("a", 300), ("a Ending", 50), ("b", 300)] {
+        std::fs::write(root.join(format!("assets/music/{name}.wav")), wav(n)).unwrap();
+    }
+    let mut lib = Library::new(&root);
+    // (Loaded aside, as the game goes on.)
+    while !lib.fetch("assets/music/a.wav") {
+        std::thread::yield_now();
+    }
+    // The mixer runs twice as fast as these files.
+    let whole = |pcm: std::sync::Arc<fio_audio::decode::Pcm>| (pcm.frames(), pcm.loops);
+    assert_eq!(whole(lib.get("assets/music/a.wav").unwrap()), (900, Some([200, 800])));
+    lib.forget("assets/music/a.wav");
+    assert_eq!(whole(lib.get("assets/music/a.wav").unwrap()), (900, Some([200, 800])));
+    assert_eq!(whole(lib.get("assets/music/b.wav").unwrap()), (600, None));
+    assert!(lib.fetch("assets/music/none.wav"), "nothing to wait for");
+    assert!(lib.get("assets/music/none.wav").is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn sounds_in_archives_are_found() {
     let root = std::env::temp_dir().join(format!("fio_audio_archives_{}", std::process::id()));

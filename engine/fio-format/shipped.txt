@@ -839,6 +839,27 @@ ea1014a9 assets/models/undercroft/gr_fern.glb
 aad53800 assets/models/undercroft/gr_shaft.glb
 ed5baaef assets/models/undercroft/gr_wallivy.glb
 00000000 assets/music/.gitkeep
+55f1ffab assets/music/Track 01 Ending.ogg
+336aa382 assets/music/Track 01 Intro.ogg
+3ef4d128 assets/music/Track 01.ogg
+1f79e3d7 assets/music/Track 02 Ending.ogg
+2fcab719 assets/music/Track 02 Intro.ogg
+e6111c6a assets/music/Track 02.ogg
+6ddf2fb7 assets/music/Track 03 Ending.ogg
+cf7c9d83 assets/music/Track 03 Intro.ogg
+0d95b6a6 assets/music/Track 03.ogg
+d04541f7 assets/music/Track 04 Ending.ogg
+a1edaf3b assets/music/Track 04 Intro.ogg
+ec77df3b assets/music/Track 04.ogg
+adef7294 assets/music/Track 05 Ending.ogg
+4f193e3c assets/music/Track 05 Intro.ogg
+e0b6a371 assets/music/Track 05.ogg
+cca47ae4 assets/music/Track 06 Ending.ogg
+c368fb31 assets/music/Track 06 Intro.ogg
+8e8dbff2 assets/music/Track 06.ogg
+3d39205b assets/music/Track 07 Ending.ogg
+f9fcb390 assets/music/Track 07 Intro.ogg
+d0132152 assets/music/Track 07.ogg
 5030164d assets/noise_3d.bin
 6be0526a assets/room.png
 b16846ee assets/rotate.png

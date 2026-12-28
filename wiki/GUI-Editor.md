@@ -176,6 +176,7 @@ A character that is moved to another button slides there and changes to its size
 | `shadows more` | `{options.shadows}` | Dynamic shadows |
 | `music less`, `music more` | `{options.music}` | In steps of 5 % |
 | `sound less`, `sound more` | `{options.sound}` | In steps of 5 % |
+| `announcer more` | `{options.announcer}` | Male or Female: the voice of a game's announcer |
 | `gore less`, `gore more` | `{options.gore}` | How much blood and gore, as in Settings |
 | `corpses more` | `{options.corpses}` | Whether corpses remain: On or Off |
 | `mouse less`, `mouse more` | `{options.mouse}` | How fast the mouse looks round, 10 to 200 %, in steps of 10 %. `mouse` alone goes on a slider |
