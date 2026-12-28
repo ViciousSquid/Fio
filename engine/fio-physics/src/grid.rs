@@ -2031,6 +2031,18 @@ impl SpatialGrid {
         Some(self.curves.as_ref()?.of_filed(at as usize))
     }
 
+    /// [`CurveRow::slabs`](crate::rigid::curves::CurveRow::slabs) of `row`,
+    /// a solid curve's; `None` for any other.
+    pub fn curve_slabs(
+        &self,
+        row: u32,
+        lo: [f64; 3],
+        hi: [f64; 3],
+        f: &mut dyn FnMut([f64; 3], [f64; 3], &[[f64; 4]]) -> bool,
+    ) -> Option<bool> {
+        Some(self.surface(row)?.slabs(lo, hi, f))
+    }
+
     /// Whether `row` is in the way of a ray before `limit`.
     #[inline]
     fn blocks_ray(&self, row: u32, o: [f64; 3], d: [f64; 3], limit: f64) -> bool {

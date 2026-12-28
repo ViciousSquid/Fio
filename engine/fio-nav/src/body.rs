@@ -144,6 +144,22 @@ impl Walls for Live<'_> {
             {
                 return false;
             }
+            // (Of a curve what touches is its surface, not all of its box:
+            // one may fly about in a shell.)
+            let curve = g.curve_slabs(row, lo, hi, &mut |lo, hi, planes| {
+                f(&Block {
+                    lo,
+                    hi,
+                    planes,
+                    is_door: false,
+                    is_mover: false,
+                    id: "",
+                    row,
+                })
+            });
+            if let Some(enough) = curve {
+                return enough;
+            }
             let kinds = g.row_kind(row);
             let of_brush = kinds & kind::PROXY == 0;
             let planes = match g.row_shape(row) {
@@ -190,6 +206,10 @@ impl Walls for Live<'_> {
     }
 
     fn top(&self, block: &Block, x: f64, z: f64) -> Option<f64> {
+        // (A curve comes in pieces, each with its own.)
+        if self.grid.row_curve(block.row) {
+            return block.top(x, z);
+        }
         // (A model's is its triangles'.)
         match self.grid.column(block.row, x, z).1 {
             top if top.is_nan() => None,

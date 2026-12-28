@@ -158,6 +158,45 @@ impl CurveRow {
         })
     }
 
+    /// Its triangles that may touch the box `lo..hi`, each as a thin slab
+    /// behind its face: its corners and its sides (inside where
+    /// `n . p <= d`), until `f` says it is enough: whether it did.
+    pub fn slabs(
+        &self,
+        lo: [f64; 3],
+        hi: [f64; 3],
+        f: &mut dyn FnMut([f64; 3], [f64; 3], &[[f64; 4]]) -> bool,
+    ) -> bool {
+        const THICK: f64 = 6.0;
+        // (The slab is behind the triangle, so out of its chunk's box.)
+        let by = move |a: [f64; 3], b: [f64; 3], more: f64| {
+            (0..3).all(|k| a[k] - more <= hi[k] && b[k] + more >= lo[k])
+        };
+        let mut near = self.triangles(move |b| by([b[0], b[1], b[2]], [b[3], b[4], b[5]], THICK));
+        near.any(|t| {
+            let (v, n) = (self.corners(t), self.n[t]);
+            let back = v.map(|v| sub(v, n.map(|n| n * THICK)));
+            let all = || v.iter().chain(&back);
+            let low = [0, 1, 2].map(|k| all().fold(f64::INFINITY, |m, p| m.min(p[k])));
+            let high = [0, 1, 2].map(|k| all().fold(f64::NEG_INFINITY, |m, p| m.max(p[k])));
+            if !by(low, high, 0.0) {
+                return false;
+            }
+            let d = dot_np(n, v[0]);
+            let mut planes = [[n[0], n[1], n[2], d]; 5];
+            planes[1] = [-n[0], -n[1], -n[2], THICK - d];
+            for k in 0..3 {
+                let s = sub(v[(k + 1) % 3], v[k]);
+                // Out of the side, whichever way round its corners go.
+                let out = [s[1] * n[2] - s[2] * n[1], s[2] * n[0] - s[0] * n[2], s[0] * n[1] - s[1] * n[0]];
+                let long = norm_rows(out);
+                let out = out.map(|v| v / long);
+                planes[2 + k] = [out[0], out[1], out[2], dot_np(out, v[k])];
+            }
+            f(low, high, &planes)
+        })
+    }
+
     /// How far from `o` along the unit way `d` the surface is first met, from
     /// either side, within `limit`.
     pub fn met(&self, o: [f64; 3], d: [f64; 3], limit: f64) -> Option<f64> {

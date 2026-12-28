@@ -864,6 +864,7 @@ be367a9d assets/sounds/enterwater.wav
 f06ebfbb assets/sounds/exitwater.wav
 6052e373 assets/sounds/explode.mp3
 b76b69db assets/sounds/fireloop.mp3
+99d8543a assets/sounds/gib.mp3
 a6a8b8aa assets/sounds/gibs.wav
 9a542384 assets/sounds/gui_beep.wav
 54fb64cc assets/sounds/hit.mp3

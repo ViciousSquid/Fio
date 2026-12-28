@@ -5,13 +5,14 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **A new sound when somebody is blown to pieces**
 - **An alarm sounds when a flag is taken from its own place** in Multiplayer. Picking up a dropped flag makes no sound
 - **A captured flag is announced** in Multiplayer: everybody hears it, and reads for example "Orange team captured the flag!"
 - **Human bots are as big as human players** in Multiplayer: 110 tall. They were 192, and easier to hit
 - **Flags are giant coins**: an orange and an avocado one, nearly as tall as a player, that turn as every pickup does
 - **CTF Fortress is new**: two nests in space, a planet shaped like a ring that turns between them, and storms that form over its seas and fade before land. Only for Flying CTF. The Courtyard arena is gone
 - **Only flyers in the flying modes.** Flying Deathmatch and Flying CTF offer the Flyer and the Angel, and nobody else
-- **Monsters understand curves.** They see, walk and fly round a curve's own surface. Before, they took the whole box about it for solid, so a monster inside a curved room stood still
+- **Monsters understand curves.** They see, walk and fly round a curve's own surface. Before, they took the whole box about it for solid, so a monster inside a curved room stood still. That goes for those that follow a navigation mesh too
 - **Rage**, a red power-up for Multiplayer: for 8 seconds three times the damage, and whoever has it screams until it is over. They glow red, and it goes together with Haste. Put a Prop called `Rage` in your map
 - **Blown to pieces.** In Multiplayer a hit that far exceeds what would have killed leaves no body: pieces fly, there is a lot of blood and the view shakes. Example: a rocket's direct hit
 - **Somebody can glow, have a voice or burst**: the console's `glow`, `voice` and `gib`. Example: `glow Goblin 255 31 26` makes the Goblin light up the room in red

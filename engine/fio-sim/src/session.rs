@@ -2897,7 +2897,7 @@ impl PlaySession {
             .bleed_gibbed(&mut combat_cx!(self, world, now), at);
         self.explosions
             .gib(&mut blast_cx!(self, world, now), at);
-        let sound = crate::sounds::Play::new("gibs.wav", 1.0).at(at, Some(1200.0));
+        let sound = crate::sounds::Play::new("gib.mp3", 1.0).at(at, Some(1200.0));
         self.gameplay
             .state
             .sounds
