@@ -166,6 +166,9 @@ pub struct GameState {
     /// Bodies to wake before the next physics step (`_wake_physics_body`,
     /// the `Wake` input).
     pub bodies_woken: Vec<Handle>,
+    /// The props a LogicSwap has given another model, and the one each had:
+    /// what they collide as follows (`PlaySession::swap_models`).
+    pub(crate) swapped: Vec<(Handle, Option<Value>)>,
     /// The Lights on their way to another colour, as they are drawn.
     pub colour_fades: crate::colour_fades::ColourFades,
     /// The Rotate animations of the session's model Props
@@ -846,7 +849,7 @@ impl<'a> IoHost for Host<'a> {
 
     /// `_gui_entity_io`'s outputs: one per button and list of the GUIs. And
     /// a Player Start's, one per key of its `game_keys`; a LogicDice's, one
-    /// per total.
+    /// per total; a LogicSwap's, one per look.
     fn entity_extra_outputs(&self, e: EntityRef) -> Vec<String> {
         let Some(rec) = self.props(e) else {
             return Vec::new();
@@ -858,6 +861,10 @@ impl<'a> IoHost for Host<'a> {
         let totals = fio_logic::dice::outputs_of(rec);
         if !totals.is_empty() {
             return totals;
+        }
+        let looks = fio_logic::swap::outputs_of(rec);
+        if !looks.is_empty() {
+            return looks;
         }
         let faces = gui_layouts_of(self.index.object(e), rec);
         let held: Vec<&Map> = faces
@@ -1086,6 +1093,7 @@ impl<'a> IoHost for Host<'a> {
                 self.prop_input(io, target, input, call.parameter);
                 Ok(())
             }
+            (fio_logic::swap::SWAP, input) => self.swap_input(io, target, input, call.parameter),
             ("receptacle", input @ ("enable" | "disable")) => {
                 fio_logic::manager::set_authored_flag(self, target, "disabled", input == "disable");
                 Ok(())

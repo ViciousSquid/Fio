@@ -2521,6 +2521,7 @@ const SPAWN_TYPES: &[(&str, &str)] = &[
     ("LogicRelay", "LogicRelay"),
     ("LogicSpawner", "LogicSpawner"),
     ("LogicState", "LogicState"),
+    ("LogicSwap", "LogicSwap"),
     ("LogicTimer", "LogicTimer"),
     ("Monster", "Monster"),
     ("PathNode", "PathNode"),

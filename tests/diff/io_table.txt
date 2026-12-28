@@ -252,6 +252,12 @@ logic_state.toggle(): nothing
 logic_state.toggle(a): T.OnValueSet(a=false)@0; T.OnValueChanged(a=false)@0; T.[a]: 1 -> false
 logic_state.toggle(flag): T.OnValueSet(flag=false)@0; T.OnValueChanged(flag=false)@0; T.[flag]: true -> false
 logic_state.toggle(none): T.OnValueSet(none=true)@0; T.OnValueChanged(none=true)@0; T.[none]: unset -> true
+logic_swap.disable(): T.disabled: false -> true
+logic_swap.enable(): nothing
+logic_swap.next(): nothing
+logic_swap.restore(): nothing
+logic_swap.swap(): nothing
+logic_swap.swapto(): nothing
 logic_timer.disable(): nothing
 logic_timer.enable(): T.OnTimer()@13; T.OnTimer()@26; T.OnTimer()@39; T.timer_enabled: false -> true
 logic_timer.firetimer(): T.OnTimer()@0

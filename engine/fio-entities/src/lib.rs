@@ -30,6 +30,7 @@ pub mod literal;
 pub mod naming;
 pub mod prop;
 pub mod pyval;
+pub mod swap;
 pub mod thing;
 
 pub use class::{

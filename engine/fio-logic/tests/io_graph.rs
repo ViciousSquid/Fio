@@ -322,7 +322,8 @@ fn io_definitions() {
             "logic_state",
             "receptacle",
             "goal",
-            "logic_dice"
+            "logic_dice",
+            "logic_swap"
         ]
     );
     // prop_physics shares prop's I/O
@@ -361,9 +362,9 @@ fn every_declared_input_has_exactly_one_implementation() {
     // handlers"); and Rust's own GiveHealth, GiveAmmo, GiveItem,
     // TakeItem and CheckItem, a section's three, a portal's six for its
     // light (RimLightOn / Off, LightThroughOn / Off, DoorOfLightOn / Off), a Prop's Reset, a
-    // receptacle's three, a goal's seven, a LogicDice's eleven and a
-    // LogicCamera's ShowView and EndView.
-    assert_eq!(io.handler_count(), 211 + 5 + 3 + 6 + 1 + 3 + 7 + 11 + 2);
+    // receptacle's three, a goal's seven, a LogicDice's eleven, a LogicSwap's
+    // six and a LogicCamera's ShowView and EndView.
+    assert_eq!(io.handler_count(), 211 + 5 + 3 + 6 + 1 + 3 + 7 + 11 + 6 + 2);
 }
 
 #[test]

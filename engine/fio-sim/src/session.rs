@@ -674,6 +674,7 @@ impl PlaySession {
         // (the physics brushes, the grid, the mover rows).
         let mut write_log = WriteLog::default();
         crate::variations::start(world, &mut write_log);
+        crate::swaps::start(world, &mut write_log, stores);
         let groups = crate::groups::Groups::attach(world, &mut write_log, &solver);
         write_log.flush(world);
         drop(stage);
@@ -2519,6 +2520,7 @@ impl PlaySession {
     /// Props collected and brought back, bodies woken.
     pub(crate) fn run_requests(&mut self, world: &mut World, now: f64) {
         self.sections_switched(world);
+        self.swap_models(world);
         self.make_asked(world);
         judged!(
             self,

@@ -214,6 +214,10 @@ const HOST_INPUTS: &[(&str, &[&str])] = &[
             "disable",
         ],
     ),
+    (
+        crate::swap::SWAP,
+        &["swap", "swapto", "next", "restore", "enable", "disable"],
+    ),
 ];
 
 /// `register_all_input_handlers(io_manager)`.

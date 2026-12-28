@@ -565,6 +565,14 @@ impl EntityIndex {
         Some(now.unwrap_or(&held.data))
     }
 
+    /// The value of `key` in the LogicState called `store`, else in the
+    /// store of that name (`IoManager::query_keyvalue`).
+    pub fn stored(&self, store: &str, key: &str) -> Option<fio_logic::StateValue> {
+        let named = self.find_by_name(store).and_then(|e| self.logic_data(e));
+        let data = named.or_else(|| self.registry.get(store))?;
+        data.get(key).cloned()
+    }
+
     /// `find_entity_by_name` in play (the cache).
     pub fn find_by_name(&self, name: &str) -> Option<EntityRef> {
         if name.is_empty() {
