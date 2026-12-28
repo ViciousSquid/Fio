@@ -119,6 +119,7 @@ The look is picked when the signal comes. It is given at the first moment when n
 * Looks are loaded when Play begins, so a swap does not make the game stop for a moment. Between swaps a LogicSwap costs nothing.
 * [Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk) hides no face that a look could uncover.
 * Fio tells you at load of a file that is missing from any look, also from one that is seldom picked.
+* A game package holds the files of every look.
 * When you play with friends, everybody sees the host's pick.
 * Copy a LogicSwap together with its targets, and the copy swaps the copies.
 

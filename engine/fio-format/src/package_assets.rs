@@ -61,6 +61,14 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
                 if is("collect_enabled") && is("collect_respawns") && m.get("respawn_timer").is_none_or(Value::truthy) {
                     out.extend((0..10).map(|n| format!("assets/sprites/count/{n}.png")));
                 }
+                // What a row of a LogicSwap's look puts there (`fio-logic::swap`).
+                if let Some(Value::Str(to)) = m.get("to").filter(|t| matches!(t, Value::Str(t) if !t.is_empty())) {
+                    if says("what", "model") || says("what", "texture") {
+                        out.insert(to.to_string());
+                    } else if says("what", "cable") && !says("to", "cable") {
+                        out.insert(format!("bunting_{to}.png"));
+                    }
+                }
                 for (k, v) in m {
                     if &**k == "textures" {
                         if let Value::Object(faces) = v {
@@ -376,6 +384,14 @@ mod tests {
         assert_eq!(of(r#"{"link":"cable","cable_look":"bunting"}"#), ["bunting_orange_green.png"]);
         assert_eq!(of(r#"{"link":"cable","cable_look":"bunting","cable_bunting":"vintage"}"#), ["bunting_vintage.png"]);
         assert!(of(r#"{"link":"path","cable_look":"bunting"}"#).is_empty() && of(r#"{"link":"cable"}"#).is_empty());
+    }
+
+    #[test]
+    fn what_a_logicswap_puts_there_is_named() {
+        let t = r#"{"looks":[{"rows":[{"what":"model","from":"a.obj","to":"assets/models/b.obj"},{"what":"texture","from":"","to":"c.png"},
+            {"what":"cable","to":"vintage"},{"what":"cable","to":"cable"},{"what":"show","to":"Summer"},{"what":"model","to":""}]}]}"#;
+        let all: Vec<_> = map_assets(&fio_json::parse(t).unwrap(), &|_| String::new()).into_iter().collect();
+        assert_eq!(all, ["assets/models/b.obj", "bunting_vintage.png", "c.png"]);
     }
 
     /// A pickup that comes back counts down until then, unless told not to.
