@@ -144,8 +144,8 @@ pub struct Docks {
     pub assets_frac: f32,
     /// Hammer: where the cross between the views is, across and down (0..1).
     pub cross: [f32; 2],
-    /// The Navigation tab is in front, and expanded: Properties has the
-    /// Asset Browser's room too ([`Docks::widen`]).
+    /// Navigation or the page of a LogicSwap is in front, and expanded:
+    /// Properties has the Asset Browser's room too ([`Docks::widen`]).
     pub expanded: bool,
     /// What the user chose for it, and the sizes dragged to there.
     pub navigation: Wide,

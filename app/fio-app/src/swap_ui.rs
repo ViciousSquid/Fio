@@ -43,6 +43,10 @@ pub(crate) struct SwapPage {
     /// What the 3D view shows of it, and whether Play begins with that roll.
     pub(crate) preview: Option<Preview>,
     locked: bool,
+    /// The step the guide was at.
+    pub(crate) at_step: Option<crate::swap_guide::Step>,
+    /// The page is seen down to here: its columns are so high.
+    pub(crate) seen_to: f32,
     pub(crate) action: Option<Action>,
 }
 
@@ -185,15 +189,95 @@ fn arrow(ui: &mut egui::Ui, enabled: bool, right: bool, tip: &str) -> bool {
 
 /// The page of a LogicSwap.
 pub(crate) fn draw(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
-    crate::swap_guide::draw(ui, enabled, b, st);
-    crate::props_ui::section(ui, "Targets");
-    targets(ui, enabled, b, st);
-    crate::props_ui::section(ui, "In the 3D view");
-    preview(ui, enabled, b, st);
-    crate::props_ui::section(ui, "Looks");
-    looks(ui, enabled, b, st);
-    crate::props_ui::section(ui, "In Play");
-    in_play(ui, enabled, b, st);
+    let guiding = crate::swap_guide::guiding(b, &st.swap);
+    let columns = columns(ui, st.swap.seen_to, guiding);
+    let [one] = columns else {
+        return beside(ui, columns, enabled, b, st);
+    };
+    for part in one.1 {
+        part.draw(ui, enabled, b, st);
+    }
+}
+
+/// A part of the page.
+#[derive(Clone, Copy)]
+enum Part {
+    Guide,
+    Targets,
+    View,
+    Looks,
+    Play,
+}
+
+impl Part {
+    fn draw(self, ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
+        let (title, show): (_, fn(&mut egui::Ui, bool, &mut Map, &mut FormState)) = match self {
+            Part::Guide => return crate::swap_guide::draw(ui, enabled, b, st),
+            Part::Targets => ("Targets", targets),
+            Part::View => ("In the 3D view", preview),
+            Part::Looks => ("Looks", looks),
+            Part::Play => ("In Play", in_play),
+        };
+        crate::props_ui::section(ui, title);
+        show(ui, enabled, b, st);
+    }
+}
+
+/// What stands beside each other, each with its share of the width: as much
+/// as there is room for.
+fn columns(ui: &egui::Ui, seen_to: f32, guiding: bool) -> &'static [(f32, &'static [Part])] {
+    use Part::*;
+    let (w, high) = (ui.available_width(), seen_to - ui.cursor().min.y);
+    match (w >= 900.0, w >= 640.0 && high < w * 1.2, guiding) {
+        (true, _, true) => &[
+            (0.38, &[Guide]),
+            (0.27, &[Targets, View]),
+            (0.35, &[Looks, Play]),
+        ],
+        (true, _, false) => &[
+            (0.33, &[Guide, Targets, View]),
+            (0.4, &[Looks]),
+            (0.27, &[Play]),
+        ],
+        (_, true, true) => &[(0.52, &[Guide]), (0.48, &[Targets, View, Looks, Play])],
+        (_, true, false) => &[(0.45, &[Guide, Targets, View]), (0.55, &[Looks, Play])],
+        _ => &[(1.0, &[Guide, Targets, View, Looks, Play])],
+    }
+}
+
+/// The page in columns: each scrolls by itself, so that what is worked on
+/// stays beside the guide.
+fn beside(
+    ui: &mut egui::Ui,
+    columns: &[(f32, &[Part])],
+    enabled: bool,
+    b: &mut Map,
+    st: &mut FormState,
+) {
+    let from = ui.cursor().min;
+    let high = (st.swap.seen_to - from.y - 6.0).max(160.0);
+    let gap = 14.0;
+    let room = ui.available_width() - gap * (columns.len() - 1) as f32;
+    let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
+    let mut x = all.min.x;
+    for (i, (share, parts)) in columns.iter().enumerate() {
+        let r = egui::Rect::from_min_size(egui::pos2(x, all.min.y), vec2(room * share, high));
+        x = r.max.x + gap;
+        let inside = egui::UiBuilder::new()
+            .max_rect(r)
+            .id_salt(("swap-column", i));
+        ui.scope_builder(inside, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("swap-column")
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    for part in *parts {
+                        part.draw(ui, enabled, b, st);
+                    }
+                    ui.add_space(8.0);
+                });
+        });
+    }
 }
 
 fn targets(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
@@ -645,7 +729,7 @@ fn a_row(
     gone
 }
 
-fn preview(ui: &mut egui::Ui, enabled: bool, b: &Map, st: &mut FormState) {
+fn preview(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
     let looks = Swap::of(b).looks;
     let page = &mut st.swap;
     let n = looks.len();
@@ -1079,5 +1163,33 @@ mod tests {
         assert_eq!(click(&mut a, two), ["t-d1"]);
         a.edit_now(Command::Select(vec![one]));
         assert_eq!(a.swap_picking(), None);
+    }
+
+    /// The page of a LogicSwap has the Asset Browser's room as Navigation has,
+    /// from the end of the click that selects it.
+    #[test]
+    fn its_page_opens_expanded_too() {
+        let mut a = made("swap-wide");
+        let drum = vec![thing(&a, "d1")];
+        a.edit_now(Command::SwapThese(drum.clone()));
+        a.ui.console_tab = false;
+        frame(&mut a);
+        a.nav_size(true);
+        assert!(!a.ui.docks.expanded, "not under the button");
+        a.nav_size(false);
+        assert!(a.ui.docks.expanded);
+        assert_eq!(a.nav_expand_word(), Some("Shrink"));
+        a.nav_expand();
+        a.nav_size(false);
+        assert!(!a.ui.docks.expanded && a.nav_expand_word() == Some("Expand"));
+        a.nav_expand();
+        a.ui.console_tab = true;
+        a.nav_size(false);
+        assert!(!a.ui.docks.expanded, "the console is as it was");
+        a.ui.console_tab = false;
+        a.edit_now(Command::Select(drum));
+        frame(&mut a);
+        a.nav_size(false);
+        assert!(!a.ui.docks.expanded && a.nav_expand_word().is_none());
     }
 }

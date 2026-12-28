@@ -1628,6 +1628,8 @@ plays as before.
 * A Prop that is carried or turning keeps the collision it had when its model is swapped. A model that would overlap something is not used.
 * "Only when nobody's looking" looks along straight lines from each player. What shows a target in a mirror or through a portal is not thought of.
 * An object's `variations` stay as they are, beside it.
+* Its page has the Asset Browser's room too, as Navigation has, with one Expand/Shrink for both (`App::wide_page`, `[Layout]`); from 640 across it stands in
+  columns that scroll by themselves (`swap_ui::columns`).
 
 ## Cables while editing (Rust only; owner, 2026-12-28)
 

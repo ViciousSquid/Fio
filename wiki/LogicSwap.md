@@ -18,6 +18,8 @@ It swaps as Play starts, and whenever a trigger, a button or any other output sa
 
 A new LogicSwap shows **Start here** at the top of its page, with a button for the step you are at. After that the same place says what is most useful next, or what is wrong. **?** opens the guide again.
 
+The page also takes the room of the Asset Browser, so that the guide, the targets and the looks stand side by side. The Asset Browser is back when you select something else. **Shrink** and **Expand** in the title bar change that, for [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation) too, and Fio remembers it.
+
 1. **Choose what can change.** Press **Pick targets**, on its page or in the toolbar over the 3D view, and click things in the 3D view or a 2D view. Targets have a green tick. Another click takes one off. Esc, a right click or the button ends it. Targets can be Props, physics Props, brushes, [decals](https://github.com/ViciousSquid/Fio/wiki/Decals), the path nodes of a [cable](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)) and [VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)
 2. **Say what it becomes.** The guide asks it of each model, texture and cable you picked: *Oil_Drum becomes...* Leave out what should stay. The answers are a **look**, beside one that is the map as you made it. **Another look** asks again for the next one
 3. **Say when.** Leave **Swap as Play starts** ticked, or wire something to the input `Swap`, or both

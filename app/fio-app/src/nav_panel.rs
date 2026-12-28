@@ -201,11 +201,11 @@ const HEAT_TIP: &str = "While you play, Fio counts how often each link is walked
     Example: a LogicState reads busiest:1, the busiest place there is.";
 
 impl App {
-    /// Expand and Shrink for the tab's title bar: what the button says, while
+    /// Expand and Shrink for the title bar: what the button says, while
     /// there is an Asset Browser to expand over.
     pub(crate) fn nav_expand_word(&self) -> Option<&'static str> {
         let docks = &self.ui.docks;
-        (self.ui.nav.tab && docks.expands_over().is_some()).then_some(if docks.navigation.on {
+        (self.expands() && docks.expands_over().is_some()).then_some(if docks.navigation.on {
             "Shrink"
         } else {
             "Expand"
@@ -265,13 +265,27 @@ impl App {
         self.request_redraw();
     }
 
+    /// What is in front there can have the Asset Browser's room: Navigation,
+    /// or the page of a LogicSwap.
+    fn expands(&self) -> bool {
+        !self.playing() && (self.ui.nav.tab || self.swap_in_front())
+    }
+
+    /// Whether it is to have it now.
+    pub(crate) fn wide_page(&self) -> bool {
+        let docks = &self.ui.docks;
+        docks.navigation.on
+            && self.expands()
+            && docks.is_showing(fio_app::docks::DockId::Properties)
+    }
+
     /// Before the docks are laid out: it is expanded only while it is the
-    /// tab in front.
-    pub(crate) fn nav_size(&mut self) {
-        let front = self.ui.nav.tab && !self.playing();
-        let docks = &mut self.ui.docks;
-        docks.expanded =
-            docks.navigation.on && front && docks.is_showing(fio_app::docks::DockId::Properties);
+    /// tab in front. A view does not change its size under a button that is
+    /// `held`: the click that selects a LogicSwap ends first.
+    pub(crate) fn nav_size(&mut self, held: bool) {
+        if !held {
+            self.ui.docks.expanded = self.wide_page();
+        }
     }
 
     /// The tab's page.
