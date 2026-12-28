@@ -95,6 +95,10 @@ const FLYER_SCREAMS: [&str; 2] = [
     "assets/sounds/multiplayer/rageflyer1.wav",
     "assets/sounds/multiplayer/rageflyer2.wav",
 ];
+/// Heard everywhere when a flag is taken from its own place, and when one is
+/// captured: beneath `assets/sounds`.
+const FLAG_TAKEN: &str = "multiplayer/flag_taken.mp3";
+const CAPTURED: &str = "multiplayer/captured.mp3";
 /// The teams' flags, as whoever carries one wears it.
 const FLAGS: [&str; 2] = [
     "assets/sprites/multiplayer/red_flag.png",
@@ -1494,11 +1498,19 @@ impl Multiplayer {
         let (any, mut captured) = (!events.is_empty(), false);
         for event in events.drain(..) {
             let (flag, by, did) = match event {
-                Event::Taken { flag, by } => (flag, Some(by), "took"),
+                Event::Taken { flag, by, home } => {
+                    if home {
+                        fio.command(&format!("sound \"{FLAG_TAKEN}\""));
+                    }
+                    (flag, Some(by), "took")
+                }
                 Event::Returned { flag, by } => (flag, by, "brought back"),
                 Event::Captured { flag, by } => {
                     self.fighters[by].captures += 1;
                     captured = true;
+                    let team = TEAMS[self.fighters[by].team].title;
+                    fio.command(&format!("message \"{team} team captured the flag!\""));
+                    fio.command(&format!("sound \"{CAPTURED}\""));
                     (flag, Some(by), "captured")
                 }
             };

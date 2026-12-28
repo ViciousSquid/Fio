@@ -69,6 +69,13 @@ impl Messages {
         l.started = now;
     }
 
+    /// What `line` (1-3) shows, and how many wait for it.
+    #[cfg(test)]
+    pub(crate) fn shown(&self, line: usize) -> (&str, usize) {
+        let l = &self.lines[line - 1];
+        (&l.text, l.queue.len())
+    }
+
     /// Whether any line shows or waits (the view keeps drawing).
     pub(crate) fn busy(&self) -> bool {
         self.lines.iter().any(|l| !l.text.is_empty())

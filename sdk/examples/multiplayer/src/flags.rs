@@ -36,6 +36,8 @@ pub enum Event {
     Taken {
         flag: usize,
         by: usize,
+        /// From its own place, not from the floor where somebody dropped it.
+        home: bool,
     },
     /// Brought back by a friend, or by nobody.
     Returned {
@@ -102,10 +104,12 @@ pub fn tick(flags: &mut [Flag; 2], all: &[Toucher], events: &mut Vec<Event>) {
     for t in all {
         let theirs = 1 - t.team;
         if flags[theirs].touched(t.at) {
+            let home = flags[theirs].at == At::Home;
             flags[theirs].at = At::With(t.who);
             events.push(Event::Taken {
                 flag: theirs,
                 by: t.who,
+                home,
             });
         }
     }
@@ -168,7 +172,11 @@ mod tests {
         );
         assert_eq!(
             went(&mut f, &[(3, 0, BLUE)]),
-            [Event::Taken { flag: 1, by: 3 }]
+            [Event::Taken {
+                flag: 1,
+                by: 3,
+                home: true
+            }]
         );
         assert_eq!(
             went(&mut f, &[(3, 0, [0.0; 3]), (5, 0, BLUE)]),
@@ -220,7 +228,11 @@ mod tests {
         );
         assert_eq!(
             went(&mut f, &[(5, 0, [40.0, 60.0, 0.0])]),
-            [Event::Taken { flag: 1, by: 5 }]
+            [Event::Taken {
+                flag: 1,
+                by: 5,
+                home: false
+            }]
         );
         drop(&mut f, 5, [0.0; 3], 2);
         assert_eq!((went(&mut f, &[]), went(&mut f, &[])), (vec![], vec![]));

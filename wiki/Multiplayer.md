@@ -144,8 +144,8 @@ It happens without Rage too, as in Quake: a hit that leaves somebody at **40 bel
 
 ## The flags
 
-- **Take** the enemy's flag by touching it. Everybody sees it on you.
-- **Capture:** bring it to your own flag. It counts only while **your own flag is at home**.
+- **Take** the enemy's flag by touching it. Everybody sees it on you. An alarm sounds for everybody when it leaves its own place, not when a dropped one is picked up.
+- **Capture:** bring it to your own flag. It counts only while **your own flag is at home**. Everybody hears it and reads who did it, for example "Orange team captured the flag!"
 - **Whoever dies drops it.** It falls to the floor, also from the air.
 - **Bring your own back** by touching it. Left alone, it goes home after **40 seconds**.
 

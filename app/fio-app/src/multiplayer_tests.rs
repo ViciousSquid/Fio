@@ -1080,6 +1080,11 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
         go(&mut a, "!player", BLUE);
         go(&mut a, "!player", RED);
         assert_eq!(row(&mut a, "You").captures, captures);
+        // It is announced, one after another.
+        let (line, _) = a.play_hud.messages.shown(1);
+        assert_eq!(line, "Orange team captured the flag!");
+        // (Both sounds are there to be played.)
+        assert_eq!(said(&a, "is not a sound in"), 0);
     }
     assert_eq!(
         on_screen(&mut a, "Board", "title").as_deref(),

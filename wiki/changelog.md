@@ -5,6 +5,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **An alarm sounds when a flag is taken from its own place** in Multiplayer. Picking up a dropped flag makes no sound
+- **A captured flag is announced** in Multiplayer: everybody hears it, and reads for example "Orange team captured the flag!"
 - **Human bots are as big as human players** in Multiplayer: 110 tall. They were 192, and easier to hit
 - **Flags are giant coins**: an orange and an avocado one, nearly as tall as a player, that turn as every pickup does
 - **CTF Fortress is new**: two nests in space, a planet shaped like a ring that turns between them, and storms that form over its seas and fade before land. Only for Flying CTF. The Courtyard arena is gone
