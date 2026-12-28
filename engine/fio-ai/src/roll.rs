@@ -119,6 +119,9 @@ pub(crate) struct Fact {
     /// How far from its enemy one that flies stays, and shoots: 0, it comes
     /// as near as it can.
     pub keeps_off: f64,
+    /// How much of its target's way it aims ahead with a shot that takes its
+    /// time, 0 to 1.
+    pub leads: f64,
     pub sprite_height: f64,
     pub sprite_width: f64,
     /// As wide as it goes through a portal.
@@ -199,6 +202,7 @@ impl Fact {
             fires: 1.0,
             shoots_every: MONSTER_SHOOT_INTERVAL,
             keeps_off: 0.0,
+            leads: 0.0,
             sprite_height: 128.0,
             sprite_width: 64.0,
             wide: 64.0,
@@ -234,6 +238,7 @@ impl Fact {
                         .filter(|n| *n > 0.0)
                         .map_or(MONSTER_SHOOT_INTERVAL, |n| n.max(0.1))
                 }
+                "leads" => f.leads = told(v).map_or(0.0, |n| n.clamp(0.0, 100.0) / 100.0),
                 "keeps_off" => f.keeps_off = told(v).map_or(0.0, |n| n.clamp(0.0, 1000.0)),
                 "rocket_jumps" => f.rocket_jumps = whole(v, 0).clamp(0, 100) as u8,
                 "moves_props" => f.moves_props = v.truthy(),

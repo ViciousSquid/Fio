@@ -60,6 +60,13 @@ pub struct Mind {
     pub revenge: Option<(usize, u32)>,
     /// The way a flyer with only its mouth fights now.
     pub bout: Option<Bout>,
+    /// Its spit that is on its way: when that has missed, and from which of
+    /// [`lessons::RANGES`] it came.
+    pub balls: Vec<(u32, usize)>,
+    /// What came of the rest since it last thought about it: hits, misses.
+    pub spat: [[u32; 2]; 4],
+    /// Its last blow was a bite.
+    pub bit: bool,
     /// Its luck with the next shot, 0 to 1.
     pub luck: f32,
     /// How each busy place looks to it now, 0 to 1.
@@ -257,6 +264,14 @@ impl Mind {
         if let Some((whom, until)) = self.revenge {
             text += &format!("revenge\t{whom}\t{until}\n");
         }
+        for (due, range) in &self.balls {
+            text += &format!("ball\t{due}\t{range}\n");
+        }
+        for (range, [hit, missed]) in self.spat.iter().enumerate() {
+            if hit + missed > 0 {
+                text += &format!("spat\t{range}\t{hit}\t{missed}\n");
+            }
+        }
         if let Some(b) = self.bout {
             text += &format!(
                 "bout\t{}\t{}\t{}\t{}\t{}\n",
@@ -281,6 +296,8 @@ impl Mind {
         let f = |i| word(i)?.parse::<f64>().ok();
         match what {
             "knows" => drop(self.knows.insert(word(1)?.into(), n(0)?)),
+            "ball" => self.balls.push((n(0)?, (n(1)? as usize).min(3))),
+            "spat" => *self.spat.get_mut(n(0)? as usize)? = [n(1)?, n(2)?],
             "bout" => {
                 self.bout = Some(Bout {
                     way: (n(0)? as usize).min(lessons::WAYS.len() - 1),

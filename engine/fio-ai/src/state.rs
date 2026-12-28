@@ -167,6 +167,10 @@ pub struct MonsterState {
     /// besides its shots, as a player who flies does.
     pub bite_timer: f64,
     pub anim_timer: f64,
+    /// Of one that aims ahead: where its target was a step ago, and how fast
+    /// it goes.
+    pub aim_at: Option<[f64; 3]>,
+    pub aim_vel: [f64; 3],
     pub in_sight: bool,
     pub vel_y: f64,
     /// `gravity_vel`: a saved game's velocity in a gravity volume, taken
@@ -224,6 +228,8 @@ impl MonsterState {
             shoot_timer: crate::constants::MONSTER_SHOOT_INTERVAL,
             bite_timer: 0.0,
             anim_timer: 0.0,
+            aim_at: None,
+            aim_vel: [0.0; 3],
             in_sight: false,
             vel_y: 0.0,
             gravity_vel: None,

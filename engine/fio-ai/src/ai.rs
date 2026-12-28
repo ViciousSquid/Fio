@@ -56,6 +56,10 @@ const SIGHT_SQ: f64 = MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE;
 const STOP_SQ: f64 = MONSTER_STOP_DISTANCE * MONSTER_STOP_DISTANCE;
 /// Who keeps off gives way to whoever comes nearer than this share of it.
 const KEEPS_OFF_FROM: f64 = 0.75;
+/// Faster than this, units a second, no target is taken to move.
+const AIM_FASTEST: f64 = 1500.0;
+/// How much of what it sees in a step goes into what it thinks of the speed.
+const AIM_LEARNS: f64 = 0.35;
 
 /// `MonsterAI.KNOCKBACK_DRAG` and friends.
 pub const KNOCKBACK_DRAG: f64 = 6.0;
@@ -1054,7 +1058,7 @@ impl MonsterAi {
     ///   as it does: on its own it goes by who is still alive at its turn,
     ///   where the batch aims for all at once and wastes shots on the dying;
     /// * it goes by a navigation mesh;
-    /// * it shoots at a pace of its own, or keeps off its enemy.
+    /// * it shoots at a pace of its own, keeps off its enemy or aims ahead.
     ///
     /// (And for one step, whoever has just woken or had turned on somebody who
     /// is gone.) It is worked out from the fact of whoever the batch goes over
@@ -1064,6 +1068,7 @@ impl MonsterAi {
             || f.is_supplied()
             || f.shoots_every != MONSTER_SHOOT_INTERVAL
             || f.keeps_off > 0.0
+            || f.leads > 0.0
             || self.nav_has(cx.world, h)
     }
 
@@ -1990,6 +1995,9 @@ impl MonsterAi {
 
         // An ally on its way to a place, with nobody to shoot at.
         let place = ally && aggro_monster.is_none();
+        if f.leads > 0.0 && !place {
+            self.follows_with_its_eyes(cx.world, thing, target_pos, delta);
+        }
 
         // ---- Line of sight check ----
         let (monster_eye, mut target_eye) = match g {
@@ -2200,6 +2208,8 @@ impl MonsterAi {
                 if ready && clear(cx) {
                     self.states.get_mut(&thing).expect("state").bite_timer = BITE_INTERVAL;
                     self.bites(cx, thing, aggro_monster);
+                    cx.host.queue_sound(BITE_SOUND, 0.6, thing);
+                    cx.host.fire_output(cx.world, thing, "OnAttack");
                 }
             }
             let shoot_timer = {
@@ -2485,7 +2495,9 @@ impl MonsterAi {
                     arm,
                 );
             } else {
-                self.spawn_monster_projectile(cx, thing, target_pos, damage, None, flight, arm);
+                let speed = flight.as_ref().map_or(MONSTER_PROJECTILE_SPEED, |f| f.speed);
+                let at = self.aims_ahead(cx, thing, monster_eye, target_pos, speed);
+                self.spawn_monster_projectile(cx, thing, at, damage, None, flight, arm);
             }
         } else {
             // ---- Human monsters: instant hitscan damage ----
@@ -2997,6 +3009,43 @@ impl MonsterAi {
             lateral
         } else {
             -lateral
+        }
+    }
+
+    /// `monster` watches how its target moves, which is now at `at`.
+    fn follows_with_its_eyes(&mut self, w: &World, monster: Handle, at: Vec3, delta: f64) {
+        let at = [f64::from(at.x), f64::from(at.y), f64::from(at.z)];
+        let st = self.state_for(w, monster);
+        if let Some(was) = st.aim_at.replace(at).filter(|_| delta > 0.0) {
+            let vel: [f64; 3] = std::array::from_fn(|k| (at[k] - was[k]) / delta);
+            // (Nobody is that fast: it is somebody else, or came by a portal.)
+            let jumped = vel.iter().map(|v| v * v).sum::<f64>() > AIM_FASTEST * AIM_FASTEST;
+            st.aim_vel = std::array::from_fn(|k| match jumped {
+                true => 0.0,
+                false => st.aim_vel[k] + (vel[k] - st.aim_vel[k]) * AIM_LEARNS,
+            });
+        }
+    }
+
+    /// Where `monster` aims a shot from `eye` that flies at `speed`, at a
+    /// target now at `at`: where that will be by then, as far as the monster
+    /// aims ahead, unless something is in the way there.
+    fn aims_ahead(&mut self, cx: &Cx, monster: Handle, eye: Vec3, at: Vec3, speed: f64) -> Vec3 {
+        let leads = self.fact(cx.world, monster).leads;
+        if leads <= 0.0 || speed <= 0.0 {
+            return at;
+        }
+        let vel = self.state_for(cx.world, monster).aim_vel;
+        let vel = v3(vel[0], vel[1], vel[2]) * leads as f32;
+        let mut to = at;
+        // (The way there is longer or shorter by then: twice is near enough.)
+        for _ in 0..2 {
+            let way = to - eye;
+            to = at + vel * (glen(way) / speed as f32);
+        }
+        match cx.grid.has_line_of_sight(eye, to, true) {
+            true => to,
+            false => at,
         }
     }
 

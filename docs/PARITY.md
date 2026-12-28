@@ -1326,6 +1326,9 @@ follows its entity by UUID through Stop.
 * **Rust only** (owner): a flyer that uses weapons bites besides its shots, on
   a timer of its own (`bite_timer`), as a player does. Test:
   `a_bite_keeps_nobody_from_spitting`.
+* **Rust only** (owner): `leads` (0 to 100 %, default 0: as Python): a flying
+  monster aims its ball at where its target will be, by the speed it has seen
+  (`aims_ahead`). Test: `a_flyer_that_aims_ahead_hits_who_runs`.
 * **Rust only** (owner): the pistol, and a flyer's mouth where others have a
   pistol, do 17 (`PISTOL_DAMAGE`): six shots for 100 health. Python's does 25.
 * **Rust only** (owner): `shoots_every` on a monster, the seconds from shot to

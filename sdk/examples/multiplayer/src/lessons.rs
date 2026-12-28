@@ -11,6 +11,7 @@
 //! | `knows <pickup>` | how often it came across that one |
 //! | `won near <place>`, `lost near <place>` | how its fights went there |
 //! | `aggro <name>` | what that one has coming |
+//! | `hit from <range>`, `missed from <range>` | how its spit fared from there |
 //! | `did well <way>`, `did badly <way>` | how a flyer's ways of fighting went |
 //!
 //! What is known of a place is never sure, and one that went badly once may
@@ -36,6 +37,46 @@ pub const AGGRO: &str = "aggro ";
 /// from far at walkers`.
 pub const WELL: &str = "did well ";
 pub const BADLY: &str = "did badly ";
+
+/// How often its spit got to whom it was meant for, by how far they were, and
+/// how often it did not: `hit from near`.
+pub const HIT: &str = "hit from ";
+pub const MISSED: &str = "missed from ";
+
+/// So far, each up to so many units; and the share that hits, as a flyer
+/// takes it to be before it has tried.
+pub const RANGES: [(&str, f32, f32); 4] = [
+    ("up close", 120.0, 0.9),
+    ("near", 250.0, 0.6),
+    ("the middle", 400.0, 0.5),
+    ("far", f32::MAX, 0.4),
+];
+/// It gives up what it took to be so after about so many shots.
+const TRIES: f32 = 8.0;
+
+pub fn range(far: f32) -> usize {
+    RANGES.iter().position(|r| far <= r.1).unwrap_or(RANGES.len() - 1)
+}
+
+/// The share of its spit that hits from so far, by what it has seen.
+pub fn spit_hits(items: &Items, far: f32) -> f32 {
+    let (name, _, first) = RANGES[range(far)];
+    let (hit, missed) = (count(items, HIT, name) as f32, count(items, MISSED, name) as f32);
+    (hit + first * TRIES) / (hit + missed + TRIES)
+}
+
+/// What so many hits and misses from one range change.
+pub fn spat(items: &Items, range: usize, n: [u32; 2]) -> Vec<(String, i64)> {
+    let of = |k: &str| format!("{k}{}", RANGES[range].0);
+    let had = [HIT, MISSED].map(|k| count(items, k, RANGES[range].0));
+    let mut now = [had[0] + n[0], had[1] + n[1]];
+    while now.iter().sum::<u32>() > MOST_SHOTS {
+        now = now.map(|n| n / 2);
+    }
+    let all = [HIT, MISSED].into_iter().zip(had).zip(now);
+    let all = all.map(|((k, had), now)| (of(k), i64::from(now) - i64::from(had)));
+    all.filter(|a| a.1 != 0).collect()
+}
 
 /// The ways a flyer with only its mouth can fight, and how far it stays from
 /// its enemy for each. It spits in all of them, as others shoot a pistol; it
@@ -70,6 +111,8 @@ pub const PRACTICE: &str = "practice.json";
 
 /// Of so many fights at a place each side is halved: the newer count more.
 const MOST: u32 = 40;
+/// The same of shots, of which there are more.
+const MOST_SHOTS: u32 = 200;
 
 /// Of so many a bot remembers what they have coming: with one more, the one
 /// with the least is let off.
@@ -147,7 +190,7 @@ impl PartialEq for Book {
 
 /// What the numbers of a book are, for who reads it: Fio's Bot Brains window
 /// says it beside them.
-const ABOUT: [(&str, &str); 10] = [
+const ABOUT: [(&str, &str); 12] = [
     ("experience", "Minutes played, in any arena"),
     (
         "aggro",
@@ -158,6 +201,8 @@ const ABOUT: [(&str, &str); 10] = [
         "How often fighting this way did more harm than it took: flyers learn how far to stay",
     ),
     ("did badly", "How often it did not"),
+    ("hit from", "Its spit that hit, by how far away they were"),
+    ("missed from", "Its spit that did not"),
     ("visited", "Matches begun here"),
     ("knowledge", "Minutes played here"),
     (
@@ -189,7 +234,7 @@ impl Book {
             for (_, n) in numbers(Some(mind)).filter(|n| n.0 == EXPERIENCE) {
                 book.learn(bot, "", EXPERIENCE, n);
             }
-            for of in [AGGRO, WELL, BADLY] {
+            for of in [AGGRO, WELL, BADLY, HIT, MISSED] {
                 for (name, n) in numbers(mind.get(of.trim_end())) {
                     book.learn(bot, "", &format!("{of}{name}"), n);
                 }
@@ -280,7 +325,7 @@ impl Book {
         let all = of("");
         let kinds: &[&str] = if arena.is_empty() {
             one(EXPERIENCE, all.and_then(|a| a.get(EXPERIENCE)));
-            &[AGGRO, WELL, BADLY]
+            &[AGGRO, WELL, BADLY, HIT, MISSED]
         } else {
             for of in [KNOWLEDGE, VISITED] {
                 let n = all.and_then(|a| a.get(&format!("{of}{arena}")));
@@ -452,6 +497,22 @@ mod tests {
         assert!(flyers.iter().all(|n| (60..140).contains(n)), "{flyers:?}");
         let text = text(&mut book, "", LONGEST);
         assert_eq!(Book::read(&text), book);
+    }
+
+    /// What it thinks of its spit goes from a guess to what it has seen, for
+    /// each range by itself, and never grows past a few numbers.
+    #[test]
+    fn a_flyer_learns_how_often_its_spit_hits() {
+        let mut knows = Items::new();
+        assert!(spit_hits(&knows, 50.0) > spit_hits(&knows, 900.0));
+        for _ in 0..100 {
+            for (item, by) in spat(&knows, range(300.0), [9, 1]) {
+                change(&mut knows, &item, by);
+            }
+        }
+        assert!(spit_hits(&knows, 300.0) > 0.83, "{knows:?}");
+        assert_eq!(spit_hits(&knows, 900.0), RANGES[3].2);
+        assert!(knows.values().sum::<u32>() <= MOST_SHOTS);
     }
 
     fn json(book: &Book) -> String {

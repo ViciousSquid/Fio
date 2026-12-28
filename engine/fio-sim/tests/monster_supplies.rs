@@ -252,6 +252,31 @@ fn flyers_that_keep_off_part() {
     assert!((180.0..=260.0).contains(&far), "{far}");
 }
 
+/// Its ball is slow: one that aims ahead hits who runs across, one that does
+/// not misses.
+#[test]
+fn a_flyer_that_aims_ahead_hits_who_runs() {
+    let hits = |leads: u32| {
+        let a = format!(
+            r#","id":"A","name":"A","team":"red","monster_type":"flying","damage":10,"speed_scale":0.0,"shoots_every":0.3,"uses_weapons":true,"inventory_enabled":true,"leads":{leads}"#
+        );
+        let b = r#","id":"B","name":"B","team":"blue","health":9000,"speed_scale":0.0,"non_hostile":true"#;
+        let (mut w, mut s) = play(&[monster([1500, 0], &a), monster([1900, -900], b)]);
+        s.fire_input(&mut w, "A", "Aggro", "B");
+        for _ in 0..360 {
+            let b = at(&w, "B");
+            let mut to = w.things.pos[w.things.row(b).unwrap()];
+            to.z += 5.0;
+            w.set_thing_pos(b, to);
+            run(&mut s, &mut w, fio_sim::session::TICK_DT);
+        }
+        // (7 a ball.)
+        (9000 - whole(&w, "B", "health")) / 7
+    };
+    let (plain, ahead) = (hits(0), hits(100));
+    assert!(plain <= 1 && ahead >= 6, "{plain} {ahead}");
+}
+
 /// Every flying monster bites as a player who flies, whatever its Damage: 15,
 /// one a second.
 #[test]

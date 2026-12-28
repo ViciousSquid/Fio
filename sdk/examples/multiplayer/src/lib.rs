@@ -149,6 +149,8 @@ const SKINS: [&str; 2] = ["[255, 22, 18]", "[33, 61, 255]"];
 const MOUTH: &str = "25";
 /// So many ticks a flyer fights one way, before it sees how that went.
 const BOUT: u32 = 360;
+/// Units a second (Fio's `MONSTER_PROJECTILE_SPEED`).
+const SPIT_FLIES: f32 = 512.0;
 /// The rows of the settings page: Fio changes them, for the player.
 const OPTIONS: [&str; 6] = [
     "Renderer",
@@ -494,6 +496,7 @@ impl Multiplayer {
             "OnDeath",
             "OnPlayerDeath",
             "OnPickup",
+            "OnAttack",
             "OnCollected",
             "OnGuiPress",
             "OnGuiShown",
@@ -2212,6 +2215,7 @@ impl Multiplayer {
                 nerve: f.skill.nerve(),
                 guard: f.guard,
                 flies: f.flies,
+                spit: lessons::spit_hits(&f.mind.knows, nearest.map_or(f32::MAX, |s| s.2)),
                 hasty: f.haste > 0,
                 foe_hasty: nearest.is_some_and(|s| self.fighters[s.0].haste > 0),
                 task,
@@ -2378,7 +2382,28 @@ impl Multiplayer {
         fio.set_property(bot, "strays", &strays.to_string());
         if self.fighters[i].flies {
             let off = self.keeps_off(fio, i);
-            fio.set_property(self.fighters[i].who, "keeps_off", &off.to_string());
+            let f = &self.fighters[i];
+            fio.set_property(f.who, "keeps_off", &off.to_string());
+            // The better it is, the better it aims ahead of who moves.
+            let leads = (f.mind.aim(f.skill) * 100.0).round();
+            fio.set_property(f.who, "leads", &leads.to_string());
+        }
+    }
+
+    /// Bot `i` has shot or bitten: a flyer with only its mouth watches where
+    /// its spit goes.
+    fn spits(&mut self, i: usize) {
+        let f = &self.fighters[i];
+        if !f.flies || std::mem::take(&mut self.fighters[i].mind.bit) {
+            return;
+        }
+        let f = &self.fighters[i];
+        let foe = f.mind.quarry(self.foes_of(i), self.ticks);
+        if let Some((_, last)) = foe.filter(|_| f.arms == 0 && f.mind.view.is_some()) {
+            let far = apart(last.at, f.floor());
+            // (It should be there by then, and a little more.)
+            let due = self.ticks + (far / SPIT_FLIES * TICKS as f32 * 1.6) as u32 + 20;
+            self.fighters[i].mind.balls.push((due, lessons::range(far)));
         }
     }
 
@@ -2387,6 +2412,14 @@ impl Multiplayer {
     /// remembers, and then takes the one that looks best to it. (With another
     /// weapon it does as those on foot do.)
     fn keeps_off(&mut self, fio: &Fio, i: usize) -> u32 {
+        let now = self.ticks;
+        let mind = &mut self.fighters[i].mind;
+        let spat = &mut mind.spat;
+        mind.balls.retain(|(due, range)| {
+            let flies = now < *due;
+            spat[*range][1] += u32::from(!flies);
+            flies
+        });
         let f = &self.fighters[i];
         let foe = f.mind.quarry(self.foes_of(i), self.ticks);
         let foe = foe.filter(|_| f.arms == 0 && f.mind.view.is_some());
@@ -2406,6 +2439,13 @@ impl Multiplayer {
                 }
             }
             self.fighters[i].mind.bout = None;
+            for range in 0..lessons::RANGES.len() {
+                let mind = &mut self.fighters[i].mind;
+                let n = std::mem::take(&mut mind.spat[range]);
+                for (item, by) in lessons::spat(&mind.knows, range, n) {
+                    self.learns(fio, i, &item, by);
+                }
+            }
         }
         let Some(flyer) = flyer else {
             return 0;
@@ -2759,6 +2799,11 @@ impl Game for Multiplayer {
                     self.died(fio, victim, by(value));
                 }
             }
+            "OnAttack" => {
+                if let Some(i) = self.place_of(source) {
+                    self.spits(i);
+                }
+            }
             "OnPickup" => {
                 if let Some(i) = self.place_of(source) {
                     self.fighters[i].arms |= match value {
@@ -2832,8 +2877,8 @@ impl Game for Multiplayer {
         let Some(v) = self.place_of(hit.victim) else {
             return hit.damage;
         };
-        let victim = &self.fighters[v];
         let attacker = self.place_of(hit.attacker);
+        let victim = &self.fighters[v];
         let friend = attacker.is_some_and(|a| a != v && !self.foes(a, v));
         if self.phase != Phase::Fighting
             || victim.out
@@ -2843,6 +2888,14 @@ impl Game for Multiplayer {
             return 0.0;
         }
         if let Some(a) = attacker.filter(|&a| a != v) {
+            // (Whether it does harm is another matter: it got there.)
+            let mind = &mut self.fighters[a].mind;
+            if hit.kind == HitKind::Melee {
+                mind.bit = true;
+            } else if hit.weapon.is_empty() && !mind.balls.is_empty() {
+                let (_, range) = mind.balls.remove(0);
+                mind.spat[range][0] += 1;
+            }
             let shooter = &self.fighters[a];
             if shooter.bot && !shooter.mind.hits(self.ticks, shooter.skill, &self.arena) {
                 return 0.0;

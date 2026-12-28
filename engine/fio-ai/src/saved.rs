@@ -163,6 +163,10 @@ impl MonsterState {
         let mut m = Map::new();
         m.insert("shoot_timer", Value::Float(self.shoot_timer));
         m.insert("anim_timer", Value::Float(self.anim_timer));
+        if let Some(at) = self.aim_at {
+            m.insert("aim_at", floats(at));
+            m.insert("aim_vel", floats(self.aim_vel));
+        }
         if self.bite_timer > 0.0 {
             m.insert("bite_timer", Value::Float(self.bite_timer));
         }
@@ -253,6 +257,8 @@ impl MonsterState {
         MonsterState {
             shoot_timer: number(m, "shoot_timer").unwrap_or(fresh.shoot_timer),
             anim_timer: number(m, "anim_timer").unwrap_or(0.0),
+            aim_at: point(m, "aim_at"),
+            aim_vel: point(m, "aim_vel").unwrap_or_default(),
             bite_timer: number(m, "bite_timer").unwrap_or(0.0),
             in_sight: flag(m, "in_sight"),
             vel_y: number(m, "vel_y").unwrap_or(0.0),
