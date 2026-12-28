@@ -35,6 +35,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - What a game's bots remember moved from the saves to `persistence`, by itself. Nothing is forgotten
 - **Autocaulk's command line is explained**: hide faces and add clip brushes in many maps at once. [Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk#from-the-command-line)
 - **Multiplayer's teams are Orange and Avocado**, Fio's own colours, no longer Red and Blue: uniforms, flyers and their trails, flags, scores, signs, lights and the boring machine in CTF Tunnel. Maps and saved games that say `red` and `blue` work as before
+- **DM Atrium is in Multiplayer**: the head office of Teuthida, 1975. Five floors round an olive tree, two lifts, and toilets that lead into each other
 - **DM Fan is in Multiplayer**: a building site on two floors over a pit full of fog, before a giant fan. Whoever falls in is gone
 - **Bottomless pits.** Tick **Deletes what falls in** on a trigger, and physics objects that fall into it are gone until you stop playing. The dead leave no body there. Barrels and pickups that respawn still come back
 - **Monsters look where they run.** Walkers no longer run off an edge into something that hurts them, such as a pit with a `hurt` trigger, to get at an enemy on the other side

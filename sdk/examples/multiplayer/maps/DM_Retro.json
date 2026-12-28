@@ -258362,6 +258362,22 @@
     ]
    },
    "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    256.0,
+    -160.0,
+    0.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To DM Atrium",
+    "id": "047b702c-329f-5cb7-911a-ee9d5f8cf812",
+    "io_enabled": true,
+    "command": "map DM_Atrium"
+   },
+   "io_connections": []
   }
  ],
  "created": "2026-12-27T12:00:00"

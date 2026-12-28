@@ -249,12 +249,14 @@ fn all(players: &mut [Player], matches: &[Match]) -> Vec<f64> {
 }
 
 /// What they train in: every mode, in the arenas made for it.
-const WHERE: [(&str, &str); 5] = [
+const WHERE: [(&str, &str); 7] = [
     ("DM_Retro", "free"),
+    ("DM_Fan", "free"),
+    ("DM_Atrium", "free"),
+    ("CTF_Tunnel", "flags"),
     ("crossfire", "flags"),
-    ("CTF_Fortress", "flags"),
+    ("CTF_Fortress", "flying_flags"),
     ("DM_Retro", "teams"),
-    ("crossfire", "free"),
 ];
 
 /// The same with `FIO_TRAIN_FLYING`.
@@ -285,18 +287,21 @@ fn places() -> Vec<(&'static str, &'static str)> {
 }
 
 /// Each arena as long as the next, in the mode it is best with and another.
-const PRACTICE: [(&str, &str); 11] = [
-    ("crossfire", "flags"),
-    ("CTF_Fortress", "flags"),
-    ("crossfire", "teams"),
-    ("CTF_Fortress", "teams"),
-    ("crossfire", "flying_flags"),
-    ("CTF_Fortress", "flying_flags"),
-    ("CTF_Tunnel", "flags"),
-    ("CTF_Tunnel", "flying_flags"),
+const PRACTICE: [(&str, &str); 14] = [
     ("DM_Retro", "free"),
+    ("DM_Fan", "free"),
+    ("DM_Atrium", "free"),
+    ("CTF_Tunnel", "flags"),
+    ("crossfire", "flags"),
+    ("CTF_Fortress", "flying_flags"),
     ("DM_Retro", "teams"),
+    ("DM_Fan", "teams"),
+    ("DM_Atrium", "teams"),
+    ("CTF_Tunnel", "flying_flags"),
+    ("crossfire", "flying_flags"),
     ("DM_Retro", "flying"),
+    ("DM_Fan", "flying"),
+    ("DM_Atrium", "flying"),
 ];
 
 /// `a` against `b`, both ways round, `rounds` times everywhere.
@@ -397,7 +402,10 @@ fn trains_the_bots() {
         let of = |r: &(String, f64, f64)| has.iter().find(|h| h.0 == r.0).expect(&r.0).1;
         ranges.iter().map(of).collect()
     };
-    let shipped = read(&example("multiplayer").join("game/data/brain.txt"));
+    let shipped = match std::env::var("FIO_TRAIN_FROM") {
+        Ok(from) => read(Path::new(&from)),
+        Err(_) => read(&example("multiplayer").join("game/data/brain.txt")),
+    };
     let out = var("FIO_TRAIN_OUT", "/tmp/brain.txt");
     let seed = number("FIO_TRAIN_SEED", "1") as u64 * 1_000_000;
     let rounds = number("FIO_TRAIN_ROUNDS", "1") as u64;
