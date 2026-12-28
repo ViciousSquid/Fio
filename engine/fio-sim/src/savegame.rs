@@ -52,6 +52,9 @@ pub const SLOWEST_WORLD: f64 = 0.05;
 /// From this many records the level is copied on every core.
 const PARALLEL_MIN: usize = 512;
 
+/// No more projectiles than this are put back into the air.
+const MOST_SHOTS: usize = 4096;
+
 /// The fastest a saved player may be going on any axis, in units a second.
 const MAX_SAVED_SPEED: f64 = 1.0e6;
 
@@ -746,6 +749,120 @@ impl PlaySession {
         out
     }
 
+    /// The projectiles in the air: whose, where, how fast, and what they do
+    /// where they land.
+    fn capture_shots(&self, world: &World) -> Map {
+        let combat = &self.monsters.combat;
+        let store = &combat.projectiles;
+        let armed = self.gunfire.armed();
+        let name = |owner: i64| match owner_handle(owner) {
+            Some(h) => Value::Str(thing_id(world, h)),
+            None => Value::Int(owner),
+        };
+        let shots = (0..store.len()).map(|i| {
+            let wide = |v: [f32; 3]| floats(v.map(f64::from));
+            let mut m = Map::new();
+            m.insert("owner", name(store.owner_id[i]));
+            m.insert("pos", wide(store.pos[i]));
+            m.insert("vel", wide(store.vel[i]));
+            let rest = [store.lifetime[i], store.distance[i], store.damage[i]];
+            m.insert("life", wide(rest));
+            m.insert("weapon", Value::Str(store.weapon[i].to_string()));
+            // (Fired this very tick, a monster's rocket is not in the list yet.)
+            let fresh = combat
+                .armed
+                .iter()
+                .find(|(row, _)| *row == i)
+                .map(|(_, a)| *a);
+            if let Some(a) = fresh.or_else(|| armed.get(i).copied().flatten()) {
+                m.insert("blast", wide(a.blast));
+                if let Some((c, strength, radius)) = a.light {
+                    let c = c.map(|v| v as f64);
+                    m.insert("light", floats([c[0], c[1], c[2], strength, radius]));
+                }
+            }
+            Value::Object(m)
+        });
+        let mut out = Map::new();
+        out.insert("shots", Value::Array(shots.collect()));
+        let looks = combat.projectile_sprites.iter();
+        let looks =
+            looks.map(|(o, sprite)| Value::Array(vec![name(*o), Value::Str(sprite.clone())]));
+        out.insert("looks", Value::Array(looks.collect()));
+        out
+    }
+
+    fn restore_shots(&mut self, world: &World, saved: Option<&Map>) {
+        let mut armed = Vec::new();
+        if let Some(saved) = saved {
+            let by_id: HashMap<String, Handle> = self
+                .monsters
+                .handles()
+                .iter()
+                .map(|&h| (thing_id(world, h), h))
+                .collect();
+            let owner = |v: Option<&Value>| match v? {
+                Value::Int(player) if *player <= 0 => Some(*player),
+                Value::Str(id) => by_id.get(id.as_str()).map(|h| owner_key(*h)),
+                _ => None,
+            };
+            let list = |key| {
+                saved
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+            };
+            let combat = &mut self.monsters.combat;
+            for shot in list("shots").take(MOST_SHOTS).filter_map(Value::as_object) {
+                let some = |key, n: usize| -> Option<Vec<f64>> {
+                    let v: Vec<f64> = shot
+                        .get(key)?
+                        .as_array()?
+                        .iter()
+                        .filter_map(Value::as_f64)
+                        .collect();
+                    (v.len() == n && v.iter().all(|v| v.abs() < LARGEST)).then_some(v)
+                };
+                let (Some(o), Some(p), Some(v), Some(life)) = (
+                    owner(shot.get("owner")),
+                    some("pos", 3),
+                    some("vel", 3),
+                    some("life", 3),
+                ) else {
+                    continue;
+                };
+                let row = combat.projectiles.add(
+                    [p[0], p[1], p[2]],
+                    [v[0], v[1], v[2]],
+                    o,
+                    life[2],
+                    life[0],
+                );
+                combat.projectiles.distance[row] = life[1] as f32;
+                let weapon = shot.get("weapon").and_then(Value::as_str);
+                if let Some(slot) = weapon.and_then(crate::items::slot_of) {
+                    combat.projectiles.weapon[row] = crate::items::ITEM_IDS[slot];
+                }
+                armed.push(some("blast", 3).map(|b| {
+                    crate::combat::Armed {
+                        blast: [b[0] as f32, b[1] as f32, b[2] as f32],
+                        light: some("light", 5)
+                            .map(|l| ([l[0] as i64, l[1] as i64, l[2] as i64], l[3], l[4])),
+                    }
+                }));
+            }
+            for look in list("looks").filter_map(Value::as_array) {
+                if let (Some(o), Some(sprite)) =
+                    (owner(look.first()), look.get(1).and_then(Value::as_str))
+                {
+                    combat.projectile_sprites.push((o, sprite.to_string()));
+                }
+            }
+        }
+        self.gunfire.set_armed(armed);
+    }
+
     /// What Python forgets and a restore is better for having.
     fn capture_rust(&self, world: &World) -> Map {
         let io = &self.gameplay.io;
@@ -753,6 +870,9 @@ impl PlaySession {
         let mut out = Map::new();
         out.insert("clock", Value::Float(self.clock));
         out.insert("ticks", Value::Int(self.ticks as i64));
+        if !combat.projectiles.is_empty() {
+            out.insert("in_the_air", Value::Object(self.capture_shots(world)));
+        }
         // (As text: an `Int` ends at half of them.)
         let word = |n: u64| Value::Str(n.to_string());
         let random = [
@@ -1000,13 +1120,15 @@ impl PlaySession {
         self.restore_sections(world, sections);
         self.settle_restored(world);
         self.sections_switched(world);
+        let shots = object(&runtime, RUST_KEY).and_then(|r| object(r, "in_the_air"));
+        self.restore_shots(world, shots);
         let game = object(&runtime, RUST_KEY).and_then(|r| r.get(crate::game_host::GAME_KEY));
         self.restore_game(world, game);
     }
 
     /// What belongs to the moment before the load and to no save: what the
     /// player holds, a screen they look into, a cinematic, a finished
-    /// level, shots in the air (Rust-only: Python carries all of it into
+    /// level, the other game's shots in the air (Rust-only: Python carries all of it into
     /// the restored game).
     fn release_the_moment(&mut self, world: &mut World) {
         let mut cx = crate::cutscene::Cx {
@@ -1039,6 +1161,7 @@ impl PlaySession {
         combat.projectiles = Default::default();
         combat.projectile_sprites.clear();
         combat.projectile_owner = None;
+        combat.armed.clear();
         combat.noise.events.clear();
         for p in self.players.iter_mut() {
             p.keys_down.clear();

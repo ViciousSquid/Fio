@@ -52,7 +52,9 @@ fn at(w: &World, name: &str) -> Handle {
     t.handle(row.expect(name))
 }
 fn get(w: &World, name: &str, key: &str) -> Option<Value> {
-    w.things.props[w.things.row(at(w, name)).unwrap()].get(key).cloned()
+    w.things.props[w.things.row(at(w, name)).unwrap()]
+        .get(key)
+        .cloned()
 }
 fn whole(w: &World, name: &str, key: &str) -> i64 {
     fio_ai::props::py_int(&get(w, name, key).unwrap()).unwrap()
@@ -75,7 +77,10 @@ fn it_takes_the_health_it_stands_on() {
         (true, r#","collect_by":"players""#, 60),
         (true, r#","collect_by":"monsters""#, 90),
     ] {
-        let more = format!("{CALM}{}", if takes { r#","takes_health":true"# } else { "" });
+        let more = format!(
+            "{CALM}{}",
+            if takes { r#","takes_health":true"# } else { "" }
+        );
         let kit = format!(r#"{HEALTH}{by},"collect_respawns":true,"collect_respawn_time":1.0"#);
         let (mut w, mut s) = play(&[monster([600, 0], &more), pickup("K", [620, 0], &kit)]);
         run(&mut s, &mut w, 0.2);
@@ -98,11 +103,18 @@ fn it_takes_the_health_it_stands_on() {
 fn it_goes_and_gets_it() {
     let more = format!(r#"{CALM},"takes_health":true,"seeks_pickups":true"#);
     let wall = r#",{"pos":[300,128,0],"size":[16,256,2048],"id":"wall"},{"pos":[1200,128,0],"size":[16,256,2048],"id":"far"}"#;
-    let things = [monster([600, 0], &more), pickup("Behind", [280, 0], HEALTH), pickup("ByWall", [1180, 100], HEALTH)];
+    let things = [
+        monster([600, 0], &more),
+        pickup("Behind", [280, 0], HEALTH),
+        pickup("ByWall", [1180, 100], HEALTH),
+    ];
     let (mut w, mut s) = play_with(&things, wall);
     hurt(&mut s, &mut w, 70);
     run(&mut s, &mut w, 2.0);
-    assert!(!collected(&w, "ByWall"), "hurt a little, it does not go looking");
+    assert!(
+        !collected(&w, "ByWall"),
+        "hurt a little, it does not go looking"
+    );
     hurt(&mut s, &mut w, 40);
     run(&mut s, &mut w, 9.0);
     assert!(collected(&w, "ByWall"));
@@ -121,7 +133,10 @@ fn it_counts_its_shots() {
     assert_eq!(s.player_health(), 98.0, "two shots, no more");
     let x = w.things.pos[w.things.row(at(&w, "M")).unwrap()].x;
     run(&mut s, &mut w, 2.0);
-    assert!(w.things.pos[w.things.row(at(&w, "M")).unwrap()].x > x + 100.0, "backs away");
+    assert!(
+        w.things.pos[w.things.row(at(&w, "M")).unwrap()].x > x + 100.0,
+        "backs away"
+    );
     s.stop(&mut w);
     assert_eq!(whole(&w, "M", "ammo"), 2);
 
@@ -151,13 +166,23 @@ fn the_wiring_gives_and_tells() {
     assert_eq!(whole(&w, "M", "health"), 100);
     hurt(&mut s, &mut w, 150);
     s.fire_input(&mut w, "M", "GiveHealth", "5");
-    assert_eq!(whole(&w, "M", "health"), 150, "one set above it keeps what it has");
+    assert_eq!(
+        whole(&w, "M", "health"),
+        150,
+        "one set above it keeps what it has"
+    );
     hurt(&mut s, &mut w, 50);
     s.gameplay.state.outputs = Some(Vec::new());
     run(&mut s, &mut w, 0.1);
     let said = s.gameplay.state.outputs.take().unwrap();
-    assert!(said.contains(&("K".into(), "OnCollected".into(), None)), "{said:?}");
-    assert!(said.contains(&("M".into(), "OnPickup".into(), Some("80".into()))), "{said:?}");
+    assert!(
+        said.contains(&("K".into(), "OnCollected".into(), None)),
+        "{said:?}"
+    );
+    assert!(
+        said.contains(&("M".into(), "OnPickup".into(), Some("80".into()))),
+        "{said:?}"
+    );
 }
 
 /// The spent shots are the save's, and what it began with is still the map's.
@@ -215,7 +240,10 @@ fn a_flyer_that_keeps_off_spits() {
         let at = t.pos[t.row(at(&w, "M")).unwrap()];
         let far = at.x.hypot(at.z);
         assert!((180.0..=255.0).contains(&far), "from {from}: {far}");
-        assert!(!s.monsters.combat.projectiles.is_empty(), "from {from}: it spits");
+        assert!(
+            !s.monsters.combat.projectiles.is_empty(),
+            "from {from}: it spits"
+        );
     }
     // Its back to a wall, nothing is left to it but to bite.
     let wall = r#",{"pos":[210,128,0],"size":[32,256,2048],"id":"wall"}"#;
@@ -282,7 +310,8 @@ fn a_flyer_that_aims_ahead_hits_who_runs() {
 #[test]
 fn spit_splats_on_what_it_hits() {
     let a = r#","id":"A","name":"A","team":"red","monster_type":"flying","damage":10,"speed_scale":0.0,"shoots_every":0.3"#;
-    let b = r#","id":"B","name":"B","team":"blue","health":9000,"speed_scale":0.0,"non_hostile":true"#;
+    let b =
+        r#","id":"B","name":"B","team":"blue","health":9000,"speed_scale":0.0,"non_hostile":true"#;
     let wall = r#",{"pos":[2200,500,0],"size":[64,1000,8000],"id":"wall"}"#;
     let who = [monster([1500, 0], a), monster([1900, -900], b)];
     let (mut w, mut s) = play_with(&who, wall);
@@ -302,6 +331,93 @@ fn spit_splats_on_what_it_hits() {
     assert!(spit.iter().filter(on_wall).count() >= 3, "{spit:?}");
     assert!(spit.len() <= fio_sim::combat::MAX_SPIT_DECALS);
     assert!(s.gunfire.blood.is_empty());
+}
+
+/// Spit lies flat on what is seen there: a slope, a curve, a model, a loose
+/// Prop, and not on the box round it (owner).
+#[test]
+fn spit_splats_on_every_surface() {
+    let a = r#","id":"A","name":"A","team":"red","monster_type":"flying","damage":10,"speed_scale":0.0,"shoots_every":0.3"#;
+    let b =
+        r#","id":"B","name":"B","team":"blue","health":9000,"speed_scale":0.0,"non_hostile":true"#;
+    let plane = |n: &str, d: f64| format!(r#"{{"n":[{n}],"d":{d},"texture":"default.png"}}"#);
+    // A wall that leans back: its foot is 400 nearer than its top.
+    let slope = [
+        plane("0.9284766908852594,-0.3713906763541037,0", 185.7),
+        plane("-0.9284766908852594,0.3713906763541037,0", 185.7),
+        plane("0,1,0", 500.0),
+        plane("0,-1,0", 500.0),
+        plane("0,0,1", 4000.0),
+        plane("0,0,-1", 4000.0),
+    ]
+    .join(",");
+    let slope = format!(
+        r#",{{"pos":[2400,500,0],"size":[800,1000,8000],"id":"slope","geometry":{{"planes":[{slope}]}}}}"#
+    );
+    // A tunnel's wall, bulging toward them.
+    let points: Vec<String> = [-4000, 0, 4000]
+        .iter()
+        .flat_map(|z| [[200, -500], [-400, 0], [200, 500]].map(|[x, y]| format!("[{x},{y},{z}]")))
+        .collect();
+    let curve = format!(
+        r#",{{"pos":[2300,500,0],"size":[400,1000,8000],"id":"curve","patch":{{"width":3,"height":3,"solid":true,"subdivisions":[8,4],"points":[{}]}},"geometry":{{"planes":[]}}}}"#,
+        points.join(",")
+    );
+    let prop = |kind: &str, more: &str| {
+        format!(
+            r#"{{"type":"{kind}","pos":[2300,0,-300],"properties":{{"id":"P","name":"P","model_path":"assets/models/Oil_Drum.obj","scale":9,"collision_shape":"simple","mass":9000{more}}}}}"#
+        )
+    };
+    for (what, brush, thing) in [
+        ("a slope", slope.as_str(), None),
+        ("a curve", curve.as_str(), None),
+        ("a model", "", Some(prop("prop", ""))),
+        (
+            "a loose Prop",
+            "",
+            Some(prop(
+                "prop_physics",
+                r#","physics_enabled":true,"no_collision":false"#,
+            )),
+        ),
+    ] {
+        let mut who = vec![monster([1500, 0], a), monster([1900, -900], b)];
+        who.extend(thing);
+        let (mut w, mut s) = play_with(&who, brush);
+        s.fire_input(&mut w, "A", "Aggro", "B");
+        for _ in 0..360 {
+            let b = at(&w, "B");
+            let mut to = w.things.pos[w.things.row(b).unwrap()];
+            to.z += 5.0;
+            w.set_thing_pos(b, to);
+            run(&mut s, &mut w, fio_sim::session::TICK_DT);
+        }
+        let there: Vec<_> = s
+            .gunfire
+            .spit
+            .iter()
+            .filter(|m| m.centre[0] > 1950.0)
+            .collect();
+        assert!(!there.is_empty(), "{what}: {:?}", s.gunfire.spit);
+        for m in there {
+            let [x, y, z] = m.forward;
+            // Flat on it, and on the side it came from.
+            assert!(
+                ((x * x + y * y + z * z) - 1.0).abs() < 1e-4,
+                "{what}: {m:?}"
+            );
+            assert!(
+                x * (m.centre[0] - 1500.0) + z * m.centre[2] > 0.0,
+                "{what}: {m:?}"
+            );
+            if what == "a slope" {
+                // On the slope itself.
+                let off = (m.centre[0] - 2400.0) * 0.928_476_690_885_259_4
+                    - (m.centre[1] - 500.0) * 0.371_390_676_354_103_7;
+                assert!((off + 185.7).abs() < 0.5, "{what}: {m:?}");
+            }
+        }
+    }
 }
 
 /// Every flying monster bites as a player who flies, whatever its Damage: 15,
@@ -341,7 +457,10 @@ fn bites(more: &str, ticks: std::ops::RangeInclusive<i32>) -> usize {
             spits += 1;
         }
     }
-    assert!(bites.len() >= 2 && ticks.contains(&(bites[1] - bites[0])), "{bites:?}");
+    assert!(
+        bites.len() >= 2 && ticks.contains(&(bites[1] - bites[0])),
+        "{bites:?}"
+    );
     spits
 }
 
@@ -409,7 +528,11 @@ fn the_monster_is_the_activator() {
     run(&mut s, &mut w, 0.2);
     assert!(collected(&w, "K"));
     let log = s.gameplay.state.log.take().unwrap();
-    assert!(log.iter().any(|(_, l)| l.contains("OnCollected") && l.ends_with(" by M")), "{log:?}");
+    assert!(
+        log.iter()
+            .any(|(_, l)| l.contains("OnCollected") && l.ends_with(" by M")),
+        "{log:?}"
+    );
 }
 
 /// It says so once when its shots run low, and once when they are gone; one
@@ -422,7 +545,11 @@ fn it_says_when_it_runs_low() {
     assert_eq!(whole(&w, "M", "ammo"), 0);
     let said = s.gameplay.state.outputs.take().unwrap();
     let times = |what: &str| said.iter().filter(|o| o.0 == "M" && o.1 == what).count();
-    assert_eq!((times("OnAttack"), times("OnLowAmmo"), times("OnOutOfAmmo")), (4, 1, 1), "{said:?}");
+    assert_eq!(
+        (times("OnAttack"), times("OnLowAmmo"), times("OnOutOfAmmo")),
+        (4, 1, 1),
+        "{said:?}"
+    );
 
     let (mut w, mut s) = play(&[monster([400, 0], CALM)]);
     s.fire_input(&mut w, "M", "GiveAmmo", "5");
@@ -434,8 +561,18 @@ fn it_says_when_it_runs_low() {
 #[test]
 fn a_save_keeps_what_it_is_off_to_fetch() {
     let more = r#","takes_health":true,"seeks_pickups":true"#;
-    let kit = |n: &str, at| pickup(n, at, r#""collect_type":"health","collect_value":5,"collect_respawns":true,"collect_respawn_time":4.3"#);
-    let things = [monster([600, 0], &format!("{CALM}{more}")), kit("A", [900, 200]), kit("B", [600, -500])];
+    let kit = |n: &str, at| {
+        pickup(
+            n,
+            at,
+            r#""collect_type":"health","collect_value":5,"collect_respawns":true,"collect_respawn_time":4.3"#,
+        )
+    };
+    let things = [
+        monster([600, 0], &format!("{CALM}{more}")),
+        kit("A", [900, 200]),
+        kit("B", [600, -500]),
+    ];
     let goes = |s: &mut PlaySession, w: &mut World| {
         let mut tick = || {
             run(s, w, fio_sim::session::TICK_DT);

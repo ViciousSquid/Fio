@@ -207,7 +207,9 @@ impl Soma {
     /// `restore_placements(entities)`: a saved game put the rows' entities
     /// back where they were saved (`placement(row)`: as for
     /// [`Soma::sync_entity_position`]): taken, stopped; what rests on them
-    /// wakes, and of them only those with nothing under them.
+    /// wakes, and of them only those with nothing under them. One that slept
+    /// and is put where it lay sleeps on: a map may have it a hair above
+    /// what it stands on.
     pub fn restore_placements(
         &mut self,
         grid: &SpatialGrid,
@@ -219,14 +221,18 @@ impl Soma {
         found.clear();
         found.extend(rows.iter().copied().filter(|&r| r < n));
         if !found.is_empty() {
-            for &i in &found {
+            found.retain(|&i| {
+                let was = (self.rows.position[i], self.rows.orientation[i]);
                 let (origin, rotation) = placement(i);
                 self.take_placement(i, origin, rotation);
-            }
-            for &i in &found {
                 self.rows.velocity[i] = [0.0; 3];
                 self.rows.spin[i] = [0.0; 3];
-            }
+                let near =
+                    |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-9);
+                let lay =
+                    near(&was.0, &self.rows.position[i]) && near(&was.1, &self.rows.orientation[i]);
+                self.rows.awake[i] || !lay
+            });
             self.wake_dependents(&found);
             self.forget_boxes();
             self.wake_floating_among(grid, Some(&found));

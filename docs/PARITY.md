@@ -368,7 +368,7 @@ Deliberate differences of picture or method; everything else is meant to match.
   in mid-air included.
 * The random number generators' state, so shots' spread and monsters' choices
   after a load differ from an uninterrupted Play.
-* Projectiles in flight (cleared), a running cutscene (ended, its position is
+* Projectiles in flight (Python clears them; Rust keeps them, `runtime.rust.in_the_air`), a running cutscene (ended, its position is
   not saved), the level-complete screen and a zoomed GUI screen (left).
 * A body in the hands: put down on a load. **Rust-only**; Python goes on
   holding it.

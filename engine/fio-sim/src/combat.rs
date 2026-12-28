@@ -71,14 +71,13 @@ use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
 use fio_ai::projectile::{owner_handle, owner_player, player_key};
 use fio_ai::props::{py_int, radians};
 use fio_ai::roll::{ALLY, NO_SIDE};
-use fio_geometry::placement::{self, world_box};
+use fio_geometry::placement;
 use fio_geometry::GeoCache;
 use fio_json::{Map, Value};
 use fio_math::det;
-use fio_math::Vec3;
+use fio_math::{DVec3, Vec3};
 use fio_physics::classify::{self, shots};
 pub use fio_physics::classify::{blocks_hitscan, stops_shots};
-use fio_physics::grid::aabb_of;
 use fio_physics::grid::along::Along;
 use fio_physics::num::{glm_length, glm_normalize, v3, vmul};
 use fio_physics::{MeshWorld, MoverRuntime, SpatialGrid};
@@ -89,6 +88,7 @@ use crate::gameplay::Gameplay;
 use crate::io_host::Parts;
 use crate::items::{self, ItemRegistry, Mode, WeaponSpec, ITEM_IDS};
 use crate::monsters::Monsters;
+use crate::props::PropPhysics;
 
 /// `SWITCH_TIME`, `SWITCH_LOWER_SHARE`, `SWITCH_LOWER_EASE`,
 /// `SWITCH_RAISE_EASE`.
@@ -123,6 +123,8 @@ pub const MAX_SPIT_DECALS: usize = 64;
 const SPIT_WIDTH: (f64, f64) = (260.0, 340.0);
 /// How far round what it hit its picture is laid.
 const SPIT_DEPTH: f64 = 40.0;
+/// A mark on a model that collides as a box is at least this deep.
+const ROUGH_DEPTH: f64 = 140.0;
 pub const BLOOD_FLOOR_VARIANTS: usize = 6;
 /// `PROJECTILE_MONSTER_RADIUS`, `PROJECTILE_PLAYER_RADIUS`,
 /// `PROJECTILE_SWEEP_STEP`, `PROJECTILE_SWEEP_BITE`.
@@ -480,6 +482,7 @@ macro_rules! walls {
             },
             meshes: $cx.meshes,
             grid: $cx.grid,
+            props: &*$cx.physics,
         }
     };
 }
@@ -1484,10 +1487,10 @@ impl Gunfire {
         let way = glm_normalize(flew);
         // (A little farther back: the last step may have begun in the wall.)
         let from = from - way * 8.0;
-        let (_, Some(point), face) = walls.trace_faces(from, way, f64::from(step) + 16.0) else {
+        let Some(on) = walls.surface(from, way, f64::from(step) + 16.0) else {
             return;
         };
-        let forward = face.map_or(way, |n| -n);
+        let (point, forward) = (on.at, on.inward());
         self.spit_serial = self.spit_serial.wrapping_add(1);
         let n = self.spit_serial as f64;
         let [a, b, c] =
@@ -1502,7 +1505,7 @@ impl Gunfire {
             centre: [point.x, point.y, point.z].map(f64::from),
             forward: [forward.x, forward.y, forward.z].map(f64::from),
             width,
-            depth: SPIT_DEPTH,
+            depth: on.depth(SPIT_DEPTH),
             height: width * (0.85 + 0.3 * c),
             roll: a * std::f64::consts::TAU,
             variant: (self.spit_serial % 500) as u32,
@@ -1517,6 +1520,11 @@ impl Gunfire {
     /// store where the last rows are plain (`projectiles.armed`).
     pub fn armed(&self) -> &[Option<Armed>] {
         &self.blasts
+    }
+
+    /// The armed rows of a store a saved game put back.
+    pub(crate) fn set_armed(&mut self, rows: Vec<Option<Armed>>) {
+        self.blasts = rows;
     }
 
     /// `_update_bullet_marks()`.
@@ -1692,7 +1700,7 @@ impl Gunfire {
                 }
             }
             let past = cx.explosions.explosives(cx.parts.world);
-            if walls!(cx).hold(at) {
+            if walls!(cx).stop(prev, at) {
                 // (A rocket is armed, and a gun's shot has its name.)
                 let armed = matches!(self.blasts.get(i), Some(Some(_)));
                 if weapon.is_empty() && !armed {
@@ -1701,6 +1709,10 @@ impl Gunfire {
                 continue;
             }
             if cx.physics.stops_shot_at(cx.parts.world, at, past) {
+                let armed = matches!(self.blasts.get(i), Some(Some(_)));
+                if weapon.is_empty() && !armed {
+                    self.splat(&walls!(cx), prev, at, cx.now);
+                }
                 continue;
             }
             if through {
@@ -2146,19 +2158,11 @@ fn spawn_blood(
         let width = (small + (large - small) * c) * scale;
         let depth = (width * 0.60).max(28.0);
         let height = width * (0.70 + 0.70 * e);
-        let (_, hit, face) = walls.trace_faces(origin, thrown, reach);
 
-        let decal = if let Some(point) = hit {
-            let horizontal = Vec3::new(thrown.x, 0.0, thrown.z);
+        let decal = if let Some(on) = walls.surface(origin, thrown, reach) {
             // Flat on the face it hit, so that it meets the next one evenly.
-            let on_wall = face.map_or(glm_length(horizontal) > 0.35, |n| n.y == 0.0);
-            let forward = if let Some(n) = face {
-                Vec3::new(-n.x, -n.y, -n.z)
-            } else if on_wall {
-                glm_normalize(horizontal)
-            } else {
-                thrown
-            };
+            let (point, forward, on_wall) = (on.at, on.inward(), on.is_wall());
+            let depth = on.depth(depth);
             Some(BloodDecal {
                 centre: [point.x as f64, point.y as f64, point.z as f64],
                 forward: [forward.x as f64, forward.y as f64, forward.z as f64],
@@ -2182,12 +2186,15 @@ fn spawn_blood(
                 origin.y + thrown.y * fall as f32,
                 origin.z + thrown.z * fall as f32,
             );
-            let (_, point) = walls.trace(above, down, 2048.0);
-            point.map(|point| BloodDecal {
-                centre: [point.x as f64, point.y as f64, point.z as f64],
-                forward: [0.0, -1.0, 0.0],
+            walls.surface(above, down, 2048.0).map(|on| BloodDecal {
+                centre: [on.at.x as f64, on.at.y as f64, on.at.z as f64],
+                forward: [
+                    on.inward().x as f64,
+                    on.inward().y as f64,
+                    on.inward().z as f64,
+                ],
                 width,
-                depth,
+                depth: on.depth(depth),
                 height,
                 roll: angle,
                 variant: n as u32,
@@ -2272,15 +2279,16 @@ fn verhoeven(
             };
             let dir = glm_normalize(dir);
             let reach = if dead { 900.0 } else { 600.0 };
-            let (_, hit, face) = walls.trace_faces(origin, dir, reach);
-            let Some(p) = hit else { continue };
+            let Some(on) = walls.surface(origin, dir, reach) else {
+                continue;
+            };
+            let p = on.at;
             let width = if pool {
                 110.0 + 130.0 * c
             } else {
                 40.0 + 150.0 * c * c
             };
-            let on_wall = face.map_or(dir.y.abs() < 0.8, |n| n.y == 0.0);
-            let into = face.map_or(dir, |n| Vec3::new(-n.x, -n.y, -n.z));
+            let (on_wall, into) = (on.is_wall(), on.inward());
             if blood.len() >= MAX_VERHOEVEN_DECALS {
                 blood.remove(0);
             }
@@ -2288,7 +2296,7 @@ fn verhoeven(
                 centre: [p.x as f64, p.y as f64, p.z as f64],
                 forward: [into.x as f64, into.y as f64, into.z as f64],
                 width,
-                depth: (width * 0.6).max(28.0),
+                depth: on.depth((width * 0.6).max(28.0)),
                 height: width * (0.7 + 0.8 * e),
                 roll: if on_wall { (e - 0.5) * 0.9 } else { turn },
                 variant: n as u32,
@@ -2325,6 +2333,58 @@ fn verhoeven(
     }
 }
 
+/// Where a ray first is within all of the planes `n . x <= d`, and the plane
+/// it came in by (against its way, from within).
+fn meet_planes(
+    normals: &[DVec3],
+    offsets: &[f64],
+    o: DVec3,
+    d: DVec3,
+    reach: f64,
+) -> Option<(f64, [f64; 3])> {
+    let (mut enter, mut leave) = (0.0f64, reach);
+    let mut by = -d;
+    for (n, k) in normals.iter().zip(offsets) {
+        let out = n.x * o.x + n.y * o.y + n.z * o.z - k;
+        let go = n.x * d.x + n.y * d.y + n.z * d.z;
+        if go.abs() < 1e-12 {
+            if out > 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let t = -out / go;
+        if go > 0.0 {
+            leave = leave.min(t);
+        } else if t > enter {
+            (enter, by) = (t, *n);
+        }
+    }
+    (enter <= leave).then_some((enter, by.into()))
+}
+
+/// [`meet_planes`] of a box (centre and half).
+fn meet_box(b: &[f64; 6], o: DVec3, d: DVec3, reach: f64) -> Option<(f64, [f64; 3])> {
+    let side = |x, y, z| DVec3::new(x, y, z);
+    let normals = [
+        side(1.0, 0.0, 0.0),
+        side(-1.0, 0.0, 0.0),
+        side(0.0, 1.0, 0.0),
+        side(0.0, -1.0, 0.0),
+        side(0.0, 0.0, 1.0),
+        side(0.0, 0.0, -1.0),
+    ];
+    let offsets = [
+        b[0] + b[3],
+        b[3] - b[0],
+        b[1] + b[4],
+        b[4] - b[1],
+        b[2] + b[5],
+        b[5] - b[2],
+    ];
+    meet_planes(&normals, &offsets, o, d, reach)
+}
+
 /// What stops shots and projectiles but the physics Props: the world's
 /// brushes, the mesh proxies of curves and Props, and the Props that
 /// collide as a box (`_collision_brushes_cache`).
@@ -2335,9 +2395,145 @@ pub struct Walls<'a> {
     pub runtime: crate::brush_bodies::PlayRuntime<'a>,
     pub meshes: &'a MeshWorld,
     pub grid: &'a SpatialGrid,
+    /// The physics Props: shots are stopped by them elsewhere, marks lie on
+    /// them as on all else ([`surface`](Self::surface)).
+    pub props: &'a PropPhysics,
+}
+
+/// Where a mark lies.
+struct Surface {
+    at: Vec3,
+    /// Out of the surface.
+    normal: Vec3,
+    /// Its shape is only known roughly (a model that collides as a box):
+    /// what is seen of it may lie deeper.
+    rough: bool,
+}
+
+impl Surface {
+    /// How deep a mark reaches that is `depth` deep on a surface known well.
+    fn depth(&self, depth: f64) -> f64 {
+        if self.rough {
+            depth.max(ROUGH_DEPTH)
+        } else {
+            depth
+        }
+    }
+    /// The way into the surface.
+    fn inward(&self) -> Vec3 {
+        Vec3::new(-self.normal.x, -self.normal.y, -self.normal.z)
+    }
+    fn is_wall(&self) -> bool {
+        self.normal.y.abs() < 0.6
+    }
 }
 
 impl Walls<'_> {
+    /// The nearest thing that stops `what` (a [`shots`] bit) along the ray:
+    /// how far it is, out of its surface, and whether its shape is only
+    /// known roughly. By the shapes as they are (a slope, a curve, a model's
+    /// triangles), not by the boxes round them. From within a solid, 0.
+    fn meet(
+        &self,
+        what: u8,
+        o: [f64; 3],
+        d: [f64; 3],
+        reach: f64,
+    ) -> Option<(f64, [f64; 3], bool)> {
+        let (lo, ld) = (DVec3::from(o), DVec3::from(d));
+        let mut best = reach;
+        let mut found: Option<([f64; 3], bool)> = None;
+        let store = &self.world.brushes;
+        for a in self.that_stop(what, o, d, reach) {
+            if let Some(row) = a.filed {
+                if intersect_ray_aabb(o, d, self.grid.row_bounds(row), best).is_none() {
+                    continue;
+                }
+            }
+            let runtime = self.runtime.runtime(store.handle(a.row));
+            let record = &store.records[a.row];
+            let (p, u, convex, b) =
+                placement::ray_to_shape_parts(record, self.solver, runtime.as_ref(), lo, ld);
+            let hit = match &convex {
+                Some(c) => meet_planes(&c.normals, &c.offsets, p, u, best),
+                None => meet_box(&b, p, u, best),
+            };
+            let Some((t, mut n)) = hit.filter(|h| h.0 < best || found.is_none()) else {
+                continue;
+            };
+            let turn = runtime.filter(|r| r.angle != 0.0);
+            if let Some(r) = turn.and_then(|r| placement::rotation_matrix(r.axis, r.angle)) {
+                n = [0, 1, 2].map(|k| r[k][0] * n[0] + r[k][1] * n[1] + r[k][2] * n[2]);
+            }
+            (best, found) = (t, Some((n, false)));
+        }
+        for proxy in self.meshes.there() {
+            let (lo, hi) = mesh_bounds64(proxy.bounds);
+            let round = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+            if intersect_ray_aabb(o, d, &round, best).is_none() {
+                continue;
+            }
+            for tri in proxy.triangles.iter() {
+                let t = ray_mesh(std::slice::from_ref(tri), o, d, best);
+                if t < best || (t <= best && found.is_none()) {
+                    let [a, b, c] = tri.0;
+                    let (e, f) = (
+                        DVec3::from(b) - DVec3::from(a),
+                        DVec3::from(c) - DVec3::from(a),
+                    );
+                    let n = DVec3::new(
+                        e.y * f.z - e.z * f.y,
+                        e.z * f.x - e.x * f.z,
+                        e.x * f.y - e.y * f.x,
+                    );
+                    // (A model's few pieces are not all of what is seen.)
+                    let rough = self.world.brushes.row(proxy.source).is_none();
+                    (best, found) = (t, Some((<[f64; 3]>::from(n), rough)));
+                }
+            }
+        }
+        for row in self.grid.scenery_along(o, d, best) {
+            let b = self.grid.row_bounds(row);
+            let mid = |k: usize| (b[k] + b[k + 3]) * 0.5;
+            let half = |k: usize| (b[k + 3] - b[k]) * 0.5;
+            let round = [mid(0), mid(1), mid(2), half(0), half(1), half(2)];
+            let hit = meet_box(&round, lo, ld, best);
+            if let Some((t, n)) = hit.filter(|h| h.0 < best || found.is_none()) {
+                (best, found) = (t, Some((n, true)));
+            }
+        }
+        let (n, rough) = found?;
+        Some((best, n, rough))
+    }
+
+    /// Where something thrown along the ray leaves its mark: on whatever is
+    /// there, loose Props too.
+    fn surface(&self, origin: Vec3, dir: Vec3, reach: f64) -> Option<Surface> {
+        let o = [
+            f64::from(origin.x),
+            f64::from(origin.y),
+            f64::from(origin.z),
+        ];
+        let d = [f64::from(dir.x), f64::from(dir.y), f64::from(dir.z)];
+        let mut met = self.meet(shots::RAY, o, d, reach);
+        let near = met.map_or(reach, |m| m.0);
+        if let Some(t) = self.props.stops_shot(self.world, o, d, near, &[]) {
+            if t < near {
+                met = Some((t, d.map(|v| -v), true));
+            }
+        }
+        let (at, n, rough) = met?;
+        // (A triangle has two sides: out is toward where it came from.)
+        let toward = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
+        let n = if toward > 0.0 { n.map(|v| -v) } else { n };
+        let n = Vec3::new(n[0] as f32, n[1] as f32, n[2] as f32);
+        (glm_length(n) > 1e-9).then(|| Surface {
+            at: origin + vmul(dir, at),
+            normal: glm_normalize(n),
+            rough,
+        })
+    }
+
     /// The brushes that stop `what` (a [`shots`] bit) of those the line may
     /// meet, in order: from the grid's columns, and from the records where
     /// it cannot say.
@@ -2363,63 +2559,22 @@ impl Walls<'_> {
                 !store.hidden(a.row) && is() & what != 0
             })
     }
-
-    /// Where the brush of a row is now, centre and half.
-    fn box_of(&self, r: usize) -> [f64; 6] {
-        let store = &self.world.brushes;
-        let runtime = self.runtime.runtime(store.handle(r));
-        world_box(&store.records[r], self.solver, runtime.as_ref())
-    }
-
-    /// The brushes that stop projectiles of those the line may meet, by
-    /// their `world_bounds`.
-    fn solids(&self, o: [f64; 3], d: [f64; 3], reach: f64) -> impl Iterator<Item = [f64; 6]> + '_ {
-        let store = &self.world.brushes;
-        let those = self.that_stop(shots::PROJECTILE, o, d, reach);
-        those.map(move |a| match a.filed {
-            Some(row) => *self.grid.row_bounds(row),
-            None => {
-                let runtime = self.runtime.runtime(store.handle(a.row));
-                placement::world_bounds(&store.records[a.row], self.solver, runtime.as_ref())
-            }
-        })
-    }
-
-    /// Whether a projectile at the point is in a wall.
-    pub(crate) fn hold(&self, at: [f64; 3]) -> bool {
-        let within = |b: &[f64; 6]| (0..3).all(|k| b[k] <= at[k] && at[k] <= b[k + 3]);
-        self.solids(at, [0.0; 3], 0.0).any(|b| within(&b))
-            || self.meshes.there().any(|p| {
-                let (lo, hi) = mesh_bounds64(p.bounds);
-                (0..3).all(|k| lo[k] <= at[k] && at[k] <= hi[k])
-            })
-            || self
-                .grid
-                .scenery_along(at, [0.0; 3], 0.0)
-                .iter()
-                .any(|&row| within(self.grid.row_bounds(row)))
+    /// Whether a projectile meets a wall on its way from one point to the next.
+    pub(crate) fn stop(&self, from: [f64; 3], to: [f64; 3]) -> bool {
+        let way = [0, 1, 2].map(|k| to[k] - from[k]);
+        let long = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt();
+        let way = if long > 0.0 {
+            way.map(|v| v / long)
+        } else {
+            way
+        };
+        self.first(from, way, long).is_some()
     }
 
     /// `_first_wall(start, direction, reach, rows, brushes)`: the distance
     /// along the unit ray to the first of them within `reach`.
     pub(crate) fn first(&self, start: [f64; 3], u: [f64; 3], reach: f64) -> Option<f64> {
-        let mut best: Option<f64> = None;
-        let mut keep = |b: &[f64; 6]| {
-            if let Some(d) = intersect_ray_aabb(start, u, b, reach) {
-                if best.is_none_or(|b| d < b) {
-                    best = Some(d);
-                }
-            }
-        };
-        self.solids(start, u, reach).for_each(|b| keep(&b));
-        for p in self.meshes.there() {
-            let (lo, hi) = mesh_bounds64(p.bounds);
-            keep(&[lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]);
-        }
-        for row in self.grid.scenery_along(start, u, reach) {
-            keep(self.grid.row_bounds(row));
-        }
-        best.map(|d| d + 0.0)
+        self.meet(shots::PROJECTILE, start, u, reach).map(|m| m.0)
     }
 
     /// `_trace_brushes(rows, ray_origin, ray_dir, reach)`: `(distance,
@@ -2427,99 +2582,16 @@ impl Walls<'_> {
     /// brushes in order, then the mesh proxies and the Props' boxes; the
     /// first at the least distance wins.
     pub fn trace(&self, origin: Vec3, dir: Vec3, reach: f64) -> (f64, Option<Vec3>) {
-        let (dist, point, _) = self.trace_faces(origin, dir, reach);
-        (dist, point)
-    }
-
-    /// [`trace`](Self::trace), and the normal of the face it met; `None`
-    /// for what is not a box that stands square.
-    fn trace_faces(
-        &self,
-        origin: Vec3,
-        dir: Vec3,
-        reach: f64,
-    ) -> (f64, Option<Vec3>, Option<Vec3>) {
-        // The square box met, centre and half.
-        let mut face: Option<[f64; 6]> = None;
-        let o = [origin.x as f64, origin.y as f64, origin.z as f64];
-        let d = [dir.x as f64, dir.y as f64, dir.z as f64];
-        let mut closest = f64::INFINITY;
-        let store = &self.world.brushes;
-        // (Which one: what is square is looked at of the nearest alone.)
-        let mut brush = None;
-        for a in self.that_stop(shots::RAY, o, d, reach) {
-            // The brush's derived bounds, corners rounded as `lo32` / `hi32`.
-            let b = match a.filed {
-                Some(row) => *self.grid.row_aabb(row),
-                None => aabb_of(&self.box_of(a.row)),
-            };
-            if let Some(dist) = intersect_ray_aabb(o, d, &b, reach) {
-                if dist < closest {
-                    closest = dist;
-                    brush = Some(a.row);
-                }
-            }
+        let o = [
+            f64::from(origin.x),
+            f64::from(origin.y),
+            f64::from(origin.z),
+        ];
+        let d = [f64::from(dir.x), f64::from(dir.y), f64::from(dir.z)];
+        match self.meet(shots::RAY, o, d, reach) {
+            Some((at, ..)) => (at, Some(origin + vmul(dir, at))),
+            None => (f64::INFINITY, None),
         }
-        if let Some(r) = brush {
-            let runtime = self.runtime.runtime(store.handle(r));
-            let square = classify::shots(&store.records[r]) & shots::SQUARE != 0
-                && runtime.as_ref().is_none_or(|r| r.angle == 0.0);
-            face = square.then(|| self.box_of(r));
-        }
-        for proxy in self.meshes.there() {
-            let (lo, hi) = proxy.bounds;
-            let centre_half = [
-                (lo[0] + hi[0]) * 0.5,
-                (lo[1] + hi[1]) * 0.5,
-                (lo[2] + hi[2]) * 0.5,
-                (hi[0] - lo[0]) * 0.5,
-                (hi[1] - lo[1]) * 0.5,
-                (hi[2] - lo[2]) * 0.5,
-            ];
-            let b = aabb_of(&centre_half);
-            if let Some(dist) = intersect_ray_aabb(o, d, &b, reach) {
-                if dist < closest {
-                    // A mesh: its box is only where it may be.
-                    let dist = ray_mesh(&proxy.triangles, o, d, reach);
-                    if dist < closest {
-                        closest = dist;
-                        face = None;
-                    }
-                }
-            }
-        }
-        for row in self.grid.scenery_along(o, d, reach) {
-            if let Some(dist) = intersect_ray_aabb(o, d, self.grid.row_aabb(row), reach) {
-                if dist < closest {
-                    closest = dist;
-                    let b = self.grid.row_bounds(row);
-                    let mid = |k: usize| (b[k] + b[k + 3]) * 0.5;
-                    let half = |k: usize| (b[k + 3] - b[k]) * 0.5;
-                    face = self
-                        .grid
-                        .row_shape(row)
-                        .is_none()
-                        .then(|| [mid(0), mid(1), mid(2), half(0), half(1), half(2)]);
-                }
-            }
-        }
-        if closest == f64::INFINITY {
-            return (closest, None, None);
-        }
-        let normal = face.and_then(|b| {
-            // The side toward the ray's start that the point lies on.
-            let side = |k: usize| b[k] - d[k].signum() * b[k + 3];
-            let off = |k: usize| (o[k] + d[k] * closest - side(k)).abs();
-            let k = (0..3)
-                .filter(|&k| d[k] != 0.0)
-                .min_by(|&a, &b| off(a).total_cmp(&off(b)))?;
-            let mut n = [0.0f32; 3];
-            n[k] = -d[k].signum() as f32;
-            (off(k) < 0.01).then_some(Vec3::new(n[0], n[1], n[2]))
-        });
-        // `ray_origin + ray_dir * dist` (PyGLM: the distance becomes `f32`).
-        let step = vmul(dir, closest + 0.0);
-        (closest + 0.0, Some(origin + step), normal)
     }
 }
 

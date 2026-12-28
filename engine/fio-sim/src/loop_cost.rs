@@ -156,6 +156,7 @@ pub(crate) fn walls<'a>(s: &'a PlaySession, w: &'a World) -> Walls<'a> {
         },
         meshes: &s.meshes,
         grid: &s.grid,
+        props: &s.props,
     }
 }
 
@@ -210,7 +211,7 @@ fn cost(name: &str, doc: &Value) {
     });
     time("a projectile's tick: in a wall?", 2000, |_| {
         let at = near(&mut dice);
-        std::hint::black_box(walls(&s, &w).hold(at));
+        std::hint::black_box(walls(&s, &w).stop(at, [at[0] + 8.0, at[1], at[2]]));
     });
     time("a projectile's tick: the first wall", 2000, |_| {
         let (at, d) = (near(&mut dice), way(&mut dice));

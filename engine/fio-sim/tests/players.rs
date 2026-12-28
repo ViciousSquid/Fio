@@ -440,7 +440,11 @@ fn who_watches_begins_at_a_camera_for_spectators() {
     let off = fio_math::DVec3::from(eye.pos).distance(fio_math::DVec3::new(40.0, 300.0, -60.0));
     assert!(off < 1e-3, "{:?}", eye.pos);
     let [x, y, z] = eye.dir();
-    assert!((y + 0.5).abs() < 1e-4 && (x - z).abs() < 1e-4 && x > 0.0, "{:?}", eye.dir());
+    assert!(
+        (y + 0.5).abs() < 1e-4 && (x - z).abs() < 1e-4 && x > 0.0,
+        "{:?}",
+        eye.dir()
+    );
 }
 
 /// Own weapons, own ammunition, own shots; a dead one's trigger is dead.
@@ -534,6 +538,42 @@ fn a_monsters_projectile_hits_who_is_in_its_way() {
     run(&mut s, &mut w, 20);
     assert_eq!(health(&s)[0], 100.0);
     assert!(health(&s)[1] < 100.0);
+}
+
+/// A saved game keeps what is in the air, with what it does where it lands.
+#[test]
+fn a_saved_game_keeps_the_shots_in_the_air() {
+    let m = monster(0, -900, r#","monster_type":"flying","wake_on_sight":false"#);
+    let (mut w, mut s) = play(2, &[], &[&m]);
+    put(&mut s, 0, 0.0, -100.0);
+    put(&mut s, 1, 600.0, 900.0);
+    s.players[1].arms.weapons[2] = true;
+    s.players[1].arms.ammo = 9;
+    s.players[1].input.select_slot(3);
+    run(&mut s, &mut w, 40);
+    let rocket = |s: &PlaySession| s.gunfire.armed().iter().flatten().count();
+    for _ in 0..200 {
+        if s.monsters.combat.projectiles.len() > 1 && rocket(&s) > 0 {
+            break;
+        }
+        s.players[1].input.press(Action::Fire);
+        run(&mut s, &mut w, 1);
+    }
+    let flying = |s: &PlaySession| {
+        (
+            s.monsters.combat.projectiles.clone(),
+            s.gunfire.armed().to_vec(),
+            s.monsters.combat.projectile_sprites.clone(),
+        )
+    };
+    let was = flying(&s);
+    assert!(was.1.iter().any(|a| a.is_some_and(|a| a.blast[1] > 0.0)));
+    let saved = s.capture_save(&w, "m", "now");
+    run(&mut s, &mut w, 90);
+    assert_ne!(flying(&s), was);
+    let plan = fio_format::savegame::plan(saved, None, "m", false).unwrap();
+    s.restore_save(&mut w, plan);
+    assert_eq!(flying(&s), was);
 }
 
 #[test]

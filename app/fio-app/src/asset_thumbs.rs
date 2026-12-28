@@ -653,14 +653,54 @@ pub fn render_mesh(mesh: &ThumbMesh, edge: u32) -> Option<Picture> {
     })
 }
 
+/// Something as long and thin as a hoist's chain would be a hair: of what is
+/// more than this many times as long as it is wide, a piece is drawn.
+const SLENDER: f64 = 16.0;
+
+/// The piece from the middle of a slender mesh; any other as it is.
+fn piece(mut mesh: ThumbMesh) -> ThumbMesh {
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in mesh.positions.iter().flatten() {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let size = [0, 1, 2].map(|k| hi[k] - lo[k]);
+    let long = (0..3).fold(0, |a, k| if size[k] > size[a] { k } else { a });
+    let wide = (0..3)
+        .filter(|&k| k != long)
+        .map(|k| size[k])
+        .fold(0.0, f64::max);
+    if !(wide > 0.0 && size[long] > SLENDER * wide) {
+        return mesh;
+    }
+    let middle = (lo[long] + hi[long]) / 2.0;
+    let near = |t: &[[f64; 3]; 3]| t.iter().all(|p| (p[long] - middle).abs() < wide * 2.0);
+    let keep: Vec<bool> = mesh.positions.iter().map(near).collect();
+    if !keep.contains(&true) {
+        return mesh;
+    }
+    fn only<T>(v: &mut Vec<T>, keep: &[bool]) {
+        let mut k = keep.iter();
+        v.retain(|_| *k.next().unwrap_or(&true));
+    }
+    only(&mut mesh.positions, &keep);
+    only(&mut mesh.normals, &keep);
+    only(&mut mesh.uvs, &keep);
+    only(&mut mesh.material, &keep);
+    mesh
+}
+
 /// The model at `rel` drawn shaded, or None (unreadable, or nothing to
 /// draw).
 pub fn render_model(index: &AssetIndex, rel: &str, edge: u32) -> Option<Picture> {
-    match crate::asset_browser::ext_of(rel).as_str() {
-        ".obj" => render_mesh(&load_obj_mesh(index, rel)?, edge),
-        ".glb" | ".gltf" => render_mesh(&load_glb_mesh(index, rel)?, edge),
-        _ => None,
-    }
+    let mesh = match crate::asset_browser::ext_of(rel).as_str() {
+        ".obj" => load_obj_mesh(index, rel)?,
+        ".glb" | ".gltf" => load_glb_mesh(index, rel)?,
+        _ => return None,
+    };
+    render_mesh(&piece(mesh), edge)
 }
 
 // -- models: the wireframe (`render_obj_thumbnail`) ------------------------------
