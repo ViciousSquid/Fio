@@ -30,10 +30,7 @@ fn high_is_as_it_always_was() {
         g.get(Knob::ShadowLimit),
         crate::shadow_maps::SHADOW_MAP_SIZE_MAX
     );
-    assert_eq!(
-        g.get(Knob::ShadowLamps) as usize,
-        crate::shadow_maps::MAX_SHADOW_LIGHTS
-    );
+    assert_eq!(g.get(Knob::ShadowLamps), 2.0);
     assert_eq!(
         g.get(Knob::Mirrors) as usize,
         crate::mirror_views::MAX_MIRRORS
@@ -364,7 +361,9 @@ fn shadows_are_never_switched_off_by_fio() {
     // Only Low, which is the least there is, has fewer of them.
     for g in LEVELS[1..].iter().map(|q| Graphics::at(*q)) {
         assert!(g.on(Knob::SunShadows));
-        assert_eq!(g.get(Knob::ShadowLamps), 8.0, "nor from any one lamp");
+        assert_eq!(g.get(Knob::ShadowLamps), 2.0, "two lamps' at most, at every level");
+        // (What an older settings.ini asks for counts no more.)
+        assert_eq!(read(&ini("shadow_lamps", "8"), DESKTOP).get(Knob::ShadowLamps), 2.0);
     }
     let on = crate::shadow_maps::read_settings;
     assert!(on("") && on(&ini(KEY, "low")) && !on(&ini("shadows_enabled", "False")));

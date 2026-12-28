@@ -69,7 +69,7 @@ window, the file, Reset, Detect, `--bench-rows` and the tests take it from there
 | **Shadows** | | | | | | | | |
 | Dynamic shadows | `shadows_enabled` | On | On | On | On | | the user alone; `r_shadows` for the session, a map's command for its Play | all of the shadows' |
 | Shadow quality | `shadow_map_size` | Low | Medium | High | Very High |  | light's own `shadow_map_size`; row (256 to 2048) | 24 n x n bytes a lamp; six faces when it moves |
-| Shadowed lights | `shadow_lamps` | 1 | 8 | 8 | 8 |  | row; the nearest first | as above, a lamp |
+| Shadowed lights | `shadow_lamps` | 1 | 2 | 2 | 2 |  | row; the nearest first; two is the most there is (owner, 2026-12-28), the sun beside them | as above, a lamp |
 | Sun shadows | `sun_shadows` | Off | On | On | On |  | row off; map `hd_shadow_strength` | 16 MB; the casters once when one moves |
 | Largest lamp shadow | `shadow_map_limit` | with Shadow quality | " | " | " |  | row | the largest is every lamp's layer size |
 | Shadow edges | `shadow_edges` | with Shadow quality | " | " | " |  | row; softness: light's own `shadow_softness` | taps a pixel a lamp |

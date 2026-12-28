@@ -201,11 +201,10 @@ rows! {
         choices: &[
             to("1", "1", 1.0),
             to("2", "2", 2.0),
-            to("4", "4", 4.0),
-            to("8", "8", 8.0),
         ],
-        auto: [1.0, 8.0, 8.0, 8.0],
-        tip: "How many lamps cast shadows at once, the nearest first. The others still give light, through walls.\n\
+        // (Two is the most there is: the owner, 2026-12-28.)
+        auto: [1.0, 2.0, 2.0, 2.0],
+        tip: "How many lamps cast shadows at once, the nearest first: two at most, beside the sun. The others still give light, through walls.\n\
               Every lamp costs its picture's memory, and time whenever something in its light moves.",
     }
     Water {
