@@ -1288,6 +1288,12 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
         assert_eq!(line, "Orange team captured the flag!");
         // (Both sounds are there to be played.)
         assert_eq!(said(&a, "is not a sound in"), 0);
+        if captures == 1 {
+            run(&mut a, 6 * SECOND);
+            let voice = "Played assets/sounds/multiplayer/male_";
+            assert_eq!(said(&a, &format!("{voice}orange_scores.mp3")), 1);
+            assert_eq!(said(&a, &format!("{voice}green_captured.mp3")), 0);
+        }
     }
     assert_eq!(
         on_screen(&mut a, "Board", "title").as_deref(),

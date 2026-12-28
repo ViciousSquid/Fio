@@ -124,15 +124,13 @@ const FLAG_TAKEN_LASTS: f64 = 2.8;
 const CAPTURED_LASTS: f64 = 1.3;
 const BUZZER_LASTS: f64 = 1.5;
 /// What the announcer says, in the voice each player has chosen: before a
-/// match, and of the flags and the teams, Orange first. (There is no word yet
-/// for Orange's flag, when it has been captured.)
+/// match, and of the flags and the teams, Orange first. Of a capture they say
+/// who scores.
 const COUNT: &str = "assets/sounds/multiplayer/{options.announcer}_321.mp3";
 const RETURNED: [&str; 2] = [
     "assets/sounds/multiplayer/{options.announcer}_orange_returned.mp3",
     "assets/sounds/multiplayer/{options.announcer}_green_returned.mp3",
 ];
-const WAS_CAPTURED: [Option<&str>; 2] =
-    [None, Some("assets/sounds/multiplayer/{options.announcer}_green_captured.mp3")];
 const SCORES: [&str; 2] = [
     "assets/sounds/multiplayer/{options.announcer}_orange_scores.mp3",
     "assets/sounds/multiplayer/{options.announcer}_green_scores.mp3",
@@ -1747,9 +1745,6 @@ impl Multiplayer {
                     let title = TEAMS[team].title;
                     fio.command(&format!("message \"{title} team captured the flag!\""));
                     self.sound(fio, CAPTURED, CAPTURED_LASTS);
-                    if let Some(what) = WAS_CAPTURED[flag] {
-                        self.say(what);
-                    }
                     self.say(SCORES[team]);
                     (flag, Some(by), "captured")
                 }
