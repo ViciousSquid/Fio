@@ -293,7 +293,10 @@ impl AudioView {
         for request in requests {
             match request {
                 Request::Stop { owner } => {
-                    self.untrack(owner);
+                    if let Some(voice) = self.untrack(owner) {
+                        self.mixer.finish(voice);
+                        self.one_shots.push(voice);
+                    }
                 }
                 Request::Play(p) => self.play(p, listeners),
                 Request::Move { owner, position } => self.shift(owner, position),
@@ -321,16 +324,13 @@ impl AudioView {
         self.mixed = None;
     }
 
-    /// The owner's loop stops and is forgotten.
-    fn untrack(&mut self, owner: u64) {
-        let Some(t) = self.tracked.remove(&owner) else {
-            return;
-        };
+    /// The owner's loop is forgotten; its voice, if it is heard, is to stop.
+    #[must_use]
+    fn untrack(&mut self, owner: u64) -> Option<VoiceId> {
+        let t = self.tracked.remove(&owner)?;
         self.places.remove(owner, &t.meta);
         self.heard.retain(|o| *o != owner);
-        if let Some(voice) = t.voice {
-            self.mixer.stop(voice);
-        }
+        t.voice
     }
 
     fn mix_loops(&mut self, listeners: &[Listener]) {
@@ -391,8 +391,8 @@ impl AudioView {
         let Some(pcm) = self.library.get(&p.file) else {
             return;
         };
-        if let Some(owner) = p.owner {
-            self.untrack(owner);
+        if let Some(voice) = p.owner.and_then(|owner| self.untrack(owner)) {
+            self.mixer.stop(voice);
         }
         let meta = Meta {
             position: p.position,
@@ -490,7 +490,7 @@ impl AudioView {
             // not tracked.
             let lost = |o: &&u64| self.tracked.get(*o).is_some_and(|t| t.voice == Some(id));
             if let Some(owner) = self.heard.iter().find(lost).copied() {
-                self.untrack(owner);
+                let _ = self.untrack(owner);
             }
         }
     }

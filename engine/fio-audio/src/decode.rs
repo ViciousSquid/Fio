@@ -51,6 +51,10 @@ pub struct Pcm {
     pub rate: u32,
     /// `[l0, r0, l1, r1, ...]`.
     pub samples: Vec<f32>,
+    /// What of it repeats when it is looped (frames, up to the second): what
+    /// is before that is its beginning, and what is after its end, played as
+    /// it stops. None: all of it.
+    pub loops: Option<[usize; 2]>,
 }
 
 impl Pcm {
@@ -72,7 +76,12 @@ pub fn decode(bytes: &[u8]) -> Result<Pcm, String> {
     for s in &mut samples {
         *s = s.clamp(-1.0, 1.0);
     }
-    Ok(Pcm { rate: MIX_RATE, samples })
+    let scale = f64::from(MIX_RATE) / f64::from(rate.max(1));
+    let frames = samples.len() / 2;
+    let loops = crate::wav::loop_points(bytes)
+        .map(|l| l.map(|at| ((at as f64 * scale).round() as usize).min(frames)))
+        .filter(|[from, to]| from < to);
+    Ok(Pcm { rate: MIX_RATE, samples, loops })
 }
 
 /// `bytes` decoded at their own rate, as stereo.

@@ -99,6 +99,19 @@ pub const HUSK_HEADROOM: f64 = 160.0;
 pub const IGNITE_SHARE: f64 = 0.75;
 /// `DEBRIS_MODEL_PATH`, `DEBRIS_TIME`, `DEBRIS_SPEED`, `DEBRIS_MAX`.
 pub const DEBRIS_MODEL_PATH: &str = "assets/models/barrel_shard.obj";
+/// What is left of somebody blown to pieces, how many of them, how fast they
+/// fly, how long they lie there, and how many there are at most.
+pub const GIB_MODELS: [&str; 3] = [
+    "assets/models/gib_1.obj",
+    "assets/models/gib_2.obj",
+    "assets/models/gib_3.obj",
+];
+/// How far somebody is felt to be blown to pieces (as a blast so wide is).
+pub const GIB_SHAKE_RADIUS: f64 = 260.0;
+pub const GIBS: usize = 8;
+pub const GIB_SPEED: f64 = 400.0;
+pub const GIB_TIME: f64 = 9.0;
+pub const GIBS_MAX: usize = 48;
 pub const DEBRIS_TIME: f64 = 6.0;
 pub const DEBRIS_SPEED: f64 = 380.0;
 pub const DEBRIS_MAX: usize = 8;

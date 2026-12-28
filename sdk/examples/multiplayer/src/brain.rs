@@ -51,6 +51,9 @@ pub struct Bot {
     /// It has Haste, and so has the enemy it knows of.
     pub hasty: bool,
     pub foe_hasty: bool,
+    /// The same of Rage.
+    pub raging: bool,
+    pub foe_raging: bool,
     pub task: Task,
     /// How far away what its task is about is.
     pub task_far: f32,
@@ -120,16 +123,19 @@ pub enum Kind {
     Haste,
     /// More for the launcher.
     Reload,
+    /// Three times the damage, for a few seconds.
+    Rage,
 }
 
 impl Kind {
-    const ALL: [Kind; 6] = [
+    const ALL: [Kind; 7] = [
         Kind::Health,
         Kind::Ammo,
         Kind::Shotgun,
         Kind::Rockets,
         Kind::Haste,
         Kind::Reload,
+        Kind::Rage,
     ];
 }
 
@@ -240,12 +246,17 @@ fn blow(bot: &Bot, far: f32) -> (f32, f32) {
     best
 }
 
+/// What Rage does to the damage somebody does.
+pub const RAGE: f32 = 3.0;
+
 /// The chance that it lands as many hits as it takes to win before as many
 /// have landed on it: the race to so many, as the dice have it.
 pub fn odds(bot: &Bot, is: &Rules) -> f32 {
     let (damage, meets) = blow(bot, bot.enemy);
-    let needs = (100.0 / damage).ceil() as u32;
-    let stands = (bot.health / is.their_damage).ceil().max(1.0) as u32;
+    let times = |raging| if raging { RAGE } else { 1.0 };
+    let needs = (100.0 / (damage * times(bot.raging))).ceil() as u32;
+    let theirs = is.their_damage * times(bot.foe_raging);
+    let stands = (bot.health / theirs).ceil().max(1.0) as u32;
     // (Who has Haste shoots twice while the other shoots once.)
     let twice = |is| if is { 2.0 } else { 1.0 };
     let mine = bot.aim * meets * twice(bot.hasty);
@@ -270,8 +281,8 @@ fn fight(bot: &Bot, is: &Rules) -> f32 {
     let strong = power(bot, bot.enemy);
     // Somebody was there a moment ago.
     let trail = falls(bot.trail, 300.0, is.trail_far).min(1.0 - near);
-    // (Haste does not last: it is made use of.)
-    let ill = 0.2 * bot.grudge + if bot.hasty { is.hasty } else { 0.0 };
+    // (Haste and Rage do not last: they are made use of.)
+    let ill = 0.2 * bot.grudge + if bot.hasty || bot.raging { is.hasty } else { 0.0 };
     // Who is on the way to a flag does not run after all they once saw: far
     // apart, no flag would ever be got to.
     let after = match bot.task {
@@ -327,7 +338,8 @@ fn supply(bot: &Bot, supply: &Supply, seen: &[P3], is: &Rules) -> f32 {
         Kind::Rockets => wants(ROCKETS, SHOTGUN),
         // Good for anybody at any time, but for who has it.
         Kind::Haste if bot.hasty => 0.0,
-        Kind::Haste => is.haste,
+        Kind::Rage if bot.raging => 0.0,
+        Kind::Haste | Kind::Rage => is.haste,
     };
     let far = distance(bot.at, supply.at);
     // Somebody it sees will be there first.
@@ -485,7 +497,7 @@ pub fn job(rules: &[Rules; 2], cases: &[Case]) -> Vec<u8> {
         let sizes = [c.supplies.len(), c.busy.len(), c.seen.len()];
         job.extend(sizes.map(|n| n as u8));
         job.extend([b.who, b.arms, b.foes, b.mates]);
-        let is = [b.guard, b.flies, b.hasty, b.foe_hasty];
+        let is = [b.guard, b.flies, b.hasty, b.foe_hasty, b.raging, b.foe_raging];
         let is = (0..).zip(is).map(|(n, is)| u8::from(is) << n).sum();
         job.extend([is, b.task as u8, b.wants.byte()]);
         let [x, y, z] = b.at;
@@ -531,6 +543,8 @@ fn case(job: &[u8]) -> (Case, &[u8]) {
         flies: b[4] & 2 != 0,
         hasty: b[4] & 4 != 0,
         foe_hasty: b[4] & 8 != 0,
+        raging: b[4] & 16 != 0,
+        foe_raging: b[4] & 32 != 0,
         task: Task::ALL[usize::from(b[5])],
         wants: Want::of(b[6]),
         at: [x, y, z],

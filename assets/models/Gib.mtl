@@ -1,0 +1,9 @@
+# Flesh; its picture is made by a program of the project.
+newmtl Gib
+illum 2
+Ka 0.08 0.08 0.08
+Kd 1.00 1.00 1.00
+Ks 0.45 0.40 0.40
+Ns 60.0
+d 1.0
+map_Kd Gib_Texture.webp

@@ -154,7 +154,7 @@ fn rgb(v: [u8; 3]) -> [f32; 3] {
 const EDGES: [([u8; 3], [u8; 3]); 5] = [
     ([196, 152, 105], [255, 196, 62]),
     ([13, 98, 127], [62, 227, 255]),
-    ([178, 44, 38], [255, 82, 62]),
+    ([240, 240, 236], [245, 248, 255]),
     ([41, 179, 226], [96, 196, 255]),
     ([112, 15, 48], [255, 72, 150]),
 ];
@@ -2403,6 +2403,13 @@ impl Sprites {
         }
         // Angels that have died.
         let now = s.render_clock();
+        // (One blown to pieces has nothing left to go in on itself.)
+        self.imploding.retain(|i| {
+            let near = |g: &([f64; 3], f64)| {
+                (0..3).all(|k| (g.0[k] - f64::from(i.of.pos[k])).abs() < 48.0)
+            };
+            !s.explosions.gibs.iter().any(|g| now - g.1 < 1.0 && near(g))
+        });
         self.imploding.retain_mut(|i| {
             let gone = (now - *i.born.get_or_insert(now)) / IMPLODES;
             if (0.0..1.0).contains(&gone) {

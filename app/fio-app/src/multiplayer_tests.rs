@@ -75,6 +75,8 @@ pub(crate) fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
     for from in [
         "assets/sprites/multiplayer",
         "assets/sprites/multiplayer/count",
+        "assets/sprites/multiplayer/rage_count",
+        "assets/sounds/multiplayer",
         "assets/textures/multiplayer",
     ] {
         let to = dir.join("Fio").join(from);

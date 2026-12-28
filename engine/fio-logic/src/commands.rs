@@ -71,6 +71,8 @@ pub const MAP_MAY: &[&str] = &[
     "firing",
     "trail",
     "above",
+    "voice",
+    "gib",
     "spectate",
     "always_run",
     "damage_numbers",

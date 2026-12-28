@@ -290,6 +290,8 @@ impl App {
             "firing" => self.cmd_firing(a),
             "trail" => self.cmd_trail(a),
             "above" => self.cmd_above(a),
+            "voice" => self.cmd_voice(a),
+            "gib" => self.cmd_gib(a),
             "spectate" => self.cmd_spectate(a),
             "always_run" => self.cmd_always_run(a),
             "deathcam" => self.cmd_deathcam(a),

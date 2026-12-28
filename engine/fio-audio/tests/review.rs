@@ -15,6 +15,7 @@ fn a_very_short_loop_plays_on_a_slow_device() {
             let (mut handle, mut mixer) = mixer(rate);
             let pcm = Arc::new(Pcm {
                 rate: 44_100,
+                loops: None,
                 samples: vec![0.25; frames * 2],
             });
             handle.play(pcm, true, [1.0, 1.0]).expect("a free voice");

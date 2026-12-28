@@ -50,6 +50,8 @@ pub struct Vitals {
     pub notarget: bool,
     /// `player_dead`: set when a monster tick ends with no health left.
     pub dead: bool,
+    /// Dead, and blown to pieces: there is no body to be seen.
+    pub gibbed: bool,
     /// The last pain cry (index into `PAIN_SOUNDS`).
     pub last_pain: Option<usize>,
     /// `player_runtime.damage_marks`: where the last hits that hurt the
@@ -72,6 +74,7 @@ impl Default for Vitals {
             buddha_mode: false,
             notarget: false,
             dead: false,
+            gibbed: false,
             last_pain: None,
             damage_marks: std::collections::VecDeque::new(),
             hits: 0,

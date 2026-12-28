@@ -389,6 +389,8 @@ pub struct PlaySession {
     pub always_run: bool,
     /// What hits took, over heads (`damage_numbers`; Rust only).
     pub hurt_numbers: crate::hurt_numbers::HurtNumbers,
+    /// Whom a sound goes along with, over and over (the console's `voice`).
+    pub voices: Vec<(crate::hurt_numbers::Whose, String)>,
     /// The dead player's camera follows their killer: a click is the game's,
     /// whether the map lists it or not (`deathcam`; Rust only).
     pub deathcam: bool,
@@ -777,6 +779,7 @@ impl PlaySession {
             ticks: 0,
             always_run: false,
             hurt_numbers: Default::default(),
+            voices: Vec::new(),
             no_alert_marks: false,
             deathcam: false,
             clock: CLOCK_START,
@@ -2781,6 +2784,7 @@ impl PlaySession {
             None => (p.start, (p.start == first.0).then(|| game_angle(first.1))),
         };
         p.vitals.dead = false;
+        p.vitals.gibbed = false;
         p.vitals.health = p.vitals.max_health;
         p.vitals.armor = 0.0;
         p.vitals.damage_marks.clear();
@@ -2840,6 +2844,76 @@ impl PlaySession {
         let mut all = self.players.iter_mut().enumerate();
         let it = all.find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
         it.map(|(_, p)| p)
+    }
+
+    /// The console's `gib`: the dead player `id` (as the console names them)
+    /// is blown to pieces. False: nobody dead.
+    pub fn gib_player(&mut self, world: &mut World, id: u32) -> bool {
+        let Some(p) = self.player_named(id) else {
+            return false;
+        };
+        if p.vitals.health > 0.0 || p.vitals.gibbed {
+            return false;
+        }
+        p.vitals.gibbed = true;
+        let at = p.pos();
+        self.gib_at(world, at);
+        true
+    }
+
+    /// The same of a dead monster, which is not seen until it is alive again.
+    pub fn gib_monster(&mut self, world: &mut World, h: Handle) -> bool {
+        let is = |p: &fio_json::Map, key: &str| p.get(key).is_some_and(Value::truthy);
+        let Some(row) = world.things.row(h) else {
+            return false;
+        };
+        let props = &world.things.props[row];
+        if !is(props, "dead") || is(props, "gibbed") {
+            return false;
+        }
+        let at = world.things.pos[row].to_array();
+        if self.gunfire.gore_level > 0 {
+            let now = self.clock;
+            self.explosions
+                .hide_remains(&mut blast_cx!(self, world, now), h);
+        }
+        self.gib_at(world, at);
+        true
+    }
+
+    /// (With no gore wanted there is only the shake.)
+    fn gib_at(&mut self, world: &mut World, at: [f64; 3]) {
+        let now = self.clock;
+        self.explosions.shake_for_explosion(
+            &blast_cx!(self, world, now),
+            at,
+            crate::explosions::GIB_SHAKE_RADIUS,
+            1.0,
+        );
+        if self.gunfire.gore_level == 0 {
+            return;
+        }
+        self.gunfire
+            .bleed_gibbed(&mut combat_cx!(self, world, now), at);
+        self.explosions
+            .gib(&mut blast_cx!(self, world, now), at);
+        let sound = crate::sounds::Play::new("gibs.wav", 1.0).at(at, Some(1200.0));
+        self.gameplay
+            .state
+            .sounds
+            .push(crate::sounds::SoundRequest::Play(sound));
+    }
+
+    /// Whoever killed so feels it, wherever they stand.
+    pub fn shake_killer(&mut self) {
+        self.explosions.shake.start(0.8, 0.5, self.clock);
+    }
+
+    /// The console's `voice`: `file` goes along with `who`, over and over,
+    /// until it is another or none.
+    pub fn set_voice(&mut self, who: crate::hurt_numbers::Whose, file: Option<String>) {
+        self.voices.retain(|v| v.0 != who);
+        self.voices.extend(file.map(|f| (who, f)));
     }
 
     /// The console's `sound`: played once, at `at` or everywhere, by the

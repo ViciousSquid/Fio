@@ -502,6 +502,9 @@ impl PlaySession {
     /// The player at `place` as a mirror and the others see them.
     pub fn body_seen(&self, place: usize) -> Option<Body> {
         let p = self.players.get(place)?;
+        if p.vitals.dead && p.vitals.gibbed {
+            return None;
+        }
         let eye = self.render_eye_of(place);
         self.marine(p, &eye, &far_from(&eye))
     }

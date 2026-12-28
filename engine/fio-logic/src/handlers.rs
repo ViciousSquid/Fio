@@ -966,6 +966,11 @@ fn monster_respawn(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &
             None => pop(host, e, "inventory"),
         }
     }
+    // (It was blown to pieces: it is whole again, and seen.)
+    if get_truthy(host, e, "gibbed") {
+        pop(host, e, "gibbed");
+        set_authored_flag(host, e, "hidden", false);
+    }
     for k in ["dead", "is_shooting", "_aggro_target", "_kill"] {
         pop(host, e, k);
     }

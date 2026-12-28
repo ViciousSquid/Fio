@@ -21,6 +21,7 @@
 use std::path::Path;
 
 use fio_audio::{AudioView, Listener, Play, Request};
+use fio_sim::hurt_numbers::Whose;
 use fio_sim::sounds::{Owner, SoundRequest};
 use fio_sim::PlaySession;
 use fio_world::{Handle, World};
@@ -30,6 +31,7 @@ pub struct GameAudio {
     /// This frame's requests (kept: no allocation once warm).
     queue: Vec<SoundRequest>,
     engines: Engines,
+    voices: Voices,
 }
 
 /// What a rocket sounds like as it flies.
@@ -110,6 +112,67 @@ fn rockets(s: &PlaySession) -> Vec<Rocket> {
             at: s.drawn_shot(i),
         })
         .collect()
+}
+
+/// The voices' owner numbers: apart from the rockets' too.
+const VOICES: u64 = 1 << 61;
+/// How loud a voice is, and how far it is heard.
+const VOICE_VOLUME: f64 = 0.8;
+const VOICE_HEARD: f64 = 1400.0;
+
+/// The sounds that go along with somebody (`PlaySession::voices`).
+#[derive(Default)]
+struct Voices {
+    on: Vec<(u64, Whose, String)>,
+    next: u64,
+}
+
+impl Voices {
+    /// These are they now, and there: they begin, go along and end.
+    fn follow(&mut self, now: &[(Whose, &str, [f64; 3])], out: &mut Vec<Request>) {
+        let mut was = std::mem::take(&mut self.on);
+        for &(who, file, position) in now {
+            let known = was.iter().position(|v| v.1 == who && v.2 == file);
+            let owner = match known {
+                Some(i) => {
+                    let owner = was.remove(i).0;
+                    out.push(Request::Move { owner, position });
+                    owner
+                }
+                None => {
+                    self.next += 1;
+                    let owner = VOICES | self.next;
+                    out.push(Request::Play(Play {
+                        file: file.into(),
+                        volume: VOICE_VOLUME,
+                        looping: true,
+                        owner: Some(owner),
+                        wanted_by: String::new(),
+                        position: Some(position),
+                        radius: Some(VOICE_HEARD),
+                        global: false,
+                    }));
+                    owner
+                }
+            };
+            self.on.push((owner, who, file.into()));
+        }
+        out.extend(was.iter().map(|v| Request::Stop { owner: v.0 }));
+    }
+}
+
+/// Where whoever has a voice is drawn.
+fn voices<'a>(s: &'a PlaySession, world: &World) -> Vec<(Whose, &'a str, [f64; 3])> {
+    let place = |who: Whose| match who {
+        Whose::Player(n) => s.players.get(n).map(|p| p.pos()),
+        Whose::Monster(h) => {
+            let at = world.things.pos[world.things.row(h)?].to_array();
+            let by = s.motion.thing(h).map_or([0.0; 3], |d| d.shift);
+            Some(std::array::from_fn(|k| at[k] + by[k]))
+        }
+    };
+    let there = |(who, file): &'a (Whose, String)| Some((*who, &**file, place(*who)?));
+    s.voices.iter().filter_map(there).collect()
 }
 
 /// The owner as the view's number: a thing's handle, a fire's apart.
@@ -218,6 +281,7 @@ impl GameAudio {
             view,
             queue: Vec::new(),
             engines: Engines::default(),
+            voices: Voices::default(),
         }
     }
 
@@ -254,14 +318,16 @@ impl GameAudio {
         world: &World,
         listeners: &[Listener],
     ) {
-        let mut flying = Vec::new();
+        let (mut flying, mut along) = (Vec::new(), Vec::new());
         if let Some(s) = session {
             s.drain_sounds(&mut self.queue);
             place(&mut self.queue, &s.motion);
             flying = rockets(s);
+            along = voices(s, world);
         }
         let mut requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
         self.engines.follow(&flying, &mut requests);
+        self.voices.follow(&along, &mut requests);
         self.view.frame_at(requests, listeners);
     }
 
@@ -273,6 +339,7 @@ impl GameAudio {
         }
         self.queue.clear();
         self.engines.on.clear();
+        self.voices.on.clear();
         self.view.stop_all();
     }
 
@@ -314,6 +381,28 @@ mod tests {
                 "assets/sounds/step.wav"
             ]
         );
+    }
+
+    #[test]
+    fn a_voice_goes_along_and_comes_to_its_end() {
+        let mut v = Voices::default();
+        let who = Whose::Player(0);
+        let mut step = |now: &[(Whose, &str, [f64; 3])]| {
+            let mut out = Vec::new();
+            v.follow(now, &mut out);
+            out
+        };
+        let first = step(&[(who, "a.wav", [0.0; 3])]);
+        let [Request::Play(p)] = &first[..] else {
+            panic!("{first:?}");
+        };
+        let owner = p.owner.unwrap();
+        assert!(p.looping);
+        let position = [1.0; 3];
+        let goes = step(&[(who, "a.wav", position)]);
+        assert_eq!(goes, [Request::Move { owner, position }]);
+        assert_eq!(step(&[]), [Request::Stop { owner }]);
+        assert_eq!(step(&[]), []);
     }
 
     /// Each rocket has one engine from its launch to its end, whichever row

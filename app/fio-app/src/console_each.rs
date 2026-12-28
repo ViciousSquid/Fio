@@ -11,7 +11,7 @@ use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_world::ObjectRef;
 
 /// The commands `each` runs: those whose first word is whom they act on.
-const EACH: [&str; 33] = [
+const EACH: [&str; 35] = [
     "setprop",
     "set",
     "getprop",
@@ -43,6 +43,8 @@ const EACH: [&str; 33] = [
     "firing",
     "trail",
     "above",
+    "voice",
+    "gib",
     "ent",
     "info",
 ];
@@ -848,6 +850,86 @@ impl App {
         };
         self.write_prop(ObjectRef::Thing(h), key, value);
         true
+    }
+
+    /// `voice <who> [sound]`: a sound that goes along with them.
+    pub(crate) fn cmd_voice(&mut self, a: &str) {
+        use fio_sim::hurt_numbers::Whose;
+        if !self.require_play("voice") {
+            return;
+        }
+        // (The file is the last word, if that is one of a sound.)
+        let path = fio_format::audio_paths::speaker_sound_path;
+        let (who, file) = match a.trim().rsplit_once(char::is_whitespace) {
+            Some((who, file)) if path(file).is_some() => (who.trim_end(), path(file)),
+            _ => (a.trim(), None),
+        };
+        if who.is_empty() {
+            return self.log("Error", "Usage: voice <!player or monster> [sound]   (example: voice !player engine-room.wav; without a sound: it ends)");
+        }
+        let whose = match player_word(who) {
+            Some(id) => {
+                let s = self.session.as_ref();
+                let is = |(n, p): (usize, &fio_sim::players::PlayerSlot)| match id {
+                    0 => n == 0,
+                    id => p.id == id,
+                };
+                let place = s.and_then(|s| s.players.iter().enumerate().position(is));
+                match place {
+                    Some(place) => Whose::Player(place),
+                    None => return self.log("Error", format!("There is no player '{who}'")),
+                }
+            }
+            None => match self.monster(who, "") {
+                Some((_, h)) => Whose::Monster(h),
+                None => return,
+            },
+        };
+        let said = match &file {
+            Some(file) => format!("Voice of {who}: {file}"),
+            None => format!("Voice of {who}: none"),
+        };
+        if let Some(s) = self.session.as_mut() {
+            s.set_voice(whose, file);
+        }
+        self.log("Info", said);
+    }
+
+    /// `gib <who> [by <whom>]`: a dead body is blown to pieces.
+    pub(crate) fn cmd_gib(&mut self, a: &str) {
+        if !self.require_play("gib") {
+            return;
+        }
+        let (who, by) = match a.trim().rsplit_once(" by ") {
+            Some((who, by)) => (who.trim_end(), by.trim()),
+            None => (a.trim(), ""),
+        };
+        if who.is_empty() {
+            return self.log(
+                "Error",
+                "Usage: gib <!player or monster> [by <whom>]   (example: gib Goblin by !player)",
+            );
+        }
+        let done = match player_word(who) {
+            Some(id) => {
+                let s = self.session.as_mut();
+                s.is_some_and(|s| s.gib_player(&mut self.ed.world, id))
+            }
+            None => {
+                let Some((_, h)) = self.monster(who, "") else {
+                    return;
+                };
+                let s = self.session.as_mut();
+                s.is_some_and(|s| s.gib_monster(&mut self.ed.world, h))
+            }
+        };
+        if !done {
+            return self.log("Error", format!("gib: '{who}' is not dead"));
+        }
+        if let (Some(_), Some(s)) = (player_word(by), self.session.as_mut()) {
+            s.shake_killer();
+        }
+        self.log("Info", format!("{who} is in pieces"));
     }
 
     /// `sound <file> [place]`: a Speaker's sound, once, with no Speaker.

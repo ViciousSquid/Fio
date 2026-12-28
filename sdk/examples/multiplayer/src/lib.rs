@@ -74,6 +74,20 @@ const STROLLS: f64 = 0.65;
 const STROLL_ONCE_IN: f64 = 12.0;
 /// Its picture, which the HUD shows as it does a key, and its numbers.
 const HASTE_ICON: &str = "assets/sprites/multiplayer/haste.png";
+/// Rage: how long it lasts, in seconds, its picture, its numbers and the
+/// screams whoever has it screams all the while.
+const RAGE: u32 = 8;
+const RAGE_ICON: &str = "assets/sprites/multiplayer/rage.png";
+const RAGE_NUMBERS: &str = "assets/sprites/multiplayer/rage_count";
+const SCREAMS: [&str; 2] = [
+    "assets/sounds/multiplayer/rage1.wav",
+    "assets/sounds/multiplayer/rage2.wav",
+];
+/// A flyer's own.
+const FLYER_SCREAMS: [&str; 2] = [
+    "assets/sounds/multiplayer/rageflyer1.wav",
+    "assets/sounds/multiplayer/rageflyer2.wav",
+];
 /// The red flag and the blue one, as whoever carries it wears it.
 const FLAGS: [&str; 2] = [
     "assets/sprites/multiplayer/red_flag.png",
@@ -269,6 +283,11 @@ struct Fighter {
     guard: bool,
     /// Ticks of Haste it has left.
     haste: u32,
+    /// Ticks of Rage it has left, and which of [`SCREAMS`] it screams.
+    rage: u32,
+    screams: usize,
+    /// The last hit took more than it had left, and was one of Rage.
+    overkilled: bool,
     /// It is a bot that flies.
     flies: bool,
     wants: Want,
@@ -555,6 +574,7 @@ impl Multiplayer {
                 "ammo" => Kind::Ammo,
                 "rockets" => Kind::Reload,
                 "event" if says("name").starts_with("Haste") => Kind::Haste,
+                "event" if says("name").starts_with("Rage") => Kind::Rage,
                 "item" if says("collect_item") == "gun3" => Kind::Rockets,
                 "item" => Kind::Shotgun,
                 _ => return None,
@@ -811,7 +831,7 @@ impl Multiplayer {
             if !f.bot || !f.here() {
                 continue;
             }
-            let idle = matches!(f.wants, Want::Prowl(_)) && f.haste == 0;
+            let idle = matches!(f.wants, Want::Prowl(_)) && f.haste.max(f.rage) == 0;
             let was = f.stroll > 0;
             f.stroll = match f.stroll {
                 _ if !idle => 0,
@@ -863,15 +883,76 @@ impl Multiplayer {
     /// on the body the flag they carry.
     fn wear(&self, fio: &Fio, i: usize) {
         let f = &self.fighters[i];
-        let over = match f.haste.div_ceil(TICKS as u32) {
-            0 => String::new(),
-            left => format!("{NUMBERS}/{left}.png"),
+        // (Of both, Rage: Haste is seen by its trail.)
+        let left = [f.rage, f.haste].map(|n| n.div_ceil(TICKS as u32));
+        let over = match left {
+            [0, 0] => String::new(),
+            [0, left] => format!("{NUMBERS}/{left}.png"),
+            [left, _] => format!("{RAGE_NUMBERS}/{left}.png"),
         };
         let on = match self.flags.iter().position(|flag| flag.at == At::With(i)) {
             Some(flag) => format!("| {}", FLAGS[flag]),
             None => String::new(),
         };
         fio.command(&format!("above {} {over} {on}", f.id));
+    }
+
+    /// Fighter `i` has taken Rage: it screams until that is over.
+    fn enrage(&mut self, fio: &Fio, i: usize) {
+        if self.fighters[i].rage == 0 {
+            // (Not as another does now.)
+            let busy = |n: usize| self.fighters.iter().any(|f| f.rage > 0 && f.screams == n);
+            let own = (fio.random() * SCREAMS.len() as f64) as usize % SCREAMS.len();
+            let next = (own + 1) % SCREAMS.len();
+            let scream = if busy(own) && !busy(next) { next } else { own };
+            self.fighters[i].screams = scream;
+        }
+        self.fighters[i].rage = RAGE * TICKS as u32;
+        let f = &self.fighters[i];
+        fio.command(&format!("give {} key {RAGE_ICON}", f.id));
+        self.scream(fio, i);
+        self.wear(fio, i);
+        self.show_status(fio);
+    }
+
+    fn scream(&self, fio: &Fio, i: usize) {
+        let f = &self.fighters[i];
+        let own = match self.is_flyer(i) {
+            true => FLYER_SCREAMS,
+            false => SCREAMS,
+        };
+        if f.rage > 0 {
+            fio.command(&format!("voice {} {}", f.id, own[f.screams]));
+        }
+    }
+
+    /// Fighter `i` is itself again: its scream comes to its end.
+    fn settle(&mut self, fio: &Fio, i: usize) {
+        if std::mem::take(&mut self.fighters[i].rage) == 0 {
+            return;
+        }
+        let id = &self.fighters[i].id;
+        fio.command(&format!("voice {id}"));
+        fio.command(&format!("take {id} key {RAGE_ICON}"));
+        self.wear(fio, i);
+    }
+
+    /// A tick of Rage, for those who have it.
+    fn step_rage(&mut self, fio: &Fio) {
+        for i in 0..self.fighters.len() {
+            match self.fighters[i].rage {
+                0 => continue,
+                1 => self.settle(fio, i),
+                left => {
+                    self.fighters[i].rage = left - 1;
+                    if (left - 1) % TICKS as u32 != 0 {
+                        continue;
+                    }
+                    self.wear(fio, i);
+                }
+            }
+            self.show_status(fio);
+        }
     }
 
     /// It is over for fighter `i`: all as it was.
@@ -969,6 +1050,17 @@ impl Multiplayer {
         }
     }
 
+    /// Fighter `i` flies, or is seen as one that does.
+    fn is_flyer(&self, i: usize) -> bool {
+        let f = &self.fighters[i];
+        if f.bot || self.settings.mode.flies() {
+            return f.flies || self.settings.mode.flies();
+        }
+        let look = self.settings.look(f.place());
+        let who = Self::character(&self.settings, f.place(), look, None).to_lowercase();
+        ["flyer", "angel"].iter().any(|kind| who.starts_with(kind))
+    }
+
     fn begin_match(&mut self, fio: &Fio) {
         if self.phase == Phase::Over {
             for &camera in &self.ends {
@@ -977,6 +1069,7 @@ impl Multiplayer {
         }
         for i in 0..self.fighters.len() {
             self.calm(fio, i);
+            self.settle(fio, i);
         }
         self.settings = self.chosen.clone();
         if self.flags_on() && self.flag_props.iter().any(|p| p.is_none()) {
@@ -1047,6 +1140,7 @@ impl Multiplayer {
         (self.phase, self.ticks) = (Phase::Over, 0);
         for i in 0..self.fighters.len() {
             self.calm(fio, i);
+            self.settle(fio, i);
         }
         for f in self.fighters.iter().filter(|f| f.bot && !f.out) {
             fio.input(f.who, "Disable", "");
@@ -1112,14 +1206,9 @@ impl Multiplayer {
             // With a pistol, not with what one died with: a flyer has its
             // mouth. (One who is it in Settings alone has both, in one slot,
             // and shoots with its mouth.)
-            let (place, id) = (f.place(), &f.id);
+            let id = &f.id;
             fio.command(&format!("take {id} all"));
-            let look = self.settings.look(place);
-            let who = Self::character(&self.settings, place, look, None);
-            let flies = ["flyer", "angel"]
-                .iter()
-                .any(|f| who.to_lowercase().starts_with(f));
-            if !flies && !self.settings.mode.flies() {
+            if !self.is_flyer(i) {
                 fio.command(&format!("give {id} gun1"));
             }
         }
@@ -1132,6 +1221,11 @@ impl Multiplayer {
             return;
         }
         self.calm(fio, victim);
+        self.settle(fio, victim);
+        if std::mem::take(&mut self.fighters[victim].overkilled) {
+            let by = killer.map_or("nobody", |k| &self.fighters[k].id[..]);
+            fio.command(&format!("gib {} by {by}", self.fighters[victim].id));
+        }
         // (A player clicks to come back, and sees to it before long.)
         let wait = match self.fighters[victim].id.as_str() {
             "!player" => PLAYER_WAITS,
@@ -1432,6 +1526,9 @@ impl Multiplayer {
             _ if self.watching => {}
             Phase::Fighting => {
                 for f in self.fighters.iter().filter(|f| !f.bot && !f.out) {
+                    if f.rage > 0 && f.id == "!player" {
+                        lines.push(format!("RAGE: {}", f.rage.div_ceil(TICKS as u32)));
+                    }
                     if f.haste > 0 && f.id == "!player" {
                         // (One does not see what is above one's own head.)
                         lines.push(format!("Haste: {}", f.haste.div_ceil(TICKS as u32)));
@@ -2217,6 +2314,8 @@ impl Multiplayer {
                 flies: f.flies,
                 spit: lessons::spit_hits(&f.mind.knows, nearest.map_or(f32::MAX, |s| s.2)),
                 hasty: f.haste > 0,
+                raging: f.rage > 0,
+                foe_raging: nearest.is_some_and(|s| self.fighters[s.0].rage > 0),
                 foe_hasty: nearest.is_some_and(|s| self.fighters[s.0].haste > 0),
                 task,
                 task_far: apart(f.floor(), to),
@@ -2525,6 +2624,7 @@ impl Multiplayer {
             self.show_status(fio);
         }
         self.step_haste(fio);
+        self.step_rage(fio);
         if self.flags_on() {
             self.step_flags(fio);
         }
@@ -2602,6 +2702,9 @@ impl Multiplayer {
             }
             if f.haste > 0 {
                 text += &format!("haste\t{}\n", f.haste);
+            }
+            if f.rage > 0 {
+                text += &format!("rage\t{}\t{}\n", f.rage, f.screams);
             }
         }
         for (n, s) in self.supplies.iter().enumerate().filter(|s| s.1.due > 0) {
@@ -2690,6 +2793,11 @@ impl Multiplayer {
                 }
                 "bare" => self.fighters.last_mut()?.bare = next!(),
                 "haste" => self.fighters.last_mut()?.haste = next!(),
+                "rage" => {
+                    let f = self.fighters.last_mut()?;
+                    (f.rage, f.screams) = (next!(), next!());
+                    f.screams %= SCREAMS.len();
+                }
                 "due" => {
                     let n: usize = next!();
                     self.supplies.get_mut(n)?.due = next!();
@@ -2828,8 +2936,10 @@ impl Game for Multiplayer {
                 if let (Some(which), Some(by)) = (which, self.place_of(activator)) {
                     self.taken(fio, which, by);
                     self.supplies[which].due = self.ticks + self.supplies[which].wait;
-                    if self.supplies[which].kind == Kind::Haste {
-                        self.hasten(fio, by);
+                    match self.supplies[which].kind {
+                        Kind::Haste => self.hasten(fio, by),
+                        Kind::Rage => self.enrage(fio, by),
+                        _ => {}
                     }
                 }
             }
@@ -2917,6 +3027,10 @@ impl Game for Multiplayer {
         };
         let bot = attacker.map(|a| &self.fighters[a]).filter(|a| a.bot);
         let does = hit.damage * bot.map_or(1.0, |a| a.skill.damage());
+        // (Of one's own rocket nobody rages at oneself.)
+        let raging = attacker.is_some_and(|a| a != v && self.fighters[a].rage > 0);
+        let does = does * if raging { f64::from(brain::RAGE) } else { 1.0 };
+        self.fighters[v].overkilled = raging && does > hit.health;
         // (What a flyer learns its way of fighting by.)
         if let Some(b) = &mut self.fighters[v].mind.bout {
             b.taken += does as f32;
@@ -2940,6 +3054,10 @@ impl Game for Multiplayer {
         match game.give_back(fio, text) {
             Some(true) => {
                 *self = game;
+                // (Fio keeps what is worn and carried, no voices.)
+                for i in 0..self.fighters.len() {
+                    self.scream(fio, i);
+                }
                 if self.phase == Phase::Over {
                     self.show_end(fio);
                 }

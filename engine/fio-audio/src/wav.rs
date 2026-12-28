@@ -87,6 +87,29 @@ pub fn read(bytes: &[u8]) -> Result<Wav, String> {
     Ok(Wav { rate, channels, samples })
 }
 
+/// The part of a `.wav` that repeats, in its frames, from the first up to the
+/// one it goes back at: the first loop of its `smpl` chunk, as sound editors
+/// write it.
+pub fn loop_points(bytes: &[u8]) -> Option<[usize; 2]> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut i = 12;
+    while i + 8 <= bytes.len() {
+        let size = u32_at(bytes, i + 4) as usize;
+        let body = &bytes[i + 8..(i + 8).saturating_add(size).min(bytes.len())];
+        if &bytes[i..i + 4] == b"smpl" {
+            if body.len() < 60 || u32_at(body, 28) == 0 {
+                return None;
+            }
+            let [from, last] = [44, 48].map(|at| u32_at(body, at) as usize);
+            return (from < last).then_some([from, last + 1]);
+        }
+        i = i.saturating_add(8 + size + (size & 1));
+    }
+    None
+}
+
 /// A 16-bit stereo `.wav` of `samples` (interleaved, clipped to [-1, 1]):
 /// the offline render's output.
 pub fn write_stereo16(rate: u32, samples: &[f32]) -> Vec<u8> {

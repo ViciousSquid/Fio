@@ -40,6 +40,9 @@ pub enum Command {
     Gains { id: VoiceId, gains: [f32; 2] },
     /// `Channel.stop()`.
     Stop { id: VoiceId },
+    /// A loop comes to its end: what its sound has after the part that
+    /// repeats is played, then it is over. One without such an end stops.
+    Finish { id: VoiceId },
     /// `pygame.mixer.stop()`.
     StopAll,
 }
@@ -52,6 +55,39 @@ struct Voice {
     looping: bool,
     gains: [f32; 2],
     target: [f32; 2],
+    /// Where the loop was as it came to its end, and how many frames of it
+    /// are still to be heard, dying away under the end.
+    under: (f64, u32),
+}
+
+/// So many frames a loop dies away under its end.
+const UNDER: u32 = 900;
+
+impl Voice {
+    /// The frames that repeat.
+    fn around(&self) -> [f64; 2] {
+        let [from, to] = self.pcm.loops.unwrap_or([0, self.pcm.frames()]);
+        [from as f64, to as f64]
+    }
+
+    /// The sound at `p` of its frames, between two of them.
+    fn at(&self, p: f64) -> (f32, f32) {
+        let src = &self.pcm.samples;
+        let (k, last) = (p as usize, src.len() / 2 - 1);
+        let k = k.min(last);
+        let frac = (p - k as f64) as f32;
+        if frac == 0.0 {
+            return (src[2 * k], src[2 * k + 1]);
+        }
+        let n = match self.around() {
+            [from, to] if self.looping && k + 1 >= to as usize => from as usize,
+            _ => (k + 1).min(last),
+        };
+        let mix = |ear: usize| {
+            src[2 * k + ear] + (src[2 * n + ear] - src[2 * k + ear]) * frac
+        };
+        (mix(0), mix(1))
+    }
 }
 
 /// The callback's side.
@@ -154,6 +190,11 @@ impl MixerHandle {
         self.send(Command::Stop { id });
     }
 
+    /// Bring a loop to its end ([`Command::Finish`]).
+    pub fn finish(&mut self, id: VoiceId) {
+        self.send(Command::Finish { id });
+    }
+
     pub fn stop_all(&mut self) {
         self.send(Command::StopAll);
     }
@@ -220,10 +261,15 @@ impl Mixer {
                     let _ = self.retired.try_send((id, pcm));
                     return;
                 }
-                // (Within the sound, whatever was asked.)
-                let pos = Some(from % pcm.frames() as f64)
-                    .filter(|p| *p >= 0.0)
-                    .unwrap_or(0.0);
+                // (Within the sound, whatever was asked; a loop goes round
+                // in the part that repeats.)
+                let around = pcm.loops.filter(|_| looping).unwrap_or([0, pcm.frames()]);
+                let [first, end] = around.map(|v| v as f64);
+                let pos = match from {
+                    p if p >= end => first + (p - first) % (end - first),
+                    p => p,
+                };
+                let pos = Some(pos).filter(|p| *p >= 0.0).unwrap_or(0.0);
                 self.voices.push(Voice {
                     id,
                     pcm,
@@ -231,6 +277,7 @@ impl Mixer {
                     looping,
                     gains,
                     target: gains,
+                    under: (0.0, 0),
                 });
             }
             Command::Gains { id, gains } => {
@@ -242,6 +289,22 @@ impl Mixer {
                 if let Some(i) = self.voices.iter().position(|v| v.id == id) {
                     let v = self.voices.swap_remove(i);
                     self.retire(v);
+                }
+            }
+            Command::Finish { id } => {
+                let Some(i) = self.voices.iter().position(|v| v.id == id) else {
+                    return;
+                };
+                let v = &mut self.voices[i];
+                match v.pcm.loops {
+                    Some([_, end]) if v.looping && end < v.pcm.frames() => {
+                        v.under = (v.pos, UNDER);
+                        (v.pos, v.looping) = (end as f64, false);
+                    }
+                    _ => {
+                        let v = self.voices.swap_remove(i);
+                        self.retire(v);
+                    }
                 }
             }
             Command::StopAll => {
@@ -264,8 +327,11 @@ impl Mixer {
         let mut i = 0;
         while i < self.voices.len() {
             let v = &mut self.voices[i];
-            let src = &v.pcm.samples;
-            let total = src.len() / 2;
+            let total = v.pcm.frames();
+            let [first, end] = match v.looping {
+                true => v.around(),
+                false => [0.0, total as f64],
+            };
             let [g0, g1] = v.gains;
             let [t0, t1] = v.target;
             let ramp = (g0, g1) != (t0, t1) && frames > 0;
@@ -278,32 +344,25 @@ impl Mixer {
                 } else {
                     (t0, t1)
                 };
-                let p = v.pos;
-                let k = p as usize;
-                let (l, r) = if step == 1.0 {
-                    (src[2 * k], src[2 * k + 1])
-                } else {
-                    let frac = (p - k as f64) as f32;
-                    let n = if k + 1 < total {
-                        k + 1
-                    } else if v.looping {
-                        0
-                    } else {
-                        k
-                    };
-                    (
-                        src[2 * k] + (src[2 * n] - src[2 * k]) * frac,
-                        src[2 * k + 1] + (src[2 * n + 1] - src[2 * k + 1]) * frac,
-                    )
-                };
+                let (mut l, mut r) = v.at(v.pos);
+                if v.under.1 > 0 {
+                    // (The loop's last, which the end comes in over.)
+                    let (was, left) = v.under;
+                    let w = left as f32 / UNDER as f32;
+                    let (a, b) = v.at(was);
+                    (l, r) = (l * (1.0 - w) + a * w, r * (1.0 - w) + b * w);
+                    let [first, end] = v.around();
+                    let next = was + step;
+                    v.under = (if next < end { next } else { first }, left - 1);
+                }
                 out[2 * f] += l * gl;
                 out[2 * f + 1] += r * gr;
                 v.pos += step;
-                if v.pos >= total as f64 {
+                if v.pos >= end {
                     if v.looping {
                         // (As often as it takes: a loop of a frame or two
                         // is shorter than one step on a slow device.)
-                        v.pos %= total as f64;
+                        v.pos = first + (v.pos - first) % (end - first);
                     } else {
                         ended = true;
                         break;
@@ -334,6 +393,7 @@ mod tests {
     fn pcm(frames: usize, value: f32) -> Arc<Pcm> {
         Arc::new(Pcm {
             rate: MIX_RATE,
+            loops: None,
             samples: vec![value; frames * 2],
         })
     }
@@ -346,6 +406,33 @@ mod tests {
         m.render(&mut out);
         assert_eq!(&out[..4], &[0.5, 0.25, 0.5, 0.25]);
         assert_eq!(out[198..202], [0.5, 0.25, 0.0, 0.0]);
+        assert_eq!(h.playing(), 0);
+    }
+
+    /// Beginning once, middle for as long as it lasts, then the end.
+    #[test]
+    fn a_loop_with_its_own_points_ends_with_its_end() {
+        let part = |n: usize, v: f32| vec![v; n * 2];
+        let samples = [part(100, 0.1), part(50, 0.5), part(2000, 0.9)].concat();
+        let pcm = Arc::new(Pcm {
+            rate: MIX_RATE,
+            samples,
+            loops: Some([100, 150]),
+        });
+        let (mut h, mut m) = mixer(MIX_RATE);
+        let id = h.play(pcm, true, [1.0, 1.0]).unwrap();
+        let mut out = vec![0.0; 2 * 1000];
+        m.render(&mut out);
+        assert!(out[..200].iter().all(|&s| s == 0.1));
+        assert!(out[200..].iter().all(|&s| s == 0.5));
+        h.finish(id);
+        let mut out = vec![0.0; 2 * 2100];
+        m.render(&mut out);
+        // (No step, so no click: it comes in over the loop.)
+        let steps = out[..3800].windows(3).map(|w| (w[2] - w[0]).abs());
+        assert!(steps.fold(0.0, f32::max) < 0.01);
+        assert!((out[2 * 950] - 0.9).abs() < 1e-3);
+        assert_eq!(out[2 * 2050], 0.0);
         assert_eq!(h.playing(), 0);
     }
 
@@ -404,6 +491,7 @@ mod tests {
         h.play(
             Arc::new(Pcm {
                 rate: MIX_RATE,
+                loops: None,
                 samples: (0..20).map(|i| (i / 2) as f32 / 10.0).collect(),
             }),
             false,

@@ -126,6 +126,9 @@ pub struct Explosions {
     pub outputs: Option<Vec<(String, &'static str, Option<String>)>>,
     /// Where the monsters blasts have killed stood, for the blood.
     pub gibbed: Vec<[f64; 3]>,
+    /// Where somebody was blown to pieces of late ([`Explosions::gib`]), and
+    /// when.
+    pub gibs: Vec<([f64; 3], f64)>,
     /// The one player a blast going off now may hurt (`None`: all of them).
     pub(crate) only_player: Option<u32>,
     /// Barrels lit whose fire is still to be made (in the order they caught).
@@ -168,6 +171,7 @@ impl Default for Explosions {
             physics_enabled: true,
             outputs: None,
             gibbed: Vec::new(),
+            gibs: Vec::new(),
             only_player: None,
             unlit: Vec::new(),
             heard: None,
@@ -260,6 +264,7 @@ impl Explosions {
         self.husks.clear();
         self.tinted.clear();
         self.debris.clear();
+        self.gibs.clear();
         self.blame.clear();
         self.thrown.clear();
         self.unlit.clear();
@@ -1464,16 +1469,33 @@ impl Explosions {
         centre: [f64; 3],
         count: i64,
     ) -> Vec<Handle> {
-        if self.physics(cx).is_none() || count <= 0 {
-            return Vec::new();
-        }
-        let now = cx.now;
         let name = match props_of(cx.parts.world, h).and_then(|p| p.get("name")) {
             Some(v) if v.truthy() => py_str(v),
             _ => "barrel".into(),
         };
+        let count = (count.max(0) as usize).min(DEBRIS_MAX);
+        let models = [DEBRIS_MODEL_PATH];
+        self.throw_pieces(cx, &name, &models, centre, count, DEBRIS_SPEED, DEBRIS_TIME)
+    }
+
+    /// `count` pieces of `models` in turn fly from `centre` to all sides.
+    #[allow(clippy::too_many_arguments)]
+    fn throw_pieces(
+        &mut self,
+        cx: &mut Cx<'_>,
+        name: &str,
+        models: &[&str],
+        centre: [f64; 3],
+        count: usize,
+        speed: f64,
+        lasts: f64,
+    ) -> Vec<Handle> {
+        if self.physics(cx).is_none() || count == 0 {
+            return Vec::new();
+        }
+        let now = cx.now;
         let mut pieces = Vec::new();
-        for k in 0..(count as usize).min(DEBRIS_MAX) {
+        for k in 0..count {
             self.serial += 1;
             let s = self.serial as f64;
             let (a, b, c) = (
@@ -1481,10 +1503,10 @@ impl Explosions {
                 (s * 0.75487766625) % 1.0,
                 (s * 0.56984029099) % 1.0,
             );
-            let turn = 2.0 * PI * (k as f64 + a) / count.max(1) as f64;
+            let turn = 2.0 * PI * (k as f64 + a) / count as f64;
             let mut props = Map::new();
             props.insert("name", Value::Str(format!("{name}_debris{k}")));
-            props.insert("model_path", Value::Str(DEBRIS_MODEL_PATH.into()));
+            props.insert("model_path", Value::Str(models[k % models.len()].into()));
             props.insert("physics_enabled", Value::Bool(true));
             props.insert("no_collision", Value::Bool(false));
             props.insert("collision_shape", Value::Str("aabb".into()));
@@ -1512,19 +1534,42 @@ impl Explosions {
         let made: Vec<Handle> = pieces.iter().map(|p| p.0).collect();
         self.sync_bodies(cx, &made, &[]);
         for (piece, turn, b, c) in pieces {
-            let speed = DEBRIS_SPEED * (0.6 + 0.6 * c);
+            let out = speed * (0.6 + 0.6 * c);
             let velocity = [
-                det::cos(turn) * speed,
-                DEBRIS_SPEED * (0.5 + 0.7 * b),
-                det::sin(turn) * speed,
+                det::cos(turn) * out,
+                speed * (0.5 + 0.7 * b),
+                det::sin(turn) * out,
             ];
             let spin = [(b - 0.5) * 24.0, (c - 0.5) * 12.0, (0.5 - c) * 24.0];
             cx.physics.wake(piece, velocity, Some(spin));
-            let when = now + DEBRIS_TIME * (0.8 + 0.4 * c);
+            let when = now + lasts * (0.8 + 0.4 * c);
             self.wrecks_due = self.wrecks_due.min(when);
             self.debris.push((piece, when));
         }
         made
+    }
+
+    /// A body is blown to pieces: they fly from `centre`. The oldest go when
+    /// there are too many.
+    pub fn gib(&mut self, cx: &mut Cx<'_>, centre: [f64; 3]) {
+        let now = cx.now;
+        self.gibs.retain(|g| now - g.1 < 1.0);
+        self.gibs.push((centre, now));
+        let old = self.debris.len().saturating_sub(GIBS_MAX - GIBS);
+        for piece in &mut self.debris[..old] {
+            piece.1 = now;
+            self.wrecks_due = now;
+        }
+        self.throw_pieces(cx, "gib", &GIB_MODELS, centre, GIBS, GIB_SPEED, GIB_TIME);
+    }
+
+    /// The monster `h` is not seen any more until it is alive again.
+    pub(crate) fn hide_remains(&mut self, cx: &mut Cx<'_>, h: Handle) {
+        edit(&mut cx.parts, h, |p| {
+            p.insert("hidden", Value::Bool(true));
+            p.insert("gibbed", Value::Bool(true));
+        });
+        cx.gameplay.state.things_touched = true;
     }
 
     /// `_scorch(prop, base, radius, now)`: a burn mark on the floor under

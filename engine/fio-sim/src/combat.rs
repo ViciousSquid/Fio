@@ -1377,6 +1377,27 @@ impl Gunfire {
         );
     }
 
+    /// Somebody is blown to pieces at `at`: far more blood than of any other
+    /// death, on all around, at any gore level but none.
+    pub fn bleed_gibbed(&mut self, cx: &mut Cx<'_>, at: [f64; 3]) {
+        if self.gore_level == 0 {
+            return;
+        }
+        for up in [0.0, 24.0] {
+            let burst = [([at[0], at[1] + up, at[2]], Vec3::new(0.0, 0.0, 0.0))];
+            verhoeven(
+                &mut self.blood,
+                &mut self.blood_version,
+                &mut self.blood_serial,
+                &mut self.spurts,
+                &burst,
+                &burst,
+                &walls!(cx),
+                cx.now,
+            );
+        }
+    }
+
     /// Whoever was hurt bleeds, whoever did it: on what is behind them, and of
     /// a bite in the air between too (owner). (Monsters a player shoots bleed
     /// as they are hit.)
