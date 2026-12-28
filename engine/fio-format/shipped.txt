@@ -3078,6 +3078,10 @@ a975c9ca assets/textures/station/smooth.mat.json
 23193e46 assets/textures/station/smooth.webp
 2ef79c5f assets/textures/station/smooth_m.webp
 6dbf3269 assets/textures/station/smooth_n.webp
+a975c9ca assets/textures/station/tank.mat.json
+75ef6464 assets/textures/station/tank.webp
+680d6aca assets/textures/station/tank_m.webp
+abb7bb84 assets/textures/station/tank_n.webp
 a975c9ca assets/textures/station/tiles.mat.json
 278884d4 assets/textures/station/tiles.webp
 41ec3148 assets/textures/station/tiles_m.webp
