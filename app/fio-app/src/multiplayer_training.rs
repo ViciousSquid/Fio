@@ -483,10 +483,28 @@ fn train(
             .map(|(v, r)| r.1 + v * (r.2 - r.1))
             .collect()
     };
-    let mut dice = fio_dice::Random::new(seed);
-    let mut bell = move || (0..12).map(|_| dice.unit()).sum::<f64>() - 6.0;
     let (mut now, mut step) = (unit(first), vec![0.15; first.len()]);
-    for generation in 0..generations as u64 {
+    // `FIO_TRAIN_STATE`: a file it goes on from if it is there, and leaves
+    // off in after each generation; no other begins after so many minutes.
+    let state = std::env::var("FIO_TRAIN_STATE").ok();
+    let (minutes, began) = (
+        number("FIO_TRAIN_MINUTES", "100000") as u64,
+        std::time::Instant::now(),
+    );
+    let was = state.as_ref().and_then(|f| std::fs::read_to_string(f).ok());
+    let mut from = 0;
+    if let Some(was) = was {
+        let of = |l: &str| -> Vec<f64> { l.split(' ').map(|v| v.parse().unwrap()).collect() };
+        let l: Vec<&str> = was.lines().collect();
+        (from, now, step) = (l[0].parse().unwrap(), of(l[1]), of(l[2]));
+        assert!(now.len() == first.len() && step.len() == first.len());
+    }
+    for generation in from..generations as u64 {
+        if began.elapsed().as_secs() >= minutes * 60 {
+            break;
+        }
+        let mut dice = fio_dice::Random::new(seed + generation);
+        let mut bell = || (0..12).map(|_| dice.unit()).sum::<f64>() - 6.0;
         let mut all_tries = Vec::new();
         for _ in 0..tries / 2 {
             // Each and its mirror image: luck does not lean one way.
@@ -543,6 +561,11 @@ fn train(
         }
         now = next;
         keep(&real(&now));
+        if let Some(f) = &state {
+            let row = |v: &[f64]| v.iter().map(f64::to_string).collect::<Vec<_>>().join(" ");
+            let text = format!("{}\n{}\n{}\n", generation + 1, row(&now), row(&step));
+            std::fs::write(f, text).unwrap();
+        }
         println!(
             "generation {generation}: best {:+.3}, better half {:+.3}, all {:+.3}",
             worth[order[0]],

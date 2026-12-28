@@ -152,6 +152,7 @@ FIO_TRAIN=train FIO_TRAIN_OUT=/tmp/brain.txt cargo test --release -p fio-app --b
 | `FIO_TRAIN_ROUNDS` | How often each arena is played (1). For `compare`, 12 or more |
 | `FIO_TRAIN_SEED` | Other luck. Compare with a seed that was not trained with |
 | `FIO_TRAIN_FROM` | Begin with (or compare against) the numbers in this file, not those in `brain.txt` |
+| `FIO_TRAIN_STATE`, `FIO_TRAIN_MINUTES` | A file to go on from, written after each generation; begin no other generation after so many minutes |
 | `FIO_TRAIN_FLYING` | Set to anything: the flying modes instead of those on foot |
 | `FIO_TRAIN_WHERE` | Other places to play in, a map and a mode each: `DM_Retro free, CTF_Fortress flying_flags` |
 | `FIO_TRAIN_ARENAS` | A folder with `maps` and `navigation` (and `assets`) of arenas that are not in the package |
