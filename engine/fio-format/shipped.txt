@@ -960,7 +960,7 @@ e2e0375e assets/sprites/logic_not.png
 5d35d8ab assets/sprites/logic_relay.png
 bcdccc29 assets/sprites/logic_spawner.png
 f1a2f672 assets/sprites/logic_state.png
-6ff31071 assets/sprites/logic_swap.png
+47886739 assets/sprites/logic_swap.png
 90b98946 assets/sprites/logic_timer.png
 d26a7b95 assets/sprites/logic_xnor.png
 eaf4de06 assets/sprites/logic_xor.png

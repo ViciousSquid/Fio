@@ -25,6 +25,7 @@ pub mod dice;
 pub mod effect;
 pub mod env;
 pub mod goals;
+pub mod icon;
 pub mod io;
 pub mod literal;
 pub mod naming;

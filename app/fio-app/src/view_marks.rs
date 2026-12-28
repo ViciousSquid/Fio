@@ -657,54 +657,6 @@ fn active(p: &Map) -> bool {
     }
 }
 
-/// A class's 2D icon (`Thing.pixmap_path`, `get_icon_pixmap`); None: it has
-/// none.
-pub fn icon_path(class: &str, props: &Map) -> Option<String> {
-    let s = |n: &str| Some(format!("assets/sprites/{n}.png"));
-    let own = |k: &str| {
-        props
-            .get(k)
-            .filter(|v| v.truthy())
-            .map(|v| py_str(v).replace('\\', "/"))
-    };
-    match class {
-        "Light" => s("light"),
-        "Speaker" => s("speaker"),
-        "ReflectionProbe" => s("reflection_probe"),
-        "Decal" => Some("assets/decal_button.png".into()),
-        "Monster" => s("monster"),
-        "LogicRelay" => s("logic_relay"),
-        "LogicGate" => {
-            let t = props
-                .get("logic_type")
-                .map(py_str)
-                .unwrap_or_default()
-                .trim()
-                .to_lowercase();
-            let t = if ["and", "or", "xor", "nand", "nor", "not", "xnor"].contains(&t.as_str()) {
-                t
-            } else {
-                "and".into()
-            };
-            s(&format!("logic_{t}"))
-        }
-        "LogicTimer" => s("logic_timer"),
-        "LogicCommand" => s("logic_command"),
-        "LogicState" => s("logic_state"),
-        "LogicDice" => s("logic_dice"),
-        "LogicSwap" => s("logic_swap"),
-        "LogicCamera" => s("logic_camera"),
-        "LogicSpawner" => s("logic_spawner"),
-        "LevelChanger" => s("levelchanger"),
-        "Shake" => s("shake"),
-        "Effect" => s("fire"),
-        "Prop" | "prop_physics" => own("sprite_path").or_else(|| s("pickup")),
-        "Receptacle" => Some(fio_entities::goals::RECEPTACLE_SPRITE.into()),
-        "Goal" => Some(fio_entities::goals::GOAL_SPRITE.into()),
-        _ => own("sprite_path"),
-    }
-}
-
 /// The way an entity looks along the ground in Play, for its `angle`: a
 /// Monster (and everything of the runtime) along `(sin, cos)`, a
 /// PlayerStart's player the way `game_angle` turns it. (Python's arrow is
@@ -835,15 +787,17 @@ impl Ctx<'_> {
                     ALL_VIEWS,
                 );
             } else {
-                let icon = icon_path(&class.name, props).and_then(|i| {
+                let icon = fio_entities::icon::icon_path(&class.name, props);
+                let icon = icon.and_then(|i| {
                     let t = self.textures.as_deref_mut()?;
                     if t.lookup_path(&i).is_none() {
-                        t.preload_paths([i.as_str()]);
+                        t.preload_paths([&*i]);
                     }
                     let id = t.lookup_path(&i)?;
                     let size = t.size_of(id);
                     if !self.icons.contains_key(&*i) {
-                        self.icons.insert(i.into(), [size.0 as f64, size.1 as f64]);
+                        self.icons
+                            .insert((&*i).into(), [size.0 as f64, size.1 as f64]);
                     }
                     Some((id, size))
                 });

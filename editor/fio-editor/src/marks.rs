@@ -4,7 +4,6 @@
 //! app hands in the sizes and shapes it has decoded; until it has, an icon
 //! is the plain square and a model is not hit by its shape.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -67,48 +66,6 @@ fn num(p: &Map, k: &str, d: f64) -> f64 {
         .and_then(float)
         .filter(|v| v.is_finite())
         .unwrap_or(d)
-}
-
-/// The image of an entity's icon in the 2D views; none for what draws as a
-/// model, a portal's gizmo, a path node's square or a light volume's box.
-pub fn icon_path<'a>(kind: &str, props: &'a Map) -> Option<Cow<'a, str>> {
-    let path = match kind {
-        "light" => "assets/sprites/light.png",
-        "speaker" => "assets/sprites/speaker.png",
-        "levelchanger" => "assets/sprites/levelchanger.png",
-        "shake" => "assets/sprites/shake.png",
-        "reflectionprobe" => "assets/sprites/reflection_probe.png",
-        "decal" => "assets/decal_button.png",
-        "monster" => "assets/sprites/monster.png",
-        "logicrelay" => "assets/sprites/logic_relay.png",
-        "logictimer" => "assets/sprites/logic_timer.png",
-        "logiccommand" => "assets/sprites/logic_command.png",
-        "logicstate" => "assets/sprites/logic_state.png",
-        "logicdice" => fio_entities::dice::DICE_SPRITE,
-        "logicswap" => fio_entities::swap::SWAP_SPRITE,
-        "logiccamera" => "assets/sprites/logic_camera.png",
-        "logicspawner" => "assets/sprites/logic_spawner.png",
-        "logicgate" => match text(props, "logic_type").trim().to_lowercase().as_str() {
-            "or" => "assets/sprites/logic_or.png",
-            "xor" => "assets/sprites/logic_xor.png",
-            "nand" => "assets/sprites/logic_nand.png",
-            "nor" => "assets/sprites/logic_nor.png",
-            _ => "assets/sprites/logic_and.png",
-        },
-        "effect" => "assets/sprites/fire.png",
-        "receptacle" => fio_entities::goals::RECEPTACLE_SPRITE,
-        "goal" => fio_entities::goals::GOAL_SPRITE,
-        "playerstart" | "portal" | "pathnode" | "lightvolume" => return None,
-        _ => {
-            let own = text(props, "sprite_path");
-            return match own {
-                "" => None,
-                _ if own.contains('\\') => Some(own.replace('\\', "/").into()),
-                _ => Some(own.into()),
-            };
-        }
-    };
-    Some(path.into())
 }
 
 /// A model as the 2D views draw it: its path, scale and rotation. A Prop
@@ -275,7 +232,10 @@ pub(crate) fn hit_2d(
     let half = if kind == "pathnode" {
         [10.0; 2]
     } else {
-        icon_half(shapes, icon_path(kind, props).as_deref())
+        icon_half(
+            shapes,
+            fio_entities::icon::icon_path(kind, props).as_deref(),
+        )
     };
     d[0].abs() <= half[0] * px && d[1].abs() <= half[1] * px
 }

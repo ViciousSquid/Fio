@@ -120,8 +120,6 @@ pub struct ClassFacts {
     /// `type(thing).__name__`.
     pub name: Box<str>,
     pub isa: u16,
-    /// The class's `editor_sprite_path`, if it (or a base) declares one.
-    pub editor_sprite_path: Option<Box<str>>,
 }
 
 /// A clear menu stand with room for one picture (the material `picture`),
@@ -168,15 +166,9 @@ impl ClassFacts {
                 bits |= bit;
             }
         }
-        // `editor_sprite_path` class attributes: ReflectionProbe
-        // (editor/things.py).
-        let editor_sprite_path = info
-            .is_a("ReflectionProbe")
-            .then(|| "assets/sprites/reflection_probe.png".into());
         ClassFacts {
             name: info.name().into(),
             isa: bits,
-            editor_sprite_path,
         }
     }
 
@@ -185,7 +177,6 @@ impl ClassFacts {
         ClassFacts {
             name: "UnresolvedThing".into(),
             isa: 0,
-            editor_sprite_path: None,
         }
     }
 
@@ -588,47 +579,26 @@ pub fn sprite_candidates(class: &ClassFacts, props: &Map) -> Option<SpriteRecipe
     if class.is(isa::MONSTER) {
         return Some(monster_sprite_candidates(props, MonsterState::Live, None));
     }
-    let fixed = |key: &str, file: &str| {
-        (
-            key.to_string(),
-            file.to_string(),
-            "sprites".to_string(),
-            true,
-        )
-    };
-    let mut out: SpriteRecipe = Vec::with_capacity(2);
-    if class.is(isa::LOGIC_GATE) {
-        let ltype = lower_str(props, "logic_type", "and");
-        out.push((
-            format!("logic_{ltype}"),
-            format!("logic_{ltype}.png"),
-            "sprites".into(),
-            true,
-        ));
-    } else if class.is(isa::PROP) {
-        if lower_str(props, "render_mode", "model") == "billboard" {
-            // `str(thing.get_sprite_path() or '')`
-            if let Some(path) = props.get("sprite_path").filter(|v| v.truthy()) {
-                out.push(prop_sprite_candidate(&py_str(path)));
-            }
+    if !class.is(isa::PROP) && &*class.name != "Decal" {
+        // What the 2D views show it by. (A decal is seen as itself.)
+        if let Some(path) = fio_entities::icon::icon_path(&class.name, props) {
+            let (filename, subfolder) = split_asset_path(&path);
+            // (Each kind of gate has a picture of its own.)
+            let key = match class.is(isa::LOGIC_GATE) {
+                true => filename.trim_end_matches(".png").to_string(),
+                false => class.name.to_string(),
+            };
+            return Some(vec![(key, filename, subfolder, true)]);
         }
-    } else if class.is(isa::LEVEL_CHANGER) {
-        return Some(vec![fixed("LevelChanger", "levelchanger.png")]);
-    } else if class.is(isa::LOGIC_RELAY) {
-        return Some(vec![fixed("LogicRelay", "logic_relay.png")]);
-    } else if class.is(isa::LOGIC_TIMER) {
-        return Some(vec![fixed("LogicTimer", "logic_timer.png")]);
     }
-
-    if class.is(isa::LOGIC_SPAWNER) {
-        out.push(fixed("LogicSpawner", "logic_spawner.png"));
-    } else if class.is(isa::LOGIC_CAMERA) {
-        out.push(fixed("LogicCamera", "logic_camera.png"));
-    } else if let Some(path) = props.get("sprite_path").filter(|v| v.truthy()) {
-        let (filename, subfolder) = split_asset_path(&py_str(path));
-        out.push((class.name.to_string(), filename, subfolder, true));
-    } else if let Some(path) = &class.editor_sprite_path {
-        let (filename, subfolder) = split_asset_path(path);
+    let mut out: SpriteRecipe = Vec::with_capacity(2);
+    let own = props.get("sprite_path").filter(|v| v.truthy()).map(py_str);
+    if let Some(path) = own {
+        // `str(thing.get_sprite_path() or '')`
+        if class.is(isa::PROP) && lower_str(props, "render_mode", "model") == "billboard" {
+            out.push(prop_sprite_candidate(&path));
+        }
+        let (filename, subfolder) = split_asset_path(&path);
         out.push((class.name.to_string(), filename, subfolder, true));
     } else {
         out.push((class.name.to_string(), String::new(), String::new(), false));
@@ -1203,7 +1173,6 @@ mod tests {
         ClassFacts {
             name: name.into(),
             isa: bits,
-            editor_sprite_path: None,
         }
     }
 
