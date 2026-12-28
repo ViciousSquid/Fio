@@ -9,7 +9,7 @@
 //! full lighting has is dimmed while the view is lit simply.
 
 use super::*;
-use fio_app::graphics::{along, shown, Place, Row, AUTO, FOLLOWS, PLACES, SECTION};
+use fio_app::graphics::{along, shown, Knob, Place, Row, AUTO, FOLLOWS, PLACES, SECTION};
 use fio_app::quality::{Lighting, Quality, KEY, LEVELS};
 use fio_app::texture_budget::{by_hand, size, Budget, MB};
 
@@ -236,7 +236,8 @@ impl Slider<'_> {
 /// least work to the most.
 fn table_row(ui: &mut egui::Ui, r: Rect, win: &mut SettingsWin, row: &Row, radiosity: bool) {
     let now = match win.form.graphics().get(row.knob) {
-        FOLLOWS => f32::from(u8::from(radiosity)),
+        // (-1 is a value like any other in the other rows.)
+        FOLLOWS if row.knob == Knob::Radiosity => f32::from(u8::from(radiosity)),
         v => v,
     };
     let stops = row.stops();

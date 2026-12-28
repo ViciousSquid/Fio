@@ -126,6 +126,8 @@ impl Desk {
     fn double_click(&mut self, label: &str) {
         self.scroll_to(label);
         let pos = self.at(label).unwrap();
+        // (A click just before would make it three.)
+        self.time += 1.0;
         self.frame(vec![Event::PointerMoved(pos)]);
         for pressed in [true, false, true, false] {
             // (Two clicks are one double-click when they come this soon.)
@@ -166,7 +168,7 @@ impl Desk {
             return;
         }
         for _ in 0..80 {
-            if self.at(text).is_some_and(|p| p.y > 300.0 && p.y < 760.0) {
+            if self.at(text).is_some_and(|p| p.y > 300.0 && p.y < 785.0) {
                 return;
             }
             self.wheel(if self.turned { 60.0 } else { -60.0 });
@@ -174,7 +176,7 @@ impl Desk {
         // (It may be above.)
         self.turned = !self.turned;
         for _ in 0..80 {
-            if self.at(text).is_some_and(|p| p.y > 300.0 && p.y < 760.0) {
+            if self.at(text).is_some_and(|p| p.y > 300.0 && p.y < 785.0) {
                 return;
             }
             self.wheel(if self.turned { 60.0 } else { -60.0 });

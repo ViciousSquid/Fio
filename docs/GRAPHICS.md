@@ -143,6 +143,16 @@ Medium water and "flat" fog use the look the map could have chosen for that brus
 | Fires, explosions | yes | yes | the effect | overdraw | yes | the player must see them |
 | Chunk culling | yes | yes | always on | one compute pass | - | off only costs (`occlusion_culling` in older files is Python's and is not read) |
 
+## The levels' times
+
+`--no-window --bench 20 --bench-size 1920x1080 --bench-rows quality`, 2026-12-28, a release build on an Apple M5, milliseconds a picture
+(the fewer the faster).
+
+| Map | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| _SHOWCASE | 1.2 | 3.4 | 5.9 | 6.8 |
+| CTF_Tunnel | 1.0 | 3.6 | 6.3 | 7.3 |
+
 ## Counts: what is off costs nothing
 
 These counts and the times after them were taken on 2026-12-22 to 24, when the two ways of lighting were still two renderers with
