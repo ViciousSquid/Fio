@@ -938,7 +938,9 @@ fn the_announcer_counts_and_the_music_begins() {
     ];
     let mut a = package(&dir, "courtyard", &rules);
     let heard = |a: &App, file: &str| said(a, &format!("Played assets/sounds/multiplayer/{file}"));
-    run(&mut a, 30);
+    run(&mut a, 40);
+    assert_eq!(heard(&a, "male_321.mp3"), 0, "the last three seconds");
+    run(&mut a, 10);
     assert_eq!(heard(&a, "male_321.mp3"), 1);
     assert_eq!(heard(&a, "flag_taken.mp3"), 0);
     let status = |a: &mut App| on_screen(a, "Status", "status").unwrap();
@@ -963,6 +965,7 @@ fn the_announcer_counts_and_the_music_begins() {
     assert_eq!(heard(&a, "buzzer.ogg"), 0);
     run(&mut a, 3 * SECOND + 10);
     assert_eq!(heard(&a, "buzzer.ogg"), 1);
+    assert_eq!(heard(&a, "male_321.mp3"), 2, "and before its end");
     assert_eq!(music(&a), None);
     a.ui.settings.prefs.female_announcer = true;
     a.take_options();

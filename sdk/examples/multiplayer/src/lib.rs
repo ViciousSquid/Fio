@@ -141,6 +141,8 @@ const WINS: [&str; 2] = [
     "assets/sounds/multiplayer/{options.announcer}_orange_wins.mp3",
     "assets/sounds/multiplayer/{options.announcer}_green_wins.mp3",
 ];
+/// Its `3` comes as three seconds are left, when it begins so many before.
+const COUNTING: f64 = 3.25;
 /// And how many seconds there still are.
 const REMAINING: [(f64, &str); 3] = [
     (600.0, "assets/sounds/multiplayer/{options.announcer}_10mins_remaining.mp3"),
@@ -1328,7 +1330,6 @@ impl Multiplayer {
             for i in 0..self.fighters.len() {
                 self.hold(fio, i);
             }
-            self.say(COUNT);
         } else {
             self.sound(fio, FLAG_TAKEN, FLAG_TAKEN_LASTS);
             self.music(fio, true);
@@ -1386,8 +1387,18 @@ impl Multiplayer {
 
     /// `3`, `2` or `1`, while the announcer counts.
     fn counted(&self) -> u32 {
-        let whole = ticks(self.settings.countdown).max(1);
-        3 - (self.ticks * 3 / whole).min(2)
+        let left = ticks(self.settings.countdown).saturating_sub(self.ticks);
+        left.div_ceil(TICKS as u32).clamp(1, 3)
+    }
+
+    /// The announcer counts the last three seconds of `whole`, before a match
+    /// begins and before it ends; nothing else is said over that.
+    fn count(&mut self, fio: &Fio, whole: u32) {
+        let left = whole.saturating_sub(self.ticks);
+        if left == ticks(COUNTING).min(whole.saturating_sub(1)) {
+            self.calls.clear();
+            self.sound(fio, COUNT, COUNTING);
+        }
     }
 
     /// Everybody hears `file`, and the announcer waits until it is over.
@@ -1414,9 +1425,11 @@ impl Multiplayer {
     }
 
     fn step_calls(&mut self, fio: &Fio) {
+        let ends = self.phase == Phase::Fighting
+            && self.left().is_some_and(|left| left < ticks(COUNTING + SAYING));
         if self.quiet > 0 {
             self.quiet -= 1;
-        } else if !self.calls.is_empty() {
+        } else if !self.calls.is_empty() && !ends {
             let what = self.calls.remove(0);
             self.sound(fio, what, SAYING);
         }
@@ -3378,9 +3391,15 @@ impl Game for Multiplayer {
                 self.end_match(fio);
             }
             Phase::Counting if self.ticks >= ticks(self.settings.countdown) => self.let_go(fio),
-            Phase::Counting => self.show_status(fio),
+            Phase::Counting => {
+                self.count(fio, ticks(self.settings.countdown));
+                self.show_status(fio);
+            }
             Phase::Fighting => {
                 self.tell_time();
+                if self.settings.time_limit != 0 {
+                    self.count(fio, ticks(f64::from(self.settings.time_limit)));
+                }
                 self.cry(fio);
                 self.fight(fio);
             }

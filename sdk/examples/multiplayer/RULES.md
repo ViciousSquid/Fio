@@ -19,7 +19,7 @@ Nothing hurts anybody before a match begins or after it ends.
 
 ### How it begins and ends
 
-The announcer counts 3, 2, 1, and nobody can move. A klaxon begins the match, and the music with it. When the time is up there is a buzzer.
+The announcer counts 3, 2, 1, and nobody can move. A klaxon begins the match, and the music with it. They count the last three seconds of a match as well, and when the time is up there is a buzzer.
 The music comes to its end as the match does, whether that is by time or by score.
 
 Each match has a song of its own, picked at random. Its volume is **Music** in Settings. The announcer is a man or a woman, as you choose in
