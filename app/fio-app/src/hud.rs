@@ -935,7 +935,7 @@ impl PlayHud {
         (s.dead, s.death) = (false, None);
         s.keys = has.keys;
         s.keys.sort();
-        (self.no_hands, self.mouth) = (has.flies, has.flies);
+        (self.no_hands, self.mouth) = (has.flies, has.flies && has.slot.is_none());
     }
 
     /// Whether something on the HUD is moving (a fade, a flash, a mark).

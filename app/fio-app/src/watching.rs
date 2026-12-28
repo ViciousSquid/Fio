@@ -29,7 +29,8 @@ const JUMP: f64 = 200.0;
 pub(crate) struct Has {
     pub(crate) health: f64,
     pub(crate) ammo: i64,
-    /// The slot of the weapon in its hand; a flyer has none.
+    /// The slot of the weapon it shoots with; a flyer without one has its
+    /// mouth.
     pub(crate) slot: Option<usize>,
     pub(crate) flies: bool,
     /// The keys it has, and the pictures shown as such (Haste's).
@@ -330,6 +331,7 @@ fn is_key(name: &str) -> bool {
 /// What monster `h` has, as a player's HUD says it.
 fn what_it_has(s: &fio_sim::session::PlaySession, world: &World, h: Handle) -> Option<Has> {
     use fio_sim::items::ITEM_IDS;
+    const LAUNCHER: usize = 2;
     let p = props(world, h)?;
     let stock = s.monsters.ai.stock(world, h);
     let flies = fio_ai::props::monster_type(p) == "flying";
@@ -338,10 +340,11 @@ fn what_it_has(s: &fio_sim::session::PlaySession, world: &World, h: Handle) -> O
     let carried = stock.carried();
     let slot = slot_of(stock.in_hand())
         .filter(|&i| carried.count(ITEM_IDS[i]) > 0)
+        // (A flyer whose launcher is empty is back to its mouth.)
+        .filter(|&i| !flies || i != LAUNCHER || carried.count(fio_ai::supplies::ROCKETS) > 0)
         // (It has not fired yet: what it would take up.)
         .or_else(|| slot_of(fio_sim::monster_arms::choose(&stock, items, 400.0)?.id))
-        .or_else(|| ITEM_IDS.iter().position(|i| carried.count(i) > 0))
-        .filter(|_| !flies);
+        .or_else(|| ITEM_IDS.iter().position(|i| carried.count(i) > 0).filter(|_| !flies));
     let rockets = slot
         .and_then(|i| items.by_slot(i)?.weapon.as_ref())
         .is_some_and(|w| w.rockets);

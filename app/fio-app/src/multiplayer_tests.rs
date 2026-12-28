@@ -2918,5 +2918,13 @@ fn a_flyer_that_is_watched_has_a_players_hud() {
     command(&mut a, &format!("give {bot} key {icon}"));
     frames(&mut a, 5);
     assert_eq!(a.play_hud.state.keys, [icon]);
+    // It takes up weapons as anybody does, and has their shots.
+    command(&mut a, &format!("give {bot} gun3"));
+    command(&mut a, &format!("give {bot} rockets 7"));
+    frames(&mut a, 2);
+    let hud = &a.play_hud;
+    assert_eq!(hud.state.active, Some(2));
+    assert_eq!(hud.counts(), [hud.state.ammo.to_string()]);
+    assert!(hud.state.ammo >= 6 && hud.aims());
     std::fs::remove_dir_all(dir).unwrap();
 }
