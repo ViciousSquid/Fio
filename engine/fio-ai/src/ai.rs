@@ -2145,12 +2145,16 @@ impl MonsterAi {
             }
 
             // ---- Shooting ----
+            let reach = bite_reach(f.sprite_height);
             let shoot_timer = {
                 let st = self.states.get_mut(&thing).expect("state");
+                // (A bite waits for no shot.)
+                if flying && f.armed() && distance_sq <= reach * reach {
+                    st.shoot_timer = st.shoot_timer.min(ARMED_BITE_INTERVAL);
+                }
                 st.shoot_timer -= delta * f.fires;
                 st.shoot_timer
             };
-            let reach = bite_reach(f.sprite_height);
             let armed = !dry || (biting && distance_sq <= reach * reach);
             let clear = |cx: &Cx| {
                 has_los
@@ -2366,16 +2370,14 @@ impl MonsterAi {
                 .as_ref()
                 .and_then(|s| cx.host.weapon_shot(s, distance_sq.sqrt()));
         }
-        // A flyer bites whom it touches (owner), unless what it carries hurts
-        // more and is no danger to itself.
+        // A flyer bites whom it touches, whatever it carries (owner).
         let reach = bite_reach(f.sprite_height);
-        let bite = (damage as f64 * MONSTER_BITE_DAMAGE_MULT).trunc();
-        let bit = flying
-            && legs.is_none()
-            && distance_sq <= reach * reach
-            && weapon
-                .as_ref()
-                .is_none_or(|w| w.damage as f64 <= bite || w.flight.is_some());
+        let times = match f.armed() {
+            true => ARMED_BITE_DAMAGE_MULT,
+            false => MONSTER_BITE_DAMAGE_MULT,
+        };
+        let bite = (damage as f64 * times).trunc();
+        let bit = flying && legs.is_none() && distance_sq <= reach * reach;
         if bit {
             weapon = None;
         }

@@ -103,6 +103,10 @@ pub fn bite_reach(high: f64) -> f64 {
     (high * 0.5 + 16.0).max(96.0)
 }
 pub const MONSTER_BITE_DAMAGE_MULT: f64 = 2.0;
+/// The same of a flyer that takes up weapons as people do, and how often it
+/// bites whom it touches: as a player who flies (owner), 30 for its shot's 25.
+pub const ARMED_BITE_DAMAGE_MULT: f64 = 1.2;
+pub const ARMED_BITE_INTERVAL: f64 = 1.0;
 
 pub const ALERT_ICON_NONE: i64 = 0;
 pub const ALERT_ICON_HEARD: i64 = 1;

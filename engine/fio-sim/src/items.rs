@@ -164,13 +164,13 @@ pub fn mouth() -> &'static WeaponSpec {
     })
 }
 
-/// What it does to whom it touches: a bite, two a second.
+/// What it does to whom it touches: a bite, one a second.
 pub fn bite() -> WeaponSpec {
     let mouth = mouth();
     WeaponSpec {
         mode: Mode::Melee,
-        damage: 40,
-        cooldown: 0.5,
+        damage: 30,
+        cooldown: 1.0,
         range: bite_reach(0.0),
         sound: BITE_SOUND.into(),
         ..mouth.clone()

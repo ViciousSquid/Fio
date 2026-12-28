@@ -203,6 +203,27 @@ fn a_flyer_bites_whom_it_touches() {
     assert_eq!(shots, 0, "it does not spit at whom it touches");
 }
 
+/// One that takes up weapons, as the bots do, bites as a player who flies:
+/// 30, one a second, with a shotgun as well.
+#[test]
+fn an_armed_flyer_bites_once_a_second() {
+    let more = r#","monster_type":"flying","damage":25,"uses_weapons":true,"inventory_enabled":true,"inventory":{"gun2":1}"#;
+    let (mut w, mut s) = play(&[monster([70, 0], more)]);
+    let mut hurts = Vec::new();
+    let mut health = s.player_health();
+    for tick in 0..240 {
+        run(&mut s, &mut w, fio_sim::session::TICK_DT);
+        let now = s.player_health();
+        if now < health {
+            hurts.push((tick, health - now));
+        }
+        health = now;
+    }
+    assert!(hurts.len() >= 2, "{hurts:?}");
+    assert_eq!((hurts[0].1, hurts[1].1), (30.0, 30.0), "{hurts:?}");
+    assert!((59..=62).contains(&(hurts[1].0 - hurts[0].0)), "{hurts:?}");
+}
+
 /// Who took it is the activator of what the pickup's wires do: the console
 /// names the monster.
 #[test]
