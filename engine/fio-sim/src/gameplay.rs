@@ -98,6 +98,7 @@ impl Gameplay {
         }
     }
 
+    /// The LogicSwaps say what the map began as; then
     /// `fire_player_spawn_outputs` (`start_speakers_on_spawn`: each Speaker
     /// with `play_on_start`, in the things' order, gets `PlaySound`; then
     /// the spawn start's `OnPlayerSpawn`), then `init_logic_timers`.
@@ -109,6 +110,7 @@ impl Gameplay {
             ..
         } = self;
         let mut host = Host::new(parts, state);
+        crate::swaps::say_what_began(io, &mut host);
         let speakers: Vec<(String, String)> = {
             let t = &host.world.things;
             (0..t.len())

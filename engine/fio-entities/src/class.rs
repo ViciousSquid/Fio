@@ -399,6 +399,8 @@ impl Registry {
         }
         r.register(crate::dice::class())
             .expect("LogicDice registers");
+        r.register(crate::swap::class())
+            .expect("LogicSwap registers");
         r
     }
 

@@ -84,6 +84,7 @@ fn preferred_input(to: &str) -> Option<&'static str> {
         "logic_relay" => "Trigger",
         "logic_timer" => "Enable",
         "logic_dice" => "Roll",
+        "logic_swap" => "Swap",
         "audio" => "PlaySound",
         "shake" => "Shake",
         _ => return None,

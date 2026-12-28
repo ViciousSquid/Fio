@@ -1854,6 +1854,7 @@ impl App {
                     ("LogicGate", Some("LogicGate")),
                     ("LogicCommand", Some("LogicCommand")),
                     ("LogicDice", Some("LogicDice")),
+                    ("LogicSwap", Some("LogicSwap")),
                     ("State Store", Some("LogicState")),
                 ],
             ),

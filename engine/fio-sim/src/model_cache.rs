@@ -107,6 +107,7 @@ impl Want {
                 .into_iter()
                 .flatten()
                 .collect();
+        wants.extend(crate::swaps::models_wanted(world));
         wants.sort_by(|a, b| {
             (&a.path, a.shape as u8, a.body).cmp(&(&b.path, b.shape as u8, b.body))
         });

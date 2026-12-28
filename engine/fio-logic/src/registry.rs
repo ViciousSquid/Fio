@@ -784,4 +784,16 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("OnResult", "Fired with the answer to RandomNumber, Odds and GetResult; {value} in the parameter is the number", "float"),
         ("OnNoResult", "Fired when GetResult asks for one there is not", ""),
      ]),
+    ("logic_swap",
+     &[
+        ("Swap", "Give its targets a look, picked by chance", ""),
+        ("SwapTo", "Give them this look, whatever its chance or condition (param: its name, or its number from 1)", "string"),
+        ("Next", "Give them the look after the one they have", ""),
+        ("Restore", "Make them as they were made", ""),
+        ("Enable", "Allow it to swap", ""),
+        ("Disable", "Ignore Swap, SwapTo and Next", ""),
+     ],
+     &[
+        ("OnSwapped", "Fired when its targets have been given a look; {value} in the parameter is the look's name, if all have the same", "string"),
+     ]),
 ];

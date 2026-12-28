@@ -54,6 +54,8 @@ pub(crate) struct FormState {
     pub classic: bool,
     /// A LogicState of the same store name is persistent, so this one is.
     pub persistent: bool,
+    /// The Persistent box was clicked: what all of the store are to be.
+    pub persist: Option<bool>,
     /// Its Primary box was ticked.
     pub make_primary: bool,
     /// The Sky cycle dialog's text, while it is open.
@@ -3138,7 +3140,7 @@ fn key_value(
         .on_hover_text(tip)
         .clicked()
     {
-        put(st.thing, b, "persistent", Value::Bool(!on), refused);
+        st.persist = Some(!on);
     }
     let cap = forms::capacity(b);
     ui.horizontal(|ui| {

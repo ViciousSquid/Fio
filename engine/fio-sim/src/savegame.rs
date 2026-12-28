@@ -1109,6 +1109,7 @@ impl PlaySession {
         self.write_log.flush(world);
         self.whole_world(world);
         self.release_the_moment(world);
+        let began = self.forget_swaps(world);
         if rest_authored {
             let rest = self.authored_but(world, &levels);
             self.overlay_level(world, &rest);
@@ -1116,6 +1117,7 @@ impl PlaySession {
         for level in &levels {
             self.overlay_level(world, level);
         }
+        self.swap_as_saved(world, began);
         self.normalize_portals(world);
         if let Some(player) = player.as_ref().and_then(Value::as_object) {
             apply_player(&mut self.players.body, player);

@@ -487,6 +487,33 @@ pub fn scenery_near(
     out
 }
 
+/// What the thing in row `r` collides as now that its model is another, as
+/// the scenery of index `index`: its box, or its triangles.
+pub(crate) fn again(
+    world: &World,
+    r: usize,
+    index: usize,
+    assets: &mut Assets,
+    bounds: &mut ModelBounds,
+    collision: &mut ModelCollision,
+    solver: &dyn Solver,
+    cell_size: f64,
+) -> (Option<Collider>, Option<MeshProxy>) {
+    let stays = |_: Handle, _: &Map| false;
+    match found(world, r, &edited_props(world), solver, &stays) {
+        Some((Found::Box(mut c, _), _)) => {
+            c.handle = scenery_handle(index);
+            (Some(c), None)
+        }
+        Some((Found::Model(mut m), _)) => {
+            m.index = index;
+            let mut built = build(assets, bounds, collision, cell_size, &[m], true);
+            (built.boxes.pop().map(|b| b.0), built.meshes.pop())
+        }
+        None => (None, None),
+    }
+}
+
 /// The solid models that stay where they are, as navigation goes round them:
 /// the box of each, as Play has it round an `aabb` one, or that of each piece
 /// a Simplified one is made of (an arch has a way through). Not among them:

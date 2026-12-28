@@ -1161,6 +1161,24 @@ impl SpatialGrid {
         std::mem::replace(&mut self.scenery, boxes)
     }
 
+    /// Scenery proxies are others now: those of `gone` go, and `boxes` and
+    /// `meshes` come. Filed when the grid next is as a whole (`populate`).
+    pub fn replace_scenery(
+        &mut self,
+        gone: &HashSet<Handle>,
+        boxes: Vec<Collider>,
+        meshes: Vec<(Handle, Arc<crate::mesh::MeshShape>)>,
+    ) {
+        self.scenery.retain(|c| !gone.contains(&c.handle));
+        for h in gone {
+            self.scenery_mesh.remove(h);
+        }
+        self.scenery.extend(boxes);
+        self.keep_meshes(meshes);
+        self.scenery_added = true;
+        self.filed_whole = false;
+    }
+
     /// The scenery boxes (not the mesh proxies) filed in the cells a ray or
     /// a point is over, each once: their rows, where they are now.
     pub fn scenery_along(&self, start: [f64; 3], dir: [f64; 3], reach: f64) -> Vec<u32> {

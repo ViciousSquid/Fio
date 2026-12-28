@@ -65,6 +65,7 @@ kinds! {
     LogicCamera = "logiccamera",
     BigWorld = "bigworld",
     LogicDice = "logicdice",
+    LogicSwap = "logicswap",
     Goal = "goal",
     Receptacle = "receptacle",
 }

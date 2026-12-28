@@ -30,6 +30,7 @@ pub mod manager;
 pub mod pystr;
 pub mod registry;
 pub mod store;
+pub mod swap;
 pub mod timing;
 mod trigger_table;
 pub mod triggers;
