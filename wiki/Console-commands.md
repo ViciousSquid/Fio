@@ -334,7 +334,7 @@ Saves live in `saves/` in Fio's folder (or your user folder, when that cannot be
 
 | Command | Aliases | Arguments | Effect |
 | --- | --- | --- | --- |
-| `r_list` | | none | Prints the active renderer and the current shadow, water, view distance, fog and ambient settings. |
+| `r_list` | | none | Prints the level of quality and the current shadow, water, view distance, fog and ambient settings. |
 | `r_info` | | none | Identical to `r_list`. |
 | `r_quality` | | `[auto\|low\|medium\|high\|ultra]` | *New in 4.0.* How much is drawn. `low` is the least there is, for the weakest graphics; `auto` is what suits this computer. Saved as `[Renderer] quality`. With no argument tells the level. User-only. Example: `r_quality low`. |
 | `r_renderer` | | none | *4.0:* There is one renderer; how much it draws is `r_quality`. |

@@ -60,7 +60,7 @@ Every message has a category, shown as a `[Category]` prefix and used for colour
 | `Warning` | yellow | Warnings |
 | `Info` | white | Command replies and general messages |
 | `Toasts` | orange | Every toast the editor shows (loads, saves, warnings, missing files), drawn as a card |
-| `Renderer` | lavender | Renderer switches and failures; these are toasts, so they also show under `Toasts` |
+| `Renderer` | lavender | Changes of quality, and failures of the renderer; these are toasts, so they also show under `Toasts` |
 | `Diceroll:` | gold | *New in 4.0.* Every roll and random number, as it happens: `[Diceroll:] Rolled a D9`, and its result unless that is to be silent. `dice 2d6 console` lets the dice fall here; see [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) |
 | `Soma` | pale teal | *New in 4.0.* The physics world's messages, such as a body given a default mass |
 

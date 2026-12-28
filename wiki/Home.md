@@ -47,7 +47,7 @@
 
 ## Renderer
 
-- [HD_High Renderer (3.6)](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) · [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight) · [Material Maps](https://github.com/ViciousSquid/Fio/wiki/Material-Maps)
+- [Renderer and Quality](https://github.com/ViciousSquid/Fio/wiki/Renderer) · [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight) · [Material Maps](https://github.com/ViciousSquid/Fio/wiki/Material-Maps)
 - [Kiosk Mode and Native Presentation](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation)
 - [Renderer Technical overview](https://github.com/ViciousSquid/Fio/wiki/Renderer-Technical-overview) · [Renderer Development Guide](https://github.com/ViciousSquid/Fio/wiki/Renderer-Development-Guide)
 - [RenderTable](https://github.com/ViciousSquid/Fio/wiki/RenderTable) · [EntityTable](https://github.com/ViciousSquid/Fio/wiki/EntityTable)

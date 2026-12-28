@@ -386,4 +386,4 @@ The resize is one undo step. Answer **No** to leave the brush alone; the editor 
 
 - **Stored in the map.** Each face's layout is a small JSON object in the brush's `gui_faces` key, saved with the map and included in undo. A GUI is a description, not a picture: the elevator panel above is about 2 KB. Background images are saved by path, like face textures.
 - **Drawn when it changes.** A screen's picture is made from the layout when it is first seen, and again only when the layout or a value it shows changes. It is never saved.
-- **In both renderers**, in mirrors' and portals' views too. Distance fog and the cull distance apply to screens as to the rest of the world. A lit screen also throws its own light on the room.
+- **At every level of [quality](https://github.com/ViciousSquid/Fio/wiki/Renderer)**, in mirrors' and portals' views too. Distance fog and the cull distance apply to screens as to the rest of the world. A lit screen also throws its own light on the room.

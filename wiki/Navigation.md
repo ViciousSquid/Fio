@@ -141,7 +141,7 @@ The tab also lists the map's patrols and mover paths, and the same tools edit th
 | `N` | Shows or hides the navigation |
 | `[` and `]` | Steps through each mesh, the patrols, the mover paths, and all of them |
 
-While you record, `F9` pauses, `F10` takes back the last stretch and `F11` drops a node; split screen and changing the renderer wait until you finish.
+While you record, `F9` pauses, `F10` takes back the last stretch and `F11` drops a node; split screen and changing the quality wait until you finish.
 
 The console's `nav_show` does the same, and `nav_record` records as you walk ([Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands)). They work in Play from the editor, not in a finished game.
 

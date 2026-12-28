@@ -100,7 +100,7 @@
 <details><summary><b>Renderer</b></summary>
 
 - **Using it**
-  - [HD_High Renderer (3.6)](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)
+  - [Renderer and Quality](https://github.com/ViciousSquid/Fio/wiki/Renderer)
   - [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight)
   - [Material Maps](https://github.com/ViciousSquid/Fio/wiki/Material-Maps)
   - [Kiosk Mode](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation)

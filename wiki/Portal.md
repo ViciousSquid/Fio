@@ -46,7 +46,7 @@ Walking through A puts the player at B with position, velocity and view turned b
 
 ## Light
 
-*New in 4.0.* Three ticks in the portal's properties, all off to begin with. They work in Play, in both renderers, while the portal is open.
+*New in 4.0.* Three ticks in the portal's properties, all off to begin with. They work in Play, at every level of [quality](https://github.com/ViciousSquid/Fio/wiki/Renderer), while the portal is open.
 
 * **Rim gives light.** The edge lights the wall and floor around it in the portal's colour. No shadows. Example: an orange portal in a dark cellar.
 * **Light comes through.** What lights the other place falls out of this portal too, with shadows. Example: a bright room behind a portal in a dark tunnel.
