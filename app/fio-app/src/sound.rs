@@ -538,6 +538,32 @@ mod tests {
         assert!(!all[1].hears([0.0, 0.0, 900.0], [0.0, 60.0, 800.0], false));
     }
 
+    /// The lifts of Multiplayer's arenas that have music: it is a file that
+    /// Fio has, and whoever stands in one hears no other.
+    #[test]
+    fn the_arenas_lifts_have_their_music() {
+        let root = fio_sim::assets::default_project_root();
+        let mut audio = GameAudio::new(&root, false);
+        for (map, lifts) in [("DM_Atrium", 2), ("DM_Retro", 1)] {
+            let file = root.join(format!("sdk/examples/multiplayer/maps/{map}.json"));
+            let level = fio_json::parse(&std::fs::read_to_string(file).unwrap()).unwrap();
+            let world = World::from_level(&level).unwrap();
+            let all = Alone::all(&world);
+            assert_eq!(all.len(), lifts, "{map}");
+            for lift in all {
+                let r = world.things.row(lift.speaker).unwrap();
+                let name = world.things.props[r].get("sound_file").unwrap();
+                let pcm = audio.view.library.get(name.as_str().unwrap());
+                assert!(pcm.is_some_and(|p| p.seconds() > 20.0), "{map}: {name:?}");
+                let at = world.things.pos[r].to_array();
+                let [middle, half] = lift.lift.expect("it rides the lift");
+                let floor = at[1] + middle[1] - half[1];
+                let ear = |by: f64| [(at[0] + middle[0] + by) as f32, floor as f32 + 100.0, (at[2] + middle[2]) as f32];
+                assert!(lift.hears(at, ear(0.0), false) && !lift.hears(at, ear(half[0] + 40.0), false));
+            }
+        }
+    }
+
     #[test]
     fn a_voice_goes_along_and_comes_to_its_end() {
         let mut v = Voices::default();
