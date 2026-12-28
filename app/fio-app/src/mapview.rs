@@ -94,6 +94,12 @@ pub const FACE_MIRROR: f32 = 4.0;
 /// no lamp, so it is as bright at its ends as beside its own light.
 pub const FACE_NEON: f32 = 5.0;
 
+/// Face bits: the flags of a cable, and a cable. As any face in Play; while
+/// editing as bright as they are, and a dark cable light (owner: they are
+/// hard to see in a dark room).
+pub const FACE_FLAGS: f32 = 6.0;
+pub const FACE_CABLE: f32 = 7.0;
+
 /// The glass of a mirror that shows nothing: past the view distance, or
 /// seen in another mirror.
 pub const MIRROR_GLASS: [f32; 3] = [0.12, 0.135, 0.15];

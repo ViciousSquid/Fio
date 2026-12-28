@@ -7,7 +7,7 @@
 //!
 //! The path itself is what it was: whoever follows `next_node` still does.
 
-use crate::mapview::Vertex;
+use crate::mapview::{Vertex, FACE_CABLE, FACE_FLAGS};
 pub use fio_geometry::cable::{sag, CABLE, DEFAULT_TENSION, LENGTH, LINK, LOOSEST, TENSION};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
@@ -262,7 +262,7 @@ pub fn mesh(
             red,
             green,
             blue,
-            0.0,
+            FACE_CABLE,
             uv[0] as f32,
             uv[1] as f32,
             layer as f32,
@@ -388,7 +388,7 @@ pub fn banner(
                         1.0,
                         1.0,
                         1.0,
-                        0.0,
+                        FACE_FLAGS,
                         (x / wide) as f32,
                         ((cord + down) / tall) as f32,
                         layer as f32,
@@ -611,6 +611,8 @@ mod tests {
             let l = line(A, b, c.deep(A, b));
             let (mut v, mut i) = (Vec::new(), Vec::new());
             mesh(&l, &c, 0, &mut v, &mut i);
+            // (By it the shader makes it light while editing.)
+            assert!(v.iter().all(|v| v[crate::mapview::V_BITS] == FACE_CABLE));
             let p = |k: u32| {
                 DVec3::new(
                     v[k as usize][0].into(),

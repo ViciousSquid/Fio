@@ -373,9 +373,13 @@ impl ViewFilters {
     /// `add_visgroup(name, objects)`: a new, shown group of these ids;
     /// its index.
     pub fn add_visgroup(&mut self, name: &str, ids: impl IntoIterator<Item = String>) -> usize {
-        self.visgroups.push(Visgroup::new(name, ids, true, None));
-        self.changed();
+        self.push_visgroup(Visgroup::new(name, ids, true, None));
         self.visgroups.len() - 1
+    }
+
+    pub fn push_visgroup(&mut self, group: Visgroup) {
+        self.visgroups.push(group);
+        self.changed();
     }
 
     pub fn remove_visgroup(&mut self, i: usize) {

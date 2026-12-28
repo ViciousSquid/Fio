@@ -16,27 +16,30 @@ use fio_world::{Handle, Kind, ObjectRef, World};
 use crate::asset_pick::Other;
 use crate::forms_ui::{combo_tip, text_field, FormState};
 use crate::App;
+use fio_app::filters::Visgroup;
 
 /// What the page shows beside the record.
 #[derive(Default)]
 pub(crate) struct SwapPage {
     /// The edit of the map it was read at.
-    read_at: Option<u64>,
+    read_at: Option<[u64; 2]>,
     /// Each target: its UUID and what it is called; none that is gone.
     pub(crate) targets: Vec<(String, Option<String>)>,
     pub(crate) uses: Uses,
     /// The map's visgroups: UUID, name.
-    groups: Vec<(String, String)>,
+    pub(crate) groups: Vec<(String, String)>,
     /// Those selected beside it that are no targets yet.
     pub(crate) others: usize,
     /// They are picked in the views now.
-    picking: bool,
+    pub(crate) picking: bool,
     /// Something in the map is wired to it, and the names LogicStates have.
     pub(crate) wired: bool,
     pub(crate) stores: Vec<String>,
     /// "Start here" is asked for; it opens by itself.
     pub(crate) guide: bool,
     pub(crate) guide_itself: bool,
+    /// The guide asks no more what the rest becomes.
+    pub(crate) told: bool,
     /// What the 3D view shows of it, and whether Play begins with that roll.
     pub(crate) preview: Option<Preview>,
     locked: bool,
@@ -54,6 +57,11 @@ pub(crate) enum Action {
     /// The next look that replaces something.
     Next,
     Guide(bool),
+    /// What there is to say to the guide is said, or there is more.
+    Told(bool),
+    /// The targets have become a visgroup, which a look shows; the next set
+    /// can be picked at once.
+    Group(Visgroup),
     Never(bool),
     Roll,
     Lock(bool),
@@ -69,6 +77,8 @@ pub(crate) struct SwapView {
     changed: Vec<ObjectRef>,
     /// The "?" of the page.
     guide: bool,
+    /// The one that the guide has no more to ask of.
+    told: Option<Handle>,
     /// The LogicSwap whose targets are picked in the views (`swap_pick`).
     pub(crate) picks: Option<Handle>,
 }
@@ -132,7 +142,7 @@ pub(crate) fn stem(path: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
-fn cable_name(word: &str) -> &'static str {
+pub(crate) fn cable_name(word: &str) -> &'static str {
     match word {
         "orange_green" => "Flags, orange and green",
         "vintage" => "Flags, vintage",
@@ -175,7 +185,7 @@ fn arrow(ui: &mut egui::Ui, enabled: bool, right: bool, tip: &str) -> bool {
 
 /// The page of a LogicSwap.
 pub(crate) fn draw(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
-    crate::swap_guide::draw(ui, enabled, b, &mut st.swap);
+    crate::swap_guide::draw(ui, enabled, b, st);
     crate::props_ui::section(ui, "Targets");
     targets(ui, enabled, b, st);
     crate::props_ui::section(ui, "In the 3D view");
@@ -473,6 +483,71 @@ fn a_look(
     gone
 }
 
+/// The button that asks what a model, a texture or a cable becomes, now `to`,
+/// `w` wide; what is chosen.
+pub(crate) fn becomes(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    what: What,
+    to: &str,
+    w: f32,
+    st: &mut FormState,
+) -> Option<String> {
+    if what == What::Cable {
+        let mut i = CABLES.iter().position(|c| c.0 == to).map_or(0, |i| i + 1);
+        let names = [
+            "As it is",
+            cable_name("cable"),
+            cable_name("orange_green"),
+            cable_name("vintage"),
+        ];
+        let tip = "What the cable becomes";
+        let new = combo_tip(ui, salt, w, &mut i, &names, enabled, tip);
+        return new.then(|| i.checked_sub(1).map_or("", |i| CABLES[i].0).to_string());
+    }
+    let model = what == What::Model;
+    let (key, dir, exts, kind): (_, _, &'static [&'static str], _) = match model {
+        true => (
+            "swap-model",
+            "assets/models",
+            &["obj", "glb"],
+            "Model Files",
+        ),
+        false => ("swap-texture", "assets/textures", PICTURES, "Images"),
+    };
+    let words = if to.is_empty() { "Choose..." } else { stem(to) };
+    let (r, _) = ui.allocate_exact_size(vec2(w, HIGH), Sense::hover());
+    let button = egui::Button::new(words).truncate();
+    let button = ui
+        .add_enabled_ui(enabled, |ui| ui.put(r, button))
+        .inner
+        .on_hover_text(if to.is_empty() { "What it becomes" } else { to });
+    if button.clicked() {
+        let files = fio_app::forms::project_assets(&st.root, dir, exts);
+        st.assets.insert(key, files);
+    }
+    let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
+    let id = ui.make_persistent_id(salt);
+    let strip = if model {
+        "assets/models/"
+    } else {
+        "assets/textures/"
+    };
+    let other = Other::new(kind, exts, dir);
+    let none = if model {
+        "No models under assets/models"
+    } else {
+        "No pictures under assets/textures"
+    };
+    let new = crate::asset_pick::popup(&button, id, &st.root, files, to, strip, none, other);
+    // (A texture goes by its name in assets/textures.)
+    new.map(|path| match model {
+        true => path,
+        false => path.strip_prefix(strip).unwrap_or(&path).to_string(),
+    })
+}
+
 /// One "this for that"; whether it is to go.
 fn a_row(
     ui: &mut egui::Ui,
@@ -529,42 +604,13 @@ fn a_row(
         }
         match what {
             What::Model | What::Texture => {
-                let model = what == What::Model;
-                let (key, dir, exts, kind): (_, _, &'static [&'static str], _) = match model {
-                    true => ("swap-model", "assets/models", &["obj", "glb"], "Model Files"),
-                    false => ("swap-texture", "assets/textures", PICTURES, "Images"),
-                };
-                let words = if to.is_empty() { "Choose..." } else { stem(&to) };
-                let (r, _) = ui.allocate_exact_size(vec2(w, HIGH), Sense::hover());
-                let button = egui::Button::new(words).truncate();
-                let button = ui
-                    .add_enabled_ui(enabled, |ui| ui.put(r, button))
-                    .inner.on_hover_text(if to.is_empty() { "What it becomes" } else { &to });
-                if button.clicked() {
-                    let files = fio_app::forms::project_assets(&st.root, dir, exts);
-                    st.assets.insert(key, files);
-                }
-                let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
-                let id = ui.make_persistent_id(("swap-to", at));
-                let strip = if model { "assets/models/" } else { "assets/textures/" };
-                let other = Other::new(kind, exts, dir);
-                let none = if model { "No models under assets/models" } else { "No pictures under assets/textures" };
-                let new = crate::asset_pick::popup(&button, id, &st.root, files, &to, strip, none, other);
-                if let Some(path) = new {
-                    // (A texture goes by its name in assets/textures.)
-                    let path = match model {
-                        true => path,
-                        false => path.strip_prefix(strip).unwrap_or(&path).to_string(),
-                    };
-                    row.insert("to", Value::Str(path));
+                if let Some(to) = becomes(ui, enabled, ("swap-to", at), what, &to, w, st) {
+                    row.insert("to", Value::Str(to));
                 }
             }
             What::Cable => {
-                let mut i = CABLES.iter().position(|c| c.0 == to).map_or(0, |i| i + 1);
-                let names = ["As it is", cable_name("cable"), cable_name("orange_green"), cable_name("vintage")];
-                if combo_tip(ui, ("swap-to", at), w - 44.0, &mut i, &names, enabled, "What the cable becomes") {
-                    let word = i.checked_sub(1).map_or("", |i| CABLES[i].0);
-                    row.insert("to", Value::Str(word.into()));
+                if let Some(to) = becomes(ui, enabled, ("swap-to", at), what, &to, w - 44.0, st) {
+                    row.insert("to", Value::Str(to));
                 }
                 let now = row.get("colour").and_then(Value::as_vec3);
                 let tip = match now {
@@ -706,8 +752,9 @@ impl App {
         let w = &self.ed.world;
         let Some(r) = w.things.row(h) else { return };
         let page = &mut self.page.form.swap;
-        if page.read_at != Some(self.ed.revision) {
-            page.read_at = Some(self.ed.revision);
+        let now = [self.ed.revision, w.groups_stamp()];
+        if page.read_at != Some(now) {
+            page.read_at = Some(now);
             let record = self.page.brush.as_ref();
             let ids = Swap::of(record.unwrap_or(&w.things.props[r])).targets;
             let groups = w.level_value("visgroups");
@@ -737,6 +784,7 @@ impl App {
         page.others = new.filter(|o| !has.contains(&Some(*o))).count();
         page.guide = self.ui.swap.guide;
         page.picking = self.ui.swap.picks == Some(h);
+        page.told = self.ui.swap.told == Some(h);
         page.guide_itself = self.ui.settings.prefs.swap_guide;
         page.preview = self.ui.swap.on.filter(|on| on.0 == h).map(|on| on.1);
         page.locked = match (page.preview, self.dice.seeding) {
@@ -782,7 +830,20 @@ impl App {
                 let at = looks.and_then(|l| l.iter().position(has));
                 self.ui.swap.on = at.map(|i| (h, Preview::Look(i)));
             }
-            Action::Guide(on) => self.ui.swap.guide = on,
+            Action::Guide(on) => {
+                self.ui.swap.guide = on;
+                self.ui.swap.told = None;
+            }
+            Action::Told(told) => {
+                self.ui.swap.told = Some(h).filter(|_| told);
+                // (It goes on to the end, once begun.)
+                self.ui.swap.guide = true;
+            }
+            Action::Group(set) => {
+                self.ui.view_filters.push_visgroup(set);
+                (self.ui.swap.guide, self.ui.swap.told) = (true, None);
+                self.swap_pick(true);
+            }
             Action::Never(never) => {
                 self.ui.swap.guide = !never;
                 self.swap_guide_itself(!never);
@@ -1004,7 +1065,7 @@ mod tests {
         press(&mut a, Action::Pick(true));
         assert_eq!(a.swap_picking(), Some(h));
         let (one, two) = (thing(&a, "d1"), thing(&a, "d2"));
-        let mut click = |a: &mut App, o| {
+        let click = |a: &mut App, o| {
             a.swap_pick_at(h, o);
             a.sim_home();
             frame(a);
