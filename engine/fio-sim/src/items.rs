@@ -198,7 +198,8 @@ fn shipped(slot: usize) -> Item {
             w.mode = Mode::Hitscan;
             (w.damage, w.pellets) = (11, 7);
             (w.spread, w.as_one) = (5.6, true);
-            // (No wait: a shot a click, as the pistol. Owner, 2026-12-28.)
+            // (Python's is 1. Owner, 2026-12-28.)
+            w.cooldown = 0.4;
             w.ammo = 8;
             w.ammo_per_shot = 1;
             w.sound = "shoot2.wav".into();

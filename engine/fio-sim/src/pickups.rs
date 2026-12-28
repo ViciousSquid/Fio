@@ -3233,7 +3233,7 @@ mod tests {
         s.stop(&mut w);
     }
 
-    /// Armed (`starting_weapon` gun2: cooldown 1 s): a click goes in only
+    /// Armed (`starting_weapon` gun2: cooldown 0.4 s): a click goes in only
     /// while the weapon is `shot_ready` (so none waits behind the
     /// cooldown), and holding a body it goes in although the held body has
     /// lowered the weapon, and throws the body with no shot fired.
@@ -3260,7 +3260,7 @@ mod tests {
             step(&mut s, &mut w, false);
             waited += 1;
         }
-        assert!((59..=61).contains(&waited), "{waited}");
+        assert!((23..=25).contains(&waited), "{waited}");
         step(&mut s, &mut w, false);
         assert_eq!((s.players.arms.shots, s.players.arms.ammo), (2, ammo - 1));
         // Hold the drum: the weapon goes down, so it is not shot_ready, but

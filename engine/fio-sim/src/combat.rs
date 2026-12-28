@@ -2662,12 +2662,9 @@ mod tests {
         a.give_weapon(1, false);
         assert_eq!(a.ammo, 3, "picking it up again grants nothing");
         assert!(a.shot_ready(100.0));
-        // The shotgun is ready again at once; the launcher takes 0.8 seconds.
         a.last_shot = 100.0;
-        assert!(a.shot_ready(100.01));
-        let mut l = armed(2);
-        l.last_shot = 100.0;
-        assert!(!l.shot_ready(100.5) && l.shot_ready(100.8));
+        assert!(!a.shot_ready(100.3));
+        assert!(a.shot_ready(100.45));
         a.ammo = 0;
         assert!(!a.shot_ready(200.0));
         // The pistol never runs out.

@@ -35,7 +35,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Rockets are ammunition of their own.** The pistol never runs out, the shotgun has its shells (**Collect as** > **Shotgun ammo**), and the rocket launcher has rockets (**Rocket ammo**), three in a box unless its **Amount** says otherwise. Monsters count both too. In the Custom Items editor a weapon says which it **Uses**. A map or save from before keeps what it had.
 - **Big models get simpler with distance.** Fio draws every model with fewer triangles the farther away it is, without a setting. Now the big ones do so from nearer by, and it depends on how high your picture is, so you do not see it happen. Example: a machine of 33,000 triangles has 23,000 from the other end of a hall.
 - **A flyer's bite is milder.** A player who flies bites for 40, twice a second. It was 80, which killed in two bites. Flying monsters bite as before.
-- **The shotgun fires as fast as you click**: the wait of a second after each shot is gone.
+- **The shotgun fires faster**: 0.4 seconds from one shot to the next instead of 1.
 - **The shotgun spreads.** It fires 7 pellets of 11 damage in a cone, up to 5.6 degrees to each side, and no two shots make the same pattern. Close up all of them hit, 77 in all (it was 75); the farther away, the fewer. Monsters with a shotgun hurt less from afar in the same way.
 - **What you pick up goes into you.** A weapon, ammunition or health you take shrinks quickly into you, or into the monster that takes it.
 - **Portals without a seam.** No flash of sky as you step through one, and in Advanced the far side is as light or as dark before you step through as after.
