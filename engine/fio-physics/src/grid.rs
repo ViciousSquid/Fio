@@ -2018,6 +2018,24 @@ impl SpatialGrid {
             && m[5] > b[2]
             && m[2] < b[5]
             && self.shape_meets(row, m)
+            && self.surface(row).is_none_or(|c| c.meets(m))
+    }
+
+    /// The surface of a solid curve's row: what of its box is solid.
+    #[inline]
+    fn surface(&self, row: u32) -> Option<&crate::rigid::curves::CurveRow> {
+        if !self.row_curve(row) {
+            return None;
+        }
+        let at = self.handles[row as usize].slot.checked_sub(CURVE_SLOT)?;
+        Some(self.curves.as_ref()?.of_filed(at as usize))
+    }
+
+    /// Whether `row` is in the way of a ray before `limit`.
+    #[inline]
+    fn blocks_ray(&self, row: u32, o: [f64; 3], d: [f64; 3], limit: f64) -> bool {
+        slab_blocks(&self.aabb[row as usize], o, d, limit)
+            && self.surface(row).is_none_or(|c| c.met(o, d, limit).is_some())
     }
 
     /// Whether a box that meets `row`'s bounds meets the brush itself: not
@@ -2246,6 +2264,9 @@ impl SpatialGrid {
         let b = &self.bounds[row as usize];
         if !(b[0] <= x && x <= b[3] && b[2] <= z && z <= b[5]) {
             return f64::NEG_INFINITY;
+        }
+        if let Some(c) = self.surface(row) {
+            return c.top(x, z, most).unwrap_or(f64::NEG_INFINITY);
         }
         let top = match &self.shape[row as usize] {
             Some(_) if passes == PASS_MONSTERS => self.column(row, x, z).1,
@@ -2539,7 +2560,7 @@ impl SpatialGrid {
             if let Some(cell) = self.los.get(coord) {
                 for &row in &cell.statics {
                     if seen.insert(row)
-                        && slab_blocks(&self.aabb[row as usize], o, d, limit)
+                        && self.blocks_ray(row, o, d, limit)
                         && !through(self.handles[row as usize])
                     {
                         return false;
@@ -2555,7 +2576,7 @@ impl SpatialGrid {
                         continue;
                     }
                     if seen.insert(row)
-                        && slab_blocks(&self.aabb[row as usize], o, d, limit)
+                        && self.blocks_ray(row, o, d, limit)
                         && !through(self.handles[row as usize])
                     {
                         return false;
@@ -2569,7 +2590,7 @@ impl SpatialGrid {
                 continue;
             }
             if seen.insert(row)
-                && slab_blocks(&self.aabb[row as usize], o, d, limit)
+                && self.blocks_ray(row, o, d, limit)
                 && !through(self.handles[row as usize])
             {
                 return false;
@@ -2597,16 +2618,22 @@ impl SpatialGrid {
             return out;
         }
         let o = origin;
+        let near = |r: u32| {
+            let b = &self.aabb[r as usize];
+            b[0] <= o[0] + reach
+                && b[3] >= o[0] - reach
+                && b[2] <= o[2] + reach
+                && b[5] >= o[2] - reach
+        };
         let mut boxes: Vec<[f64; 6]> = self
             .los_static_rows
             .iter()
+            .filter(|&&r| near(r) && self.surface(r).is_none())
             .map(|&r| self.aabb[r as usize])
-            .filter(|b| {
-                b[0] <= o[0] + reach
-                    && b[3] >= o[0] - reach
-                    && b[2] <= o[2] + reach
-                    && b[5] >= o[2] - reach
-            })
+            .collect();
+        let curves: Vec<_> = (self.los_static_rows.iter())
+            .filter(|&&r| near(r))
+            .filter_map(|&r| self.surface(r))
             .collect();
         let mut moving: Vec<u32> = Vec::new();
         let mut seen = HashSet::default();
@@ -2628,11 +2655,12 @@ impl SpatialGrid {
             }
         }
         boxes.extend(moving.iter().map(|&r| self.aabb[r as usize]));
-        if boxes.is_empty() {
+        if boxes.is_empty() && curves.is_empty() {
             return out;
         }
         for (i, d) in dirs.iter().enumerate() {
-            let mut best = reach;
+            let hits = curves.iter().filter_map(|c| c.met(o, *d, reach));
+            let mut best = hits.fold(reach, f64::min);
             for b in &boxes {
                 let mut t_min = 0.0f64;
                 let mut t_max = reach;

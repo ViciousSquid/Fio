@@ -52,7 +52,13 @@ pub struct CurveRow {
     pub d01: Vec<f64>,
     pub d11: Vec<f64>,
     pub inv: Vec<f64>,
+    /// The boxes of each [`CHUNK`] triangles on end, which are near each
+    /// other: what is asked of the mesh passes most of it by.
+    chunks: Vec<[f64; 6]>,
 }
+
+/// How many triangles share a box in [`CurveRow`].
+const CHUNK: usize = 16;
 
 impl CurveRow {
     /// `_curve_triangles` of a mesh: `verts` three corners a triangle.
@@ -92,7 +98,101 @@ impl CurveRow {
             row.d11.push(d11);
             row.inv.push(1.0 / (d00 * d11 - d01 * d01));
         }
+        for at in (0..row.a.len()).step_by(CHUNK) {
+            let mut b = [f64::INFINITY; 6];
+            b[3..].fill(f64::NEG_INFINITY);
+            for t in at..(at + CHUNK).min(row.a.len()) {
+                for v in row.corners(t) {
+                    for k in 0..3 {
+                        b[k] = b[k].min(v[k]);
+                        b[3 + k] = b[3 + k].max(v[k]);
+                    }
+                }
+            }
+            row.chunks.push(b);
+        }
         row
+    }
+
+    fn corners(&self, t: usize) -> [[f64; 3]; 3] {
+        let (a, e1, e2) = (self.a[t], self.e1[t], self.e2[t]);
+        let to = |e: [f64; 3]| [a[0] + e[0], a[1] + e[1], a[2] + e[2]];
+        [a, to(e1), to(e2)]
+    }
+
+    /// The triangles in the chunks whose box passes `test`.
+    fn triangles<'a>(
+        &'a self,
+        test: impl Fn(&[f64; 6]) -> bool + 'a,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let near = self.chunks.iter().enumerate().filter(move |(_, b)| test(b));
+        near.flat_map(|(i, _)| i * CHUNK..((i + 1) * CHUNK).min(self.a.len()))
+    }
+
+    /// Whether the surface passes through the box `m` (low corner, high
+    /// corner): a shell around it does not.
+    pub fn meets(&self, m: &[f64; 6]) -> bool {
+        let m = *m;
+        let c = [0, 1, 2].map(|k| (m[k] + m[3 + k]) * 0.5);
+        let h = [0, 1, 2].map(|k| (m[3 + k] - m[k]) * 0.5);
+        let mut near =
+            self.triangles(move |b| (0..3).all(|k| m[3 + k] > b[k] && m[k] < b[3 + k]));
+        near.any(|t| {
+            let v = self.corners(t).map(|v| sub(v, c));
+            // Apart along `n`: all of one on one side of all of the other.
+            let apart = |n: [f64; 3]| {
+                let p = v.map(|v| dot_np(v, n));
+                let r = (0..3).map(|k| h[k] * n[k].abs()).sum::<f64>();
+                p[0].min(p[1]).min(p[2]) >= r || p[0].max(p[1]).max(p[2]) <= -r
+            };
+            let sides = [self.e1[t], self.e2[t], sub(self.e2[t], self.e1[t])];
+            let along = |k: usize| std::array::from_fn(|i| f64::from(u8::from(i == k)));
+            let across = |e: [f64; 3]| {
+                [[0.0, -e[2], e[1]], [e[2], 0.0, -e[0]], [-e[1], e[0], 0.0]]
+            };
+            let clear = (0..3).any(|k| apart(along(k)))
+                || sides.into_iter().flat_map(across).any(|n| n != [0.0; 3] && apart(n));
+            // (The surface itself has no thickness: touching is not through.)
+            let far = dot_np(v[0], self.n[t]).abs();
+            !clear && far < (0..3).map(|k| h[k] * self.n[t][k].abs()).sum()
+        })
+    }
+
+    /// How far from `o` along the unit way `d` the surface is first met, from
+    /// either side, within `limit`.
+    pub fn met(&self, o: [f64; 3], d: [f64; 3], limit: f64) -> Option<f64> {
+        let inv = d.map(|d| 1.0 / d);
+        let on_way = move |b: &[f64; 6]| {
+            let (mut from, mut to) = (0.0f64, limit);
+            for k in 0..3 {
+                if d[k] == 0.0 {
+                    if o[k] < b[k] || o[k] > b[3 + k] {
+                        return false;
+                    }
+                    continue;
+                }
+                let (x, y) = ((b[k] - o[k]) * inv[k], (b[3 + k] - o[k]) * inv[k]);
+                (from, to) = (from.max(x.min(y)), to.min(x.max(y)));
+            }
+            from <= to
+        };
+        let hits = self.triangles(on_way).filter_map(|t| {
+            let along = dot_np(d, self.n[t]);
+            let far = -self.side(o, t) / along;
+            // (Beside it: no number, or none in reach.)
+            let there = far >= 0.0 && far <= limit;
+            let at = [0, 1, 2].map(|k| o[k] + d[k] * far);
+            (there && self.over(at, t)).then_some(far)
+        });
+        hits.reduce(f64::min)
+    }
+
+    /// How high the surface is over or under `(x, z)`, the highest that is no
+    /// higher than `most`.
+    pub fn top(&self, x: f64, z: f64, most: f64) -> Option<f64> {
+        let from = most.min(self.hi[1] + 1.0);
+        let far = self.met([x, from, z], [0.0, -1.0, 0.0], from - self.lo[1] + 1.0)?;
+        Some(from - far)
     }
 
     /// Whether `p` lies over (projects into) triangle `t`
@@ -120,9 +220,11 @@ pub struct CurveRows {
     pub rows: Vec<CurveRow>,
     pub cell_size: f64,
     /// Their boxes (`_mesh_box`: centre and half), in filing order: what the
-    /// grid files for the readers that ask it of boxes alone (monsters,
-    /// sight, a ray down).
+    /// grid files for monsters, sight and a ray down, which then ask the
+    /// surface itself (Python's took the whole box for solid).
     pub filed: Vec<fio_geometry::placement::CentreHalf>,
+    /// The row in `rows` of each of those.
+    row_of: Vec<u32>,
 }
 
 impl CurveRows {
@@ -131,7 +233,7 @@ impl CurveRows {
     /// grid cell (x, then z) each is filed in, then in filing order.
     pub fn from_meshes(meshes: &MeshWorld) -> CurveRows {
         let cs = meshes.cell_size;
-        let mut rows: Vec<CurveRow> = meshes
+        let rows: Vec<CurveRow> = meshes
             .proxies
             .iter()
             .map(|p| {
@@ -149,8 +251,19 @@ impl CurveRows {
                 [c(0), c(1), c(2), h(0), h(1), h(2)]
             })
             .collect();
-        rows.sort_by_key(|r| (r.cells.0, r.cells.1));
-        CurveRows { rows, cell_size: cs, filed }
+        let mut order: Vec<(usize, CurveRow)> = rows.into_iter().enumerate().collect();
+        order.sort_by_key(|(_, r)| (r.cells.0, r.cells.1));
+        let mut row_of = vec![0; order.len()];
+        for (row, (at, _)) in order.iter().enumerate() {
+            row_of[*at] = row as u32;
+        }
+        let rows = order.into_iter().map(|(_, r)| r).collect();
+        CurveRows { rows, cell_size: cs, filed, row_of }
+    }
+
+    /// The surface filed as the `at`th box.
+    pub fn of_filed(&self, at: usize) -> &CurveRow {
+        &self.rows[self.row_of[at] as usize]
     }
 
     pub fn is_empty(&self) -> bool {
