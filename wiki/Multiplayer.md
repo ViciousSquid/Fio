@@ -66,7 +66,7 @@ The announcer counts 3, 2, 1, and nobody can move. A klaxon begins the match, an
 The music comes to its end as the match does, whether that is by time or by score.
 
 Each match has a song of its own, picked at random. Its volume is **Music** in Settings. The announcer is a man or a woman, as you choose in
-Settings. In a match for teams they also call out the flags, the points and the winner.
+Settings. In a match for teams they also call out the flags, the points and the winner. They say when 10 minutes, 5 minutes and 1 minute are left.
 
 | Mode | Teams | Who plays | A point for |
 | :--- | :--- | :--- | :--- |

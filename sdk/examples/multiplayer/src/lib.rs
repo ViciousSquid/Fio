@@ -141,6 +141,12 @@ const WINS: [&str; 2] = [
     "assets/sounds/multiplayer/{options.announcer}_orange_wins.mp3",
     "assets/sounds/multiplayer/{options.announcer}_green_wins.mp3",
 ];
+/// And how many seconds there still are.
+const REMAINING: [(f64, &str); 3] = [
+    (600.0, "assets/sounds/multiplayer/{options.announcer}_10mins_remaining.mp3"),
+    (300.0, "assets/sounds/multiplayer/{options.announcer}_5mins_remaining.mp3"),
+    (60.0, "assets/sounds/multiplayer/{options.announcer}_1min_remaining.mp3"),
+];
 /// How long the announcer takes for one, and how many can wait: of more than
 /// that nobody wants to hear any more.
 const SAYING: f64 = 2.3;
@@ -1394,6 +1400,16 @@ impl Multiplayer {
     fn say(&mut self, what: &'static str) {
         if self.calls.len() < WAITING && !self.calls.contains(&what) {
             self.calls.push(what);
+        }
+    }
+
+    /// Ten minutes to go, five or one: that is said before all else, being
+    /// true only now. (A match of just so long does not begin with it.)
+    fn tell_time(&mut self) {
+        let left = self.left();
+        let now = REMAINING.iter().find(|(s, _)| left == Some(ticks(*s)));
+        if let Some((_, word)) = now {
+            self.calls.insert(0, word);
         }
     }
 
@@ -3364,6 +3380,7 @@ impl Game for Multiplayer {
             Phase::Counting if self.ticks >= ticks(self.settings.countdown) => self.let_go(fio),
             Phase::Counting => self.show_status(fio),
             Phase::Fighting => {
+                self.tell_time();
                 self.cry(fio);
                 self.fight(fio);
             }

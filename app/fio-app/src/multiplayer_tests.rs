@@ -899,6 +899,29 @@ fn the_atriums_lifts_take_their_music_along() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The announcer says when a minute is left, once, and not as a match of just
+/// a minute begins.
+#[test]
+fn the_announcer_says_how_long_there_is() {
+    let _one = one_package();
+    let dir = folder("multiplayer-minutes");
+    for (seconds, said_so) in [("62", 1), ("60", 0)] {
+        let rules = [
+            ("menu", "no"),
+            ("bots", "0"),
+            ("countdown", "0"),
+            ("time_limit", seconds),
+        ];
+        let mut a = package(&dir, "courtyard", &rules);
+        let heard = |a: &App| said(a, "Played assets/sounds/multiplayer/male_1min_remaining.mp3");
+        run(&mut a, SECOND);
+        assert_eq!(heard(&a), 0);
+        run(&mut a, 6 * SECOND);
+        assert_eq!(heard(&a), said_so, "{seconds} seconds");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Before a match the announcer counts, in the voice the player has chosen,
 /// and nobody moves; a klaxon and the music begin it, a buzzer ends it.
 #[test]
