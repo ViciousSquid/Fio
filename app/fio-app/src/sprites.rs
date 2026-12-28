@@ -2729,8 +2729,9 @@ const BLOB: &str = "assets/sprites/blob_shadow.png";
 /// Its strength on the ground, and how far above that nothing is left of it.
 const BLOB_DARK: f64 = 0.85;
 const BLOB_HIGH: f64 = 420.0;
-/// It lies so far above the floor, and on a slope no farther than this.
-const BLOB_LIFT: f64 = 1.2;
+/// It lies so far above the floor (over the thin gravel, tape and rugs that
+/// nobody stands on), and on a slope no farther than this.
+const BLOB_LIFT: f64 = 4.0;
 const BLOB_SLOPE: f64 = 24.0;
 
 /// The shadow of somebody `wide` and `tall` whose middle is at `at`: on the
@@ -2754,7 +2755,7 @@ fn blob(
     let near = [(r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)];
     let near = near.into_iter().filter_map(|(x, z)| under(x, z));
     let near = near.filter(|y| *y - floor < BLOB_SLOPE);
-    // (On dirt, which no ray here meets, somebody stands a little higher.)
+    // (On a curve, which no ray here meets, somebody stands a little higher.)
     let foot = at[1] - tall * 0.5;
     let stands = foot - floor < BLOB_SLOPE;
     let near = near.chain(stands.then_some(foot));
