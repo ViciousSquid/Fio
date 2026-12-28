@@ -5730,8 +5730,8 @@
     "io_enabled": true,
     "colour": [
      255,
-     70,
-     55
+     97,
+     24
     ],
     "intensity": 1.6,
     "radius": 420,
@@ -5793,9 +5793,9 @@
     "id": "21148bfd-5f4f-5ba5-b8f4-b991f58767e2",
     "io_enabled": true,
     "colour": [
-     70,
-     120,
-     255
+     206,
+     216,
+     90
     ],
     "intensity": 1.6,
     "radius": 420,

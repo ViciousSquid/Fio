@@ -677,7 +677,7 @@ fn a_match_is_set_up_in_the_menu() {
     let shown: Vec<_> = ["BOTS", "YOUR TEAM", "SCORE TO WIN", "BOT SKILL"]
         .map(|r| set_to(&mut a, r).unwrap())
         .into();
-    assert_eq!(shown, ["2", "BLUE", "15 FRAGS", "HARD"]);
+    assert_eq!(shown, ["2", "AVOCADO", "15 FRAGS", "HARD"]);
     press(&mut a, "Next");
     press(&mut a, "Play");
     run(&mut a, 5);
@@ -690,7 +690,7 @@ fn a_match_is_set_up_in_the_menu() {
     assert_eq!(here, [(true, 0), (true, 0), (false, 1)]);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
-        Some("Red 0 : 0 Blue, of 15")
+        Some("Orange 0 : 0 Avocado, of 15")
     );
 
     // M brings it up again, over the match, and takes it away.
@@ -703,7 +703,7 @@ fn a_match_is_set_up_in_the_menu() {
     key(&mut a, KeyCode::Tab, true);
     assert!(on_screen(&mut a, "Board", "names")
         .unwrap()
-        .contains("You (Blue)"));
+        .contains("You (Avocado)"));
     key(&mut a, KeyCode::Tab, false);
     assert_eq!(on_screen(&mut a, "Board", "names"), None);
     std::fs::remove_dir_all(dir).unwrap();
@@ -878,11 +878,11 @@ fn a_character_is_chosen_for_each_player() {
     // All five, the hazmat suit in the team's colour as well.
     let shown = |at: usize| {
         let mut all = [
-            "Marine: Marine, Helmet, #3c73e1",
-            "No helmet: Marine, No helmet, #3c73e1",
-            "Flyer: Blue flyer",
-            "Hazmat: Hazmat, #3c73e1",
-            "Angel: Angel, #3c73e1",
+            "Marine: Marine, Helmet, #a4ac48",
+            "No helmet: Marine, No helmet, #a4ac48",
+            "Flyer: Flyer, #a4ac48",
+            "Hazmat: Hazmat, #a4ac48",
+            "Angel: Angel, #a4ac48",
         ]
         .map(String::from);
         all[at].insert(0, '*');
@@ -904,17 +904,17 @@ fn a_character_is_chosen_for_each_player() {
     press(&mut a, "Play");
     run(&mut a, 20);
     let who = |a: &App| ["character", "character_2"].map(|k| character(a, k));
-    assert_eq!(who(&a), ["Blue flyer", "Marine, No helmet, #3c73e1"]);
+    assert_eq!(who(&a), ["Flyer, #a4ac48", "Marine, No helmet, #a4ac48"]);
     let s = a.session.as_ref().unwrap();
     assert_eq!([0, 1].map(|p| s.players[p].body.flies), [true, false]);
     // M shows the match again; with other teams they are others.
     tap(&mut a, KeyCode::KeyM);
     turn(&mut a, "YOUR TEAM", "More");
     press(&mut a, "Next");
-    assert_eq!(tiles(&mut a)[2], "*Flyer: Red flyer");
+    assert_eq!(tiles(&mut a)[2], "*Flyer: Flyer, #be4812");
     press(&mut a, "Play");
     run(&mut a, 20);
-    assert_eq!(who(&a), ["Red flyer", "Marine, No helmet, #d73c32"]);
+    assert_eq!(who(&a), ["Flyer, #be4812", "Marine, No helmet, #be4812"]);
     // Where everybody flies there is one: charcoal, with teams in theirs.
     tap(&mut a, KeyCode::KeyM);
     turn(&mut a, "MODE", "More");
@@ -927,7 +927,7 @@ fn a_character_is_chosen_for_each_player() {
     press(&mut a, "Next");
     assert_eq!(
         tiles(&mut a),
-        ["*Flyer: Red flyer", "Angel: Angel, #d73c32"]
+        ["*Flyer: Flyer, #be4812", "Angel: Angel, #be4812"]
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -961,7 +961,7 @@ fn another_arena_goes_on_with_what_was_chosen() {
     assert_eq!(set_to(&mut a, "MODE"), None);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
-        Some("Red 0 : 0 Blue, of 10")
+        Some("Orange 0 : 0 Avocado, of 10")
     );
     assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 6);
     assert!(
@@ -1016,10 +1016,10 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
         "{}",
         worn(&a)
     );
-    assert_eq!(character(&a, "character"), "Marine, Helmet, #d73c32");
+    assert_eq!(character(&a, "character"), "Marine, Helmet, #be4812");
     assert_eq!(
         on_screen(&mut a, "Status", "status").as_deref(),
-        Some("Red flag: home      Blue flag: with You")
+        Some("Orange flag home   Avocado flag with You")
     );
 
     // Whoever dies drops it where they are, and it goes home by itself.
@@ -1049,7 +1049,7 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
     }
     assert_eq!(
         on_screen(&mut a, "Board", "title").as_deref(),
-        Some("Red wins with 3")
+        Some("Orange wins with 3")
     );
     run(&mut a, SECOND + 5);
     assert_eq!(row(&mut a, "You").captures, 0, "the next match");
@@ -1142,7 +1142,7 @@ fn everybody_flies_in_the_flying_modes() {
             let has = inventory(&a, bot);
             assert!(!has.contains_key("gun1"), "{bot}: {has:?}");
         }
-        // As blue or as red as their team, or each in a colour of its own.
+        // In the colour of their team, or each in a colour of its own.
         let mut tints: Vec<String> = bots
             .iter()
             .map(|b| format!("{:?}", property(&a, b, "tint").unwrap()))

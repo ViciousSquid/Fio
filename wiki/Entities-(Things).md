@@ -114,7 +114,7 @@ Most visible entities accept `Hide`, `Show` and `ToggleVisibility`; most switcha
 
 ## A menu stand
 
-*New in 4.0.* A Prop with the preset **Menu Stand** is a clear plastic stand, 100 high, the one a Player Start is shown by. **Picture** (`texture`) is what stands in it; without one it is empty. Its see-through parts stay clear plastic, and in the 2D views it is seen as well. Best twice as high as wide. Example: `red_flag_stand.png` for the red team's flag. In a model of your own, give the part for the picture a material called `picture`: that part takes the Prop's `texture` and the rest keeps its own look.
+*New in 4.0.* A Prop with the preset **Menu Stand** is a clear plastic stand, 100 high, the one a Player Start is shown by. **Picture** (`texture`) is what stands in it; without one it is empty. Its see-through parts stay clear plastic, and in the 2D views it is seen as well. Best twice as high as wide. Example: `red_flag_stand.webp` for the Orange team's flag. In a model of your own, give the part for the picture a material called `picture`: that part takes the Prop's `texture` and the rest keeps its own look.
 
 ## Hide back faces
 

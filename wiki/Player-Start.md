@@ -11,7 +11,7 @@ A **Player Start** (`type: "playerstart"`) is where the player spawns when Play 
 | `name` | string | generated | Identifier. A [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger)'s `destination_spawn` refers to it. |
 | `angle` | float (degrees) | `0.0` | Direction the player faces on spawning. |
 | `primary` | bool | `false` | The start Play begins at. Exactly one start per world is primary. |
-| `team` | string | absent | *New in 4.0.* **Team**: whose start it is in a game with sides, `red` or `blue` (see [below](#teams)). Absent: anybody's. |
+| `team` | string | absent | *New in 4.0.* **Team**: whose start it is in a game with sides: `red` is Orange, `blue` is Avocado (`orange` and `avocado` work as well; see [below](#teams)). Absent: anybody's. |
 | `creation_index` | int | assigned | Order the start was created in its world; used to break ties. |
 | `io_enabled` | bool | `true` | Whether its outputs fire. |
 | `sky_image` | string | absent | On the primary start only: the world's background panorama, shown in the editor and Play. **Sky image** offers None, Clouds (`assets/backgrounds/cloudy-sky-panorama.webp`), Space (`assets/backgrounds/void-panorama-q80.webp`), or **Browse...** for any 360-degree image already in `assets/backgrounds/`. |
@@ -34,7 +34,7 @@ The rules are the same in the editor and in Play:
 
 ## Teams
 
-*New in 4.0.* In a game with two sides, such as Team Deathmatch or Capture the Flag in Multiplayer, **Team** says who begins here: **Red**, **Blue** or anybody. Its stand in the editor has a red, a blue or a black figure on it, so you see at a glance which is whose. Example: in a map for Capture the Flag, give the four starts round the red flag to Red and those round the blue one to Blue. A side without a start of its own uses those that are anybody's, and in a match without sides everybody uses them all.
+*New in 4.0.* In a game with two sides, such as Team Deathmatch or Capture the Flag in Multiplayer, **Team** says who begins here: **Orange**, **Avocado** or anybody. Its stand in the editor has an orange, an avocado or a black figure on it, so you see at a glance which is whose. Example: in a map for Capture the Flag, give the four starts round the orange flag to Orange and those round the avocado one to Avocado. A side without a start of its own uses those that are anybody's, and in a match without sides everybody uses them all.
 
 ## Sky and HD Sky
 

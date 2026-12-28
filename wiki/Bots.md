@@ -37,7 +37,7 @@ Only what it could see or hear itself. It is never told where you are.
 
 ### What a team shares
 
-Each arena has two [LogicStates](https://github.com/ViciousSquid/Fio/wiki/LogicState), `Red knows` and `Blue knows`. What one bot sees of the flags it writes there, with the place and the time, and its team reads it. Your own wires can read or write them too.
+Each arena has two [LogicStates](https://github.com/ViciousSquid/Fio/wiki/LogicState), `Red knows` (for Orange) and `Blue knows` (for Avocado). What one bot sees of the flags it writes there, with the place and the time, and its team reads it. Your own wires can read or write them too.
 
 ## How a bot decides
 
@@ -243,7 +243,7 @@ The file stays small. It holds totals, not a list of what happened, so a thousan
 1. Make a navigation mesh for **Walkers** and tick **Heat map**. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
 2. Walk the routes you want them to use and record them, or let Fio suggest some. Bots use what you recorded.
 3. Put the pickups where somebody passes, and give each a name. One that no bot ever sees is never fetched.
-4. For the flags, add two LogicStates called `Red knows` and `Blue knows`.
+4. For the flags, add two LogicStates called `Red knows` and `Blue knows`: Orange and Avocado, by the names they have in maps.
 5. For what should be there in some matches only, such as a fence for the flags, add two LogicRelays called `Flags on` and `Flags off`. One of them is triggered as each match begins. Example: `Flags on` shows the fence, `Flags off` hides it.
 6. Play. The busy links turn yellow, then red.
 

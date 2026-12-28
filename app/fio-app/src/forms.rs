@@ -3090,12 +3090,12 @@ pub const PLAYER_START: &[Field] = &[
     Field::Choice {
         key: fio_sim::entity_rows::START_TEAM,
         label: "Team",
-        items: &[("any", "Anyone"), ("red", "Red"), ("blue", "Blue")],
+        items: &[("any", "Anyone"), ("red", "Orange"), ("blue", "Avocado")],
         default: "any",
-        tip: "Whose place this is in a game with teams: the red team comes back only at Red ones, the blue team only at \
-              Blue ones. The person on the stand has the team's colour.\n\
+        tip: "Whose place this is in a game with teams: the Orange team comes back only at Orange ones, the Avocado team \
+              only at Avocado ones. The person on the stand has the team's colour.\n\
               Without teams everybody uses all of them.\n\
-              Example: four Red ones round the red flag, four Blue ones round the blue flag.",
+              Example: four Orange ones round the orange flag, four Avocado ones round the avocado flag.",
     },
     Field::Choice {
         key: "starting_weapon",
@@ -4065,7 +4065,7 @@ pub const PROP: &[Field] = &[
                     exts: &["png", "jpg", "jpeg", "webp", "bmp"],
                     tip: "What the menu stand shows; its see-through parts stay clear plastic.\n\
                           Best twice as high as wide, such as 512 x 1024.\n\
-                          Example: red_flag_stand.png for the red team's flag.",
+                          Example: red_flag_stand.webp for the Orange team's flag.",
                 }],
             },
             Field::Vector {

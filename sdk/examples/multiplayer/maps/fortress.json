@@ -12430,8 +12430,8 @@
     "io_enabled": true,
     "colour": [
      255,
-     70,
-     55
+     97,
+     24
     ],
     "intensity": 1.6,
     "radius": 420,
@@ -12493,9 +12493,9 @@
     "id": "96bb644a-a3b8-5af1-a2a0-9c612089b804",
     "io_enabled": true,
     "colour": [
-     70,
-     120,
-     255
+     206,
+     216,
+     90
     ],
     "intensity": 1.6,
     "radius": 420,
@@ -12758,8 +12758,8 @@
     "io_enabled": true,
     "colour": [
      255,
-     140,
-     120
+     160,
+     110
     ],
     "intensity": 1.1,
     "radius": 900,
@@ -12781,9 +12781,9 @@
     "id": "08a2fc2b-1eb3-5e70-9027-c66f578bed0c",
     "io_enabled": true,
     "colour": [
-     130,
-     160,
-     255
+     226,
+     232,
+     150
     ],
     "intensity": 1.1,
     "radius": 900,

@@ -2911,8 +2911,8 @@ impl Arena {
                     turned.insert(at, angle);
                     let named = name(match what {
                         Mark::Start => "Start",
-                        _ if blue => "Blue",
-                        _ => "Red",
+                        _ if blue => "Avocado",
+                        _ => "Orange",
                     });
                     let first = !out.iter().any(|t: &Value| {
                         t.get("type").and_then(Value::as_str) == Some("playerstart")
@@ -2930,9 +2930,9 @@ impl Arena {
                 }
                 Mark::Flag(blue) => {
                     let (of, file) = if blue {
-                        ("Blue flag", "blue")
+                        ("Avocado flag", "blue")
                     } else {
-                        ("Red flag", "red")
+                        ("Orange flag", "red")
                     };
                     let sprite = |s: &str| {
                         Value::from(format!("assets/sprites/multiplayer/{file}_flag{s}.webp"))

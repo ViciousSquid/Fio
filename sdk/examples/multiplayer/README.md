@@ -81,19 +81,21 @@ All of them, with the numbers, are in [RULES.md](RULES.md).
   walk to from a Player Start, far from each other.
 * Without navigation of its own, a scout goes over the map as the match begins.
 * A picture beside the map is its picture in the menu: `maps/<name>.png`.
-* Capture the Flag needs the props `Red flag` and `Blue flag`; without them it is a Team Deathmatch.
+* The teams are Orange and Avocado, Fio's own colours: `#be4812` and `#a4ac48`, `TEAMS` in `src/lib.rs`. Maps and saved games call them
+  `red` and `blue`; `orange` and `avocado` work as well.
+* Capture the Flag needs the props `Red flag` and `Blue flag` (or `Orange flag` and `Avocado flag`); without them it is a Team Deathmatch.
 * The console does the same: `map MonsterTest with kit`.
 
 If the screens of the arenas change, change them in `maps/kit.json` as well.
 
 ## An arena of one's own
 
-A map with a primary Player Start, as many Player Starts as you like (**Team** makes one the red or the blue side's own: in a game with teams each side comes
+A map with a primary Player Start, as many Player Starts as you like (**Team** makes one Orange's or Avocado's own: in a game with teams each side comes
 back at its own, at one of **Anyone** only when somebody stands on all of those, and never at the other side's unless it has none),
 Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Feed`, `Status`,
 `Board` and `Menu`, and the LogicStates `Match`, `Red knows` and `Blue knows`), navigation, a line in `game/data/arenas.txt`, and if you like a picture for the menu beside it (`maps/<name>.png`, 1600 by 900). With props called
-`Red flag` and `Blue flag` it can be played for the flags: a Prop with the preset **Menu Stand** and the Picture
-`assets/sprites/multiplayer/red_flag_stand.png` (or `blue_flag_stand.png`), the stand a Player Start has, its middle 50
+`Orange flag` and `Avocado flag` it can be played for the flags: a Prop with the preset **Menu Stand** and the Picture
+`assets/sprites/multiplayer/red_flag_stand.png` (`blue_flag_stand.png` for Avocado), the stand a Player Start has, its middle 50
 above the floor. For the package to have it, one arena needs a LogicCommand
 that says `map <name>`.
 

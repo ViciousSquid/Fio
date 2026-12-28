@@ -61,10 +61,10 @@ Nothing hurts anybody before a match begins or after it ends.
 | Mode | Teams | Who plays | A point for |
 | :--- | :--- | :--- | :--- |
 | **Deathmatch** | No | On foot and flying | Each kill |
-| **Team Deathmatch** | Red and Blue | On foot and flying | Each kill, for the team |
-| **Capture the Flag** | Red and Blue | On foot and flying | Each flag brought home |
+| **Team Deathmatch** | Orange and Avocado | On foot and flying | Each kill, for the team |
+| **Capture the Flag** | Orange and Avocado | On foot and flying | Each flag brought home |
 | **Flying Deathmatch** | No | Only flyers | Each kill |
-| **Flying CTF** | Red and Blue | Only flyers | Each flag brought home |
+| **Flying CTF** | Orange and Avocado | Only flyers | Each flag brought home |
 
 ## The score
 
