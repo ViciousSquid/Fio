@@ -9,7 +9,7 @@
 use fio_json::Value;
 use fio_physics::MoverRuntime;
 use fio_world::store::brush_flags;
-use fio_world::{ObjectRef, World};
+use fio_world::{Handle, ObjectRef, World};
 
 use crate::props::NO_THING;
 use crate::session::PlaySession;
@@ -25,14 +25,33 @@ fn on(p: &fio_json::Map, key: &str) -> bool {
     p.get(key).is_some_and(Value::truthy)
 }
 
+/// Which triggers delete or hurt: looked for again only when a brush comes or
+/// goes, so that a map with many triggers costs no more than one with few.
+#[derive(Default)]
+pub(crate) struct Pits {
+    /// [`World::brush_epoch`] when they were looked for.
+    at: Option<u64>,
+    delete: Vec<Handle>,
+    hurt: Vec<Handle>,
+}
+
 impl PlaySession {
     /// The triggers that delete what falls in, where they are now.
     pub fn pits(&self, world: &World, out: &mut Vec<Pit>) {
-        self.boxes(world, |rec| on(rec, "trigger_deletes"), out);
+        self.boxes(world, &self.pit_rows.delete, out);
     }
 
     /// The triggers that hurt monsters, where they are now.
     pub(crate) fn harmful(&self, world: &World, out: &mut Vec<Pit>) {
+        self.boxes(world, &self.pit_rows.hurt, out);
+    }
+
+    /// Finds the triggers of the two, if there may be others.
+    pub(crate) fn look_for_pits(&mut self, world: &World) {
+        let epoch = world.brush_epoch();
+        if self.pit_rows.at == Some(epoch) {
+            return;
+        }
         let hurts = |rec: &fio_json::Map| {
             let is = |key: &str, what: &str| rec.get(key).and_then(Value::as_str) == Some(what);
             let who = rec.get("trigger_filters");
@@ -40,18 +59,29 @@ impl PlaySession {
                 && !is("trigger_activation", "use")
                 && fio_logic::triggers::parse_actor_filters(who) & MONSTERS != 0
         };
-        self.boxes(world, hurts, out);
+        let b = &world.brushes;
+        let found = |which: &dyn Fn(&fio_json::Map) -> bool| -> Vec<Handle> {
+            (0..b.len())
+                .filter(|&r| b.flags[r] & brush_flags::TRIGGER != 0 && which(&b.records[r]))
+                .map(|r| b.handle(r))
+                .collect()
+        };
+        self.pit_rows = Pits {
+            at: Some(epoch),
+            delete: found(&|rec| on(rec, "trigger_deletes")),
+            hurt: found(&hurts),
+        };
     }
 
-    fn boxes(&self, world: &World, which: impl Fn(&fio_json::Map) -> bool, out: &mut Vec<Pit>) {
+    fn boxes(&self, world: &World, of: &[Handle], out: &mut Vec<Pit>) {
         out.clear();
         let b = &world.brushes;
-        for r in (0..b.len()).filter(|&r| b.flags[r] & brush_flags::TRIGGER != 0) {
-            let rec = &b.records[r];
-            if !which(rec) || on(rec, "disabled") || on(rec, "hidden") {
+        for &h in of {
+            let Some(rec) = b.row(h).map(|r| &b.records[r]) else { continue };
+            if on(rec, "disabled") || on(rec, "hidden") {
                 continue;
             }
-            let rt = self.gameplay.state.movers.runtime(b.handle(r));
+            let rt = self.gameplay.state.movers.runtime(h);
             let a = fio_physics::grid::aabb_of(&world_box(rec, &self.solver, rt.as_ref()));
             out.push(([a[0], a[1], a[2]], [a[3], a[4], a[5]]));
         }
@@ -64,6 +94,7 @@ impl PlaySession {
         if !moving(self) {
             return;
         }
+        self.look_for_pits(world);
         let mut pits = std::mem::take(&mut self.pits);
         self.pits(world, &mut pits);
         let mut fallen: Vec<ObjectRef> = Vec::new();
