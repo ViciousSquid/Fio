@@ -106,7 +106,7 @@ const CAPTURED: &str = "assets/sounds/multiplayer/captured.mp3";
 const BUZZER: &str = "assets/sounds/multiplayer/buzzer.ogg";
 /// A match has any one of them, its intro first and, as it is over, its
 /// ending (Fio finds both beside it). They are equally loud.
-const TRACKS: [&str; 8] = [
+const TRACKS: [&str; 9] = [
     "assets/music/Track 01.ogg",
     "assets/music/Track 02.ogg",
     "assets/music/Track 03.ogg",
@@ -115,6 +115,7 @@ const TRACKS: [&str; 8] = [
     "assets/music/Track 06.ogg",
     "assets/music/Track 07.ogg",
     "assets/music/Track 08.ogg",
+    "assets/music/Track 09.ogg",
 ];
 /// How loud, of what each player has in Settings: the shots are to be heard.
 const MUSIC: f64 = 0.5;
