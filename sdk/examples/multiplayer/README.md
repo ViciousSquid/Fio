@@ -15,7 +15,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `game/data/maps.txt` | Empty: Fio puts the names of the player's own maps in it |
 | `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
 | `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
-| `assets/sprites/multiplayer` | The flags, their pictures for the stands, Haste, Rage and their numbers |
+| `assets/sprites/multiplayer` | The flags, the coins they are in the arena, Haste, Rage and their numbers |
 | `assets/backgrounds` | CTF Fortress's sky: three pictures that fade into each other in a loop (`sky_cycle`) |
 | `assets/textures/multiplayer/ringworld` | The ring planet: sea, land, clouds and storms |
 | `src/storms.rs` | Storms: a decal with the property `sea` turns, drifts, fades before land and forms again elsewhere |
@@ -99,9 +99,9 @@ A map with a primary Player Start, as many Player Starts as you like (**Team** m
 back at its own, at one of **Anyone** only when somebody stands on all of those, and never at the other side's unless it has none),
 Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Feed`, `Status`,
 `Board` and `Menu`, and the LogicStates `Match`, `Red knows` and `Blue knows`), navigation, a line in `game/data/arenas.txt`, and if you like a picture for the menu beside it (`maps/<name>.png`, 1600 by 900). With props called
-`Orange flag` and `Avocado flag` it can be played for the flags: a Prop with the preset **Menu Stand** and the Picture
-`assets/sprites/multiplayer/red_flag_stand.png` (`blue_flag_stand.png` for Avocado), the stand a Player Start has, its middle 50
-above the floor. For the package to have it, one arena needs a LogicCommand
+`Orange flag` and `Avocado flag` it can be played for the flags: a Prop drawn as a sprite, 90 by 90, with
+`assets/sprites/multiplayer/orange_flag_coin.png` (`avocado_flag_coin.png`) and the property `coin`, the colour of its edge (`[226, 112, 20]`,
+`[164, 172, 72]`). It turns as every pickup does, its middle 50 above the floor. For the package to have it, one arena needs a LogicCommand
 that says `map <name>`.
 
 **For some matches only**: a LogicRelay called `Flags on` is triggered when a match for the flags begins, and one called

@@ -5689,23 +5689,25 @@
     "id": "54e7e5e1-725f-516d-8369-a1385d43e8b1",
     "io_enabled": true,
     "collect_enabled": false,
-    "sprite_path": "assets/sprites/multiplayer/red_flag.png",
-    "model_path": "assets/models/menu_stand.obj",
-    "render_mode": "model",
+    "sprite_path": "assets/sprites/multiplayer/orange_flag_coin.png",
+    "render_mode": "billboard",
     "physics_enabled": false,
     "no_collision": true,
     "gravity": false,
     "carry_enabled": false,
     "hidden": true,
-    "texture": "assets/sprites/multiplayer/red_flag_stand.png",
-    "color": [
-     1.0,
-     1.0,
-     1.0
+    "sprite_size": [
+     90.0,
+     90.0
+    ],
+    "coin": [
+     226,
+     112,
+     20
     ],
     "rotation": [
      0.0,
-     90.0,
+     0.0,
      0.0
     ],
     "scale": [
@@ -5753,23 +5755,25 @@
     "id": "36fd8608-f389-5ba8-99e3-024b175deec5",
     "io_enabled": true,
     "collect_enabled": false,
-    "sprite_path": "assets/sprites/multiplayer/blue_flag.png",
-    "model_path": "assets/models/menu_stand.obj",
-    "render_mode": "model",
+    "sprite_path": "assets/sprites/multiplayer/avocado_flag_coin.png",
+    "render_mode": "billboard",
     "physics_enabled": false,
     "no_collision": true,
     "gravity": false,
     "carry_enabled": false,
     "hidden": true,
-    "texture": "assets/sprites/multiplayer/blue_flag_stand.png",
-    "color": [
-     1.0,
-     1.0,
-     1.0
+    "sprite_size": [
+     90.0,
+     90.0
+    ],
+    "coin": [
+     164,
+     172,
+     72
     ],
     "rotation": [
      0.0,
-     -90.0,
+     0.0,
      0.0
     ],
     "scale": [

@@ -2930,21 +2930,18 @@ impl Arena {
                 }
                 Mark::Flag(blue) => {
                     let (of, file) = if blue {
-                        ("Avocado flag", "blue")
+                        ("Avocado flag", "avocado")
                     } else {
-                        ("Orange flag", "red")
+                        ("Orange flag", "orange")
                     };
-                    let sprite = |s: &str| {
-                        Value::from(format!("assets/sprites/multiplayer/{file}_flag{s}.webp"))
-                    };
+                    let rim = if blue { [164, 172, 72] } else { [226, 112, 20] };
+                    let sprite = format!("assets/sprites/multiplayer/{file}_flag_coin.png");
+                    // (A coin as every pickup is, nearly as tall as a player.)
                     let more = vec![
-                        ("render_mode", "model".into()),
-                        ("model_path", "assets/models/menu_stand.obj".into()),
-                        ("texture", sprite("_stand")),
-                        ("sprite_path", sprite("")),
-                        ("color", nums([1.0, 1.0, 1.0])),
-                        ("rotation", nums([0.0, if blue { 180.0 } else { 0.0 }, 0.0])),
-                        ("scale", nums([1.0, 1.0, 1.0])),
+                        ("render_mode", "billboard".into()),
+                        ("sprite_path", sprite.into()),
+                        ("sprite_size", nums([90.0, 90.0])),
+                        ("coin", list(rim.map(Value::from))),
                         ("physics_enabled", true.into()),
                         ("no_collision", true.into()),
                         ("gravity", false.into()),

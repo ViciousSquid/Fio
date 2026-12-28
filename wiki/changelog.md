@@ -5,6 +5,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Flags are giant coins**: an orange and an avocado one, nearly as tall as a player, that turn as every pickup does
 - **CTF Fortress is new**: two nests in space, a planet shaped like a ring that turns between them, and storms that form over its seas and fade before land. Only for Flying CTF. The Courtyard arena is gone
 - **Only flyers in the flying modes.** Flying Deathmatch and Flying CTF offer the Flyer and the Angel, and nobody else
 - **Monsters understand curves.** They see, walk and fly round a curve's own surface. Before, they took the whole box about it for solid, so a monster inside a curved room stood still
@@ -73,7 +74,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Careful with rockets**, a new Monster setting: it shoots with something else while a rocket would hit a friend. Off by default.
 - **`!activator` of a pickup's `OnCollected`** is now whoever took it. Example: `OnCollected > LogicCommand.RunCommand` with `speed !activator 1.5` makes the player who took it faster.
 - **Games that remember.** A game's code can keep a text from one play to the next, and a package keeps the heat maps of its levels.
-- **Menu Stand**, a new preset of a Prop: a clear plastic stand with a **Picture** of your choice. It is the stand a Player Start is shown by, and the flags of Multiplayer stand on it. Example: Preset **Menu Stand**, Picture `red_flag_stand.png`. [Entities](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things))
+- **Menu Stand**, a new preset of a Prop: a clear plastic stand with a **Picture** of your choice. It is the stand a Player Start is shown by. Example: Preset **Menu Stand**, Picture `poster.png`. [Entities](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things))
 - **Rockets are ammunition of their own.** The pistol never runs out, the shotgun has its shells (**Collect as** > **Shotgun ammo**), and the rocket launcher has rockets (**Rocket ammo**), three in a box unless its **Amount** says otherwise. Monsters count both too. In the Custom Items editor a weapon says which it **Uses**. A map or save from before keeps what it had.
 - **Big models get simpler with distance.** Fio draws every model with fewer triangles the farther away it is, without a setting. Now the big ones do so from nearer by, and it depends on how high your picture is, so you do not see it happen. Example: a machine of 33,000 triangles has 23,000 from the other end of a hall.
 - **The pistol takes six shots** to kill somebody with 100 health, in every Fio game. Each does 17; it was 25, which took four. A flyer's mouth does as much. A monster that carries a pistol does less with it too. Example: an explosive barrel, which bursts after 20, now takes two shots.

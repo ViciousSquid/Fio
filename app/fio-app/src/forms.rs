@@ -4065,7 +4065,7 @@ pub const PROP: &[Field] = &[
                     exts: &["png", "jpg", "jpeg", "webp", "bmp"],
                     tip: "What the menu stand shows; its see-through parts stay clear plastic.\n\
                           Best twice as high as wide, such as 512 x 1024.\n\
-                          Example: red_flag_stand.webp for the Orange team's flag.",
+                          Example: poster.webp for a notice in the lobby.",
                 }],
             },
             Field::Vector {
