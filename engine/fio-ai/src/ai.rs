@@ -1610,6 +1610,13 @@ impl MonsterAi {
             let delta = self.pace.delta(row);
             let mut fired = false;
             if in_sight[i] {
+                let reach = bite_reach(self.table.sprite_height[row]);
+                let bites = self.table.flying[row]
+                    && self.table.portal_via[row] < 0
+                    && self.table.dist_sq[row] as f64 <= reach * reach;
+                if bites {
+                    shoot = shoot.min(BITE_INTERVAL);
+                }
                 shoot -= delta;
                 if shoot <= 0.0 {
                     let eye_rise = |t: &MonsterTable, r: usize| {
@@ -1659,7 +1666,11 @@ impl MonsterAi {
                     }
                     self.table.ray_cast[row] = true;
                     rays += 1;
-                    shoot = if fired { MONSTER_SHOOT_INTERVAL } else { 0.1 };
+                    shoot = match (fired, bites) {
+                        (true, true) => BITE_INTERVAL,
+                        (true, false) => MONSTER_SHOOT_INTERVAL,
+                        _ => 0.1,
+                    };
                     if fired {
                         anim = MONSTER_SHOOT_ANIM_TIME;
                     }
@@ -2164,8 +2175,8 @@ impl MonsterAi {
             let shoot_timer = {
                 let st = self.states.get_mut(&thing).expect("state");
                 // (A bite waits for no shot.)
-                if flying && f.armed() && distance_sq <= reach * reach {
-                    st.shoot_timer = st.shoot_timer.min(ARMED_BITE_INTERVAL);
+                if flying && distance_sq <= reach * reach {
+                    st.shoot_timer = st.shoot_timer.min(BITE_INTERVAL);
                 }
                 st.shoot_timer -= delta * f.fires;
                 st.shoot_timer
@@ -2387,16 +2398,18 @@ impl MonsterAi {
         }
         // A flyer bites whom it touches, whatever it carries (owner).
         let reach = bite_reach(f.sprite_height);
-        let times = match f.armed() {
-            true => ARMED_BITE_DAMAGE_MULT,
-            false => MONSTER_BITE_DAMAGE_MULT,
-        };
-        let bite = (damage as f64 * times).trunc();
         let bit = flying && legs.is_none() && distance_sq <= reach * reach;
         if bit {
             weapon = None;
         }
-        let damage = weapon.as_ref().map_or(damage, |w| w.damage);
+        let damage = match &weapon {
+            Some(w) => w.damage,
+            // The mouth of one that uses weapons is its pistol.
+            None if flying && f.armed() => {
+                (damage as f64 * PISTOL_DAMAGE as f64 / EVEN_DAMAGE).round() as i64
+            }
+            None => damage,
+        };
         let flight = weapon.as_ref().and_then(|w| w.flight);
         if let (Some(w), Some(stock)) = (&weapon, &stock) {
             if stock.in_hand() != w.id {
@@ -2405,9 +2418,9 @@ impl MonsterAi {
             self.states.get_mut(&thing).expect("state").shoot_timer =
                 uneven(w.interval, thing, self.alerts.tick);
         }
-        if bit && f.armed() {
+        if bit {
             // (Whatever it shoots and how often.)
-            self.states.get_mut(&thing).expect("state").shoot_timer = ARMED_BITE_INTERVAL;
+            self.states.get_mut(&thing).expect("state").shoot_timer = BITE_INTERVAL;
         }
         let arm = weapon.as_ref().map_or("", |w| w.id);
         // (A flyer with nothing better in reach uses its mouth.)
@@ -2426,13 +2439,13 @@ impl MonsterAi {
                 let blow = Blow::new("melee", thing.into()).from(pos64(cx.world, thing));
                 match aggro_monster {
                     Some(foe) => {
-                        if self.apply_monster_damage(cx, foe, bite as i64, Some(thing), None, blow)
+                        if self.apply_monster_damage(cx, foe, BITE_DAMAGE, Some(thing), None, blow)
                         {
                             let from = pos64(cx.world, thing);
                             cx.host.bleeds(cx.world, foe, from, None);
                         }
                     }
-                    None => cx.host.damage_player(cx.world, bite, &blow),
+                    None => cx.host.damage_player(cx.world, BITE_DAMAGE as f64, &blow),
                 }
             } else if let Some([(eye, at_a), _]) = legs {
                 // Through the pair it flies its own checked entry leg, aimed

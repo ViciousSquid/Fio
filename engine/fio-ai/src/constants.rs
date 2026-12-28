@@ -102,11 +102,16 @@ pub const MONSTER_BITE_DISTANCE: f64 = 80.0;
 pub fn bite_reach(high: f64) -> f64 {
     (high * 0.5 + 16.0).max(96.0)
 }
-pub const MONSTER_BITE_DAMAGE_MULT: f64 = 2.0;
-/// The same of a flyer that takes up weapons as people do, and how often it
-/// bites whom it touches: as a player who flies (owner), 15 for its shot's 25.
-pub const ARMED_BITE_DAMAGE_MULT: f64 = 0.6;
-pub const ARMED_BITE_INTERVAL: f64 = 1.0;
+/// What the bite of anybody who flies does, monster or player, and how often
+/// it comes while they touch somebody (owner; Python's does twice the
+/// monster's damage, at the pace of its shots).
+pub const BITE_DAMAGE: i64 = 15;
+pub const BITE_INTERVAL: f64 = 1.0;
+/// A shot of the pistol, or of a flyer's mouth where others have one: the
+/// sixth kills whoever has 100 health (owner; Python's does 25).
+pub const PISTOL_DAMAGE: i64 = 17;
+/// The Damage of a monster whose weapons do as much as a player's.
+pub const EVEN_DAMAGE: f64 = 25.0;
 
 pub const ALERT_ICON_NONE: i64 = 0;
 pub const ALERT_ICON_HEARD: i64 = 1;

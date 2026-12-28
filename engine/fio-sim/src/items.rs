@@ -11,7 +11,7 @@
 //! form during play, and an item is addressed by its slot index.
 
 use fio_ai::constants::{
-    bite_reach, monster_shoot_sound, BITE_SOUND, MONSTER_PROJECTILE_MAX_DIST, MONSTER_PROJECTILE_SPEED,
+    bite_reach, monster_shoot_sound, BITE_DAMAGE, BITE_INTERVAL, BITE_SOUND, MONSTER_PROJECTILE_MAX_DIST, MONSTER_PROJECTILE_SPEED, PISTOL_DAMAGE,
 };
 use fio_json::{Map, Value};
 
@@ -154,7 +154,7 @@ pub fn mouth() -> &'static WeaponSpec {
     static MOUTH: std::sync::OnceLock<WeaponSpec> = std::sync::OnceLock::new();
     MOUTH.get_or_init(|| WeaponSpec {
         mode: Mode::Projectile,
-        damage: 25,
+        damage: PISTOL_DAMAGE,
         range: MONSTER_PROJECTILE_MAX_DIST,
         cooldown: 0.0,
         sound: monster_shoot_sound("flying").into(),
@@ -169,8 +169,8 @@ pub fn bite() -> WeaponSpec {
     let mouth = mouth();
     WeaponSpec {
         mode: Mode::Melee,
-        damage: 15,
-        cooldown: 1.0,
+        damage: BITE_DAMAGE,
+        cooldown: BITE_INTERVAL,
         range: bite_reach(0.0),
         sound: BITE_SOUND.into(),
         ..mouth.clone()
@@ -190,7 +190,7 @@ fn shipped(slot: usize) -> Item {
     match slot {
         0 => {
             w.mode = Mode::Hitscan;
-            w.damage = 25;
+            w.damage = PISTOL_DAMAGE;
             w.sound = "shoot.wav".into();
             w.noise = 1.0;
             w.muzzle_flash = "assets/sprites/gun1HUD_flash.png".into();
@@ -691,7 +691,7 @@ mod tests {
     fn shipped_weapons_are_the_defaults() {
         let reg = ItemRegistry::default();
         let pistol = reg.resolve("gun1").unwrap().weapon.clone().unwrap();
-        assert_eq!((pistol.mode, pistol.damage), (Mode::Hitscan, 25));
+        assert_eq!((pistol.mode, pistol.damage), (Mode::Hitscan, 17));
         assert_eq!((pistol.ammo, pistol.ammo_per_shot), (0, 0));
         assert_eq!(pistol.cooldown, 0.0);
         let shotgun = reg.resolve("gun2").unwrap().weapon.clone().unwrap();

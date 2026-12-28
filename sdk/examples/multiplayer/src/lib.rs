@@ -144,7 +144,8 @@ const BODIES: [[&str; 4]; 3] = [
 const ANGELS: f64 = 12.0;
 /// The teams' flying bots: as red and as blue as their players who fly.
 const SKINS: [&str; 2] = ["[255, 22, 18]", "[33, 61, 255]"];
-/// What a flying bot's own shot does: as much as a player's.
+/// The Damage of a flying bot: its weapons do as much as a player's, its
+/// mouth 17.
 const MOUTH: &str = "25";
 /// The rows of the settings page: Fio changes them, for the player.
 const OPTIONS: [&str; 6] = [

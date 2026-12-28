@@ -54,8 +54,8 @@ You are a flyer when you choose a flying character, or play one of the two flyin
 
 | Weapon | Damage | Between two shots | Ammunition | How it hits |
 | :--- | :--- | :--- | :--- | :--- |
-| **Pistol** | 25 | As fast as you click | Never runs out | At once |
-| **Mouth** (flyers) | 25 | As fast as you click | Never runs out | A slow ball, which can be dodged |
+| **Pistol** | 17: six shots for somebody with 100 health | As fast as you click | Never runs out | At once |
+| **Mouth** (flyers) | 17, as the pistol | As fast as you click | Never runs out | A slow ball, which can be dodged |
 | **Shotgun** | 77: 7 pellets of 11 | 0.4 seconds | Shells | At once. The pellets spread, so fewer hit from afar |
 | **Rocket launcher** | 50 for the rocket, and up to 100 for the blast | 0.4 seconds | Rockets | A rocket. The blast reaches 300 units, and pushes |
 | **Bite** (flyers) | 15 | 1 second | None | By itself, on touching. It works with any weapon in use |

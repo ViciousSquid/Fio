@@ -109,6 +109,40 @@ fn a_flyer_shoots_from_its_mouth() {
     assert!(!s.click());
 }
 
+/// Six clicks of the pistol, and of the mouth, kill who has 100 health.
+#[test]
+fn six_shots_kill_a_monster() {
+    for who in ["Marine", "Flyer"] {
+        let doc = format!(
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","name":"Start","primary":true,"angle":0,"character":"{who}"}}}},{{"type":"monster","pos":[-300,64,0],"properties":{{"id":"m","name":"M","monster_type":"human","health":100,"non_hostile":true}}}}]}}"#
+        );
+        let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        run(&mut w, &mut s, 2, None, 0.0);
+        if who == "Marine" {
+            s.players[0].arms.give_weapon(0, true);
+            run(&mut w, &mut s, 60, None, 0.0);
+        }
+        let row = w.things.row(w.things.handle(1)).unwrap();
+        let mut left = Vec::new();
+        for _ in 0..6 {
+            assert!(s.click(), "{who}");
+            run(&mut w, &mut s, 60, None, 0.0);
+            left.push(
+                w.things.props[row]
+                    .get("health")
+                    .and_then(Value::as_i64)
+                    .unwrap(),
+            );
+        }
+        assert_eq!(left[..5], [83, 66, 49, 32, 15], "{who}");
+        assert!(
+            w.things.props[row].get("dead").is_some_and(Value::truthy),
+            "{who}"
+        );
+    }
+}
+
 /// Whoever is no flyer walks as before.
 #[test]
 fn the_others_walk() {
@@ -219,7 +253,7 @@ fn a_shot_draws_blood_whoever_fires() {
     }
 }
 
-/// Its mouth bites whom it touches, twice as hard as its ball hits: by itself,
+/// Its mouth bites whom it touches, 15 once a second: by itself,
 /// again and again, whatever it holds. Nobody else does.
 #[test]
 fn a_flyer_bites_whom_it_touches() {

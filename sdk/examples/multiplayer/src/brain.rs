@@ -185,7 +185,7 @@ fn hurt(bot: &Bot, is: &Rules) -> f32 {
 /// Weak, but it reaches far and never runs out.
 const PISTOL: f32 = 0.35;
 
-/// A flyer's own: it does more than the pistol, but is so slow that from afar
+/// A flyer's own: it does as much as the pistol, but is so slow that from afar
 /// whoever it is for is long gone.
 fn mouth(far: f32) -> f32 {
     0.1 + 0.4 * falls(far, 250.0, 1000.0)
@@ -226,8 +226,8 @@ fn power(bot: &Bot, far: f32) -> f32 {
 /// meets who tries to get out of its way.
 fn blow(bot: &Bot, far: f32) -> (f32, f32) {
     let mut best = match bot.flies {
-        true => (25.0, 0.9 - 0.6 * rises(far, 200.0, 1000.0)),
-        false => (25.0, 1.0),
+        true => (17.0, 0.9 - 0.6 * rises(far, 200.0, 1000.0)),
+        false => (17.0, 1.0),
     };
     let other = [
         (bot.can(SHOTGUN), 75.0 * shotgun(far), 1.0),

@@ -197,16 +197,18 @@ fn a_flyer_bites_whom_it_touches() {
     let (mut w, mut s) = play(&[monster([400, 0], more)]);
     run(&mut s, &mut w, 12.0);
     let left = s.player_health();
-    // (Balls of 10 first, bites of 20 then; none is asked of anybody.)
+    // (Balls of 10 first, then a bite a second; none is asked of anybody.)
     assert!(left < 60.0, "{left}");
     let shots = s.monsters.combat.projectiles.len();
     assert_eq!(shots, 0, "it does not spit at whom it touches");
 }
 
-/// One that takes up weapons, as the bots do, bites as a player who flies:
-/// 15, one a second, with a shotgun as well, and however fast it shoots.
+/// Every flying monster bites as a player who flies, whatever its Damage: 15,
+/// one a second, and one that takes up weapons, as the bots do, with a shotgun as well, and however fast it shoots.
 #[test]
-fn an_armed_flyer_bites_once_a_second() {
+fn any_flyer_bites_once_a_second() {
+    bites(r#","monster_type":"flying""#, 59..=62);
+    bites(r#","monster_type":"flying","damage":60"#, 59..=62);
     bites_every("", 59..=62);
     bites_every(r#","shoots_every":0.15"#, 59..=62);
     // Haste: all attacks twice as fast.
@@ -215,7 +217,11 @@ fn an_armed_flyer_bites_once_a_second() {
 
 fn bites_every(pace: &str, ticks: std::ops::RangeInclusive<i32>) {
     let more = r#","monster_type":"flying","damage":25,"uses_weapons":true,"inventory_enabled":true,"inventory":{"gun2":1}"#;
-    let (mut w, mut s) = play(&[monster([70, 0], &format!("{more}{pace}"))]);
+    bites(&format!("{more}{pace}"), ticks);
+}
+
+fn bites(more: &str, ticks: std::ops::RangeInclusive<i32>) {
+    let (mut w, mut s) = play(&[monster([70, 0], more)]);
     let mut hurts = Vec::new();
     let mut health = s.player_health();
     for tick in 0..240 {
@@ -229,6 +235,29 @@ fn bites_every(pace: &str, ticks: std::ops::RangeInclusive<i32>) {
     assert!(hurts.len() >= 2, "{hurts:?}");
     assert_eq!((hurts[0].1, hurts[1].1), (15.0, 15.0), "{hurts:?}");
     assert!(ticks.contains(&(hurts[1].0 - hurts[0].0)), "{hurts:?}");
+}
+
+/// The sixth shot kills whoever has 100 health, of a pistol and of the mouth
+/// of one that flies: 17 each.
+#[test]
+fn six_shots_of_the_pistol_kill() {
+    let armed = r#","damage":25,"uses_weapons":true,"shoots_every":0.5,"inventory_enabled":true"#;
+    for more in [r#","inventory":{"gun1":1}"#, r#","monster_type":"flying""#] {
+        let (mut w, mut s) = play(&[monster([400, 0], &format!("{armed}{more}"))]);
+        let (mut hurts, mut health) = (Vec::new(), s.player_health());
+        for _ in 0..900 {
+            run(&mut s, &mut w, fio_sim::session::TICK_DT);
+            let now = s.player_health();
+            if now < health {
+                hurts.push(health - now);
+            }
+            health = now;
+            if health <= 0.0 {
+                break;
+            }
+        }
+        assert_eq!(hurts, [17.0, 17.0, 17.0, 17.0, 17.0, 15.0], "{more}");
+    }
 }
 
 /// With a pace of its own it shoots about as fast as a person clicks: not

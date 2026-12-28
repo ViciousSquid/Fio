@@ -667,7 +667,7 @@ group). `fio_ai::inventory` is the one way to what a monster carries.
   `ammo` is the `ammo` property.
 * Weapons: `fio_sim::monster_arms::choose` weighs each weapon it carries and
   has the shots for by damage, distance and mode (written for Fio, from
-  nothing). `damage` is what a pistol does; the others as their items' damage
+  nothing). `damage` 25 has each weapon do what a player's does, more or less of it as much more or less; the others as their items' damage
   is to 25. Never faster than a monster's own shots (1.5 s). A rocket goes
   through the projectile store and `Gunfire`'s armed rows, as the player's.
   `weapon_in_hand` is what it last shot with. Its picture does not change
@@ -1315,11 +1315,15 @@ follows its entity by UUID through Stop.
   other bit.
 * **Rust only** (owner): a flying monster bites whom it touches (`bite_reach`,
   half its sprite's height and 16, at least 96), monsters as well as players,
-  for twice its damage. Python's bite reaches 80 and it holds at 85, so it
+  for 15, once a second, as a player who flies does (`BITE_DAMAGE`,
+  `BITE_INTERVAL`; Python's for twice its damage, at its shots' pace). Python's bite reaches 80 and it holds at 85, so it
   spat from there. A weapon that hurts more is used instead, a rocket never.
   It draws blood (marks, a spurt, the wound on the sprite) and has a sound of
-  its own, `bite.wav`; a player's bite likewise, but for as much as its shot
-  (40, two a second).
+  its own, `bite.wav`; a player's bite likewise.
+* **Rust only** (owner): the pistol, and a flyer's mouth where others have a
+  pistol, do 17 (`PISTOL_DAMAGE`): six shots for 100 health. Python's does 25.
+* **Rust only** (owner): `shoots_every` on a monster, the seconds from shot to
+  shot; Python's 1.5 without it. Below that each takes up to a third longer.
 * **Rust only** (owner): an Angel that dies in Play goes in on itself in 0.6 s
   and is not drawn dead. (The editor shows its dead picture.) Only what is
   drawn differs: the monster is dead at once and falls as before.

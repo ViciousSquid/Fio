@@ -3,6 +3,7 @@
 //! takes up for a shot, what it does in its hands, and what is left where
 //! it dies.
 
+use fio_ai::constants::EVEN_DAMAGE;
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
 use fio_ai::host::{Flight, WeaponShot};
 use fio_ai::props::truthy;
@@ -12,9 +13,6 @@ use fio_json::{Map, Value};
 
 use crate::items::{ItemRegistry, Mode, WeaponSpec, ITEM_IDS};
 
-/// The pistol's damage: a monster's own Damage is what it does with one, and
-/// every other weapon as much more as it is stronger.
-const PISTOL_DAMAGE: f64 = 25.0;
 /// The shotgun is at its best to here, and at a fifth of it from there on.
 const CLOSE: f64 = 320.0;
 const FAR: f64 = 1024.0;
@@ -93,7 +91,7 @@ pub fn launcher(stock: &Stock, items: &ItemRegistry) -> Option<WeaponShot> {
 
 fn shot_of(stock: &Stock, slot: usize, w: &WeaponSpec, distance: f64) -> WeaponShot {
     let own = stock.damage() as f64;
-    let scaled = |damage: f64| own * damage / PISTOL_DAMAGE;
+    let scaled = |damage: f64| own * damage / EVEN_DAMAGE;
     let flight = (w.mode == Mode::Projectile).then(|| Flight {
         speed: w.projectile_speed,
         lifetime: w.range.min(MONSTER_PROJECTILE_MAX_DIST) / w.projectile_speed,
