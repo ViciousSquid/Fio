@@ -253,16 +253,23 @@ fn spawn_adds_named_entities_one_step_each() {
         rockets.get("sprite_path"),
         Some(&Value::Str("assets/sprites/rockets.png".into()))
     );
+    run(&mut a, "spawn prop sml_health");
+    let small = props(&a, "Prop_sml_health_6");
+    assert_eq!(small.get("collect_value"), Some(&Value::Int(5)));
+    assert_eq!(
+        small.get("sprite_path"),
+        Some(&Value::Str("assets/sprites/sml_health.png".into()))
+    );
     assert_eq!(
         run(&mut a, "spawn prop"),
-        ["[Error] Usage: spawn prop <health|ammo|rockets|gun1|gun2|gun3|custom1|custom2|key> [value]"]
+        ["[Error] Usage: spawn prop <health|sml_health|ammo|rockets|gun1|gun2|gun3|custom1|custom2|key> [value]"]
     );
     assert_eq!(
         run(&mut a, "spawn worldchanger"),
-        ["[Info] Spawned WorldChanger at [0, 40, 0] named 'WorldChanger_7'"]
+        ["[Info] Spawned WorldChanger at [0, 40, 0] named 'WorldChanger_8'"]
     );
     assert_eq!(
-        props(&a, "WorldChanger_7").get("target_map"),
+        props(&a, "WorldChanger_8").get("target_map"),
         Some(&Value::Str("Simple_Map_Test.json".into()))
     );
     assert_eq!(
@@ -282,8 +289,8 @@ fn spawn_adds_named_entities_one_step_each() {
         "{shown:?}"
     );
     assert_eq!(a.ed.selection, [thing(&a, "second")]);
-    assert_eq!(a.ed.world.things.len(), things + 7);
-    for _ in 0..7 {
+    assert_eq!(a.ed.world.things.len(), things + 8);
+    for _ in 0..8 {
         undo(&mut a);
     }
     assert_eq!(level(&a), before);

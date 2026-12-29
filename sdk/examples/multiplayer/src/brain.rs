@@ -125,10 +125,12 @@ pub enum Kind {
     Reload,
     /// Three times the damage, for a few seconds.
     Rage,
+    /// Sml health: five more, over the most there is as well.
+    Small,
 }
 
 impl Kind {
-    const ALL: [Kind; 7] = [
+    const ALL: [Kind; 8] = [
         Kind::Health,
         Kind::Ammo,
         Kind::Shotgun,
@@ -136,6 +138,7 @@ impl Kind {
         Kind::Haste,
         Kind::Reload,
         Kind::Rage,
+        Kind::Small,
     ];
 }
 
@@ -328,6 +331,7 @@ fn supply(bot: &Bot, supply: &Supply, seen: &[P3], is: &Rules) -> f32 {
         _ => is.first_weapon,
     };
     let more = |arm| if bot.arms & arm != 0 { is.ammo } else { 0.15 };
+    let far = distance(bot.at, supply.at);
     let need = match supply.kind {
         Kind::Health => (is.health * hurt(bot, is)).max(is.top_up * falls(bot.health, 50.0, 100.0)),
         // The pistol needs none: without the weapon for them they are for
@@ -340,8 +344,9 @@ fn supply(bot: &Bot, supply: &Supply, seen: &[P3], is: &Rules) -> f32 {
         Kind::Haste if bot.hasty => 0.0,
         Kind::Rage if bot.raging => 0.0,
         Kind::Haste | Kind::Rage => is.haste,
+        // A trifle, for who is whole too: taken in passing, never gone far for.
+        Kind::Small => SMALL * falls(bot.health, 100.0, 120.0) * falls(far, 200.0, 800.0),
     };
-    let far = distance(bot.at, supply.at);
     // Somebody it sees will be there first.
     let late = seen.iter().any(|o| distance(*o, supply.at) < far * 0.7);
     // Where many pass is no place to mend, the less so for a timid one.
@@ -365,6 +370,9 @@ fn prowl(bot: &Bot, busy: &Busy, seen: &[P3], is: &Rules) -> f32 {
     let pays = is.prowl + is.prowl_won * busy.chance;
     calm.min(away) * likes * pays * near * if taken { 0.7 } else { 1.0 }
 }
+
+/// What Sml health is worth from near.
+const SMALL: f32 = 0.35;
 
 /// With this much health or less there is nothing it wants more than to mend.
 const NEXT_TO_DEAD: f32 = 20.0;
@@ -738,6 +746,38 @@ mod tests {
             wants,
             [(0, Want::Supply(4)), (1, Want::Supply(9)), (2, Want::Fight)]
         );
+    }
+
+    #[test]
+    fn it_takes_sml_health_in_passing_and_med_health_when_hurt() {
+        let small = |x| Supply {
+            which: 7,
+            kind: Kind::Small,
+            at: [x, 0.0, 0.0],
+            heat: 0.0,
+        };
+        let has = |health| Bot { health, ..bot() };
+        let goes = |health, x| {
+            let (small, far) = (small(x), Supply { at: [-600.0, 0.0, 0.0], ..HEALTH });
+            let case = Case {
+                bot: has(health),
+                supplies: vec![small, far],
+                ..Case::default()
+            };
+            answer(&think(&job(&[case]))).next().unwrap().1
+        };
+        // Whole, near it and with nobody about; not from afar, nor with no
+        // room for it.
+        assert_eq!(goes(100.0, 250.0), Want::Supply(7));
+        assert_eq!(goes(100.0, 900.0), Want::Fight);
+        assert_eq!(goes(120.0, 250.0), Want::Fight);
+        // Hurt, the other kind though it is farther.
+        for health in [10.0, 30.0, 50.0] {
+            assert_eq!(goes(health, 250.0), Want::Supply(4), "{health}");
+        }
+        // It does not leave a fight for it.
+        let meets = Bot { enemy: 300.0, foes: 1, ..bot() };
+        assert_eq!(choose(&meets, &[small(250.0)], &[], &[]), Want::Fight);
     }
 
     #[test]

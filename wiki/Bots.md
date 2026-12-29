@@ -63,6 +63,7 @@ Everything else gets a score. It does what has the highest one.
 | **Fight** | a near enemy, a good chance to win, a grudge | being hurt, a bad chance |
 | **Look where an enemy was** | how near that is, a grudge | being hurt |
 | Fetch **health** | how hurt it is | distance, somebody nearer to it, a busy place |
+| Take **Sml health** | being near it, also when whole | being over 100, distance. When really hurt it goes for Med health |
 | Fetch **ammo** | how little it has left | distance, somebody nearer to it |
 | Fetch a **weapon** | having only the pistol | distance, somebody nearer to it |
 | Fetch **Haste** | always worth a lot | having it, distance, somebody nearer to it |

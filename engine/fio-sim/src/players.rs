@@ -33,6 +33,24 @@ pub const MAX_PLAYERS: usize = 8;
 pub const BESIDE: f64 = 32.0;
 /// `player_max_health`.
 pub const MAX_HEALTH: f64 = 100.0;
+/// Sml health may take anybody to this many times their maximum (Rust only).
+pub const OVER_MAX: f64 = 1.2;
+/// Over the maximum one point goes in this many seconds, the first so long
+/// after the last Sml health.
+pub const RUNS_DOWN: f64 = 1.0;
+
+/// `left` seconds until the next point of `health` over `max` goes, `delta`
+/// later: how many have gone. (To a part of a tick, not of a sum of them.)
+pub(crate) fn runs_down(left: &mut f64, delta: f64) -> i64 {
+    *left -= delta;
+    let mut gone = 0;
+    while *left <= 1e-9 {
+        *left += RUNS_DOWN;
+        gone += 1;
+    }
+    gone
+}
+
 /// `LogicTriggers.DAMAGE_MARKS_KEPT`.
 pub const DAMAGE_MARKS_KEPT: usize = 8;
 
@@ -42,6 +60,8 @@ pub struct Vitals {
     /// `player_health` (100 at Play start).
     pub health: f64,
     pub max_health: f64,
+    /// Over the maximum: seconds until the next point goes ([`RUNS_DOWN`]).
+    pub over_left: f64,
     pub armor: f64,
     pub god_mode: bool,
     pub buddha_mode: bool,
@@ -69,6 +89,7 @@ impl Default for Vitals {
         Vitals {
             health: MAX_HEALTH,
             max_health: MAX_HEALTH,
+            over_left: RUNS_DOWN,
             armor: 0.0,
             god_mode: false,
             buddha_mode: false,
@@ -83,6 +104,26 @@ impl Default for Vitals {
 }
 
 impl Vitals {
+    /// `amount` of Sml health, up to [`OVER_MAX`]: false, and nothing, when
+    /// there is no room for any (or no life).
+    pub(crate) fn sml_health(&mut self, amount: f64) -> bool {
+        let top = self.max_health * OVER_MAX;
+        if self.health <= 0.0 || self.health >= top {
+            return false;
+        }
+        self.health = top.min(self.health + amount.max(0.0));
+        self.over_left = RUNS_DOWN;
+        true
+    }
+
+    /// Over the maximum it goes down to it.
+    pub(crate) fn run_down(&mut self, delta: f64) {
+        if self.health > self.max_health {
+            let gone = runs_down(&mut self.over_left, delta);
+            self.health = self.max_health.max(self.health - gone as f64);
+        }
+    }
+
     /// `_apply_player_damage(damage)`, with `damage_source` where the blow
     /// came from: a blow that hurts leaves a damage mark there. Returns the
     /// cry it plays, if any (the death cry for the blow that kills, else a

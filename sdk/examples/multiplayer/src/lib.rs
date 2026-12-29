@@ -748,6 +748,7 @@ impl Multiplayer {
             let kind = match says("collect_type").as_str() {
                 _ if says("collect_enabled") != "true" => return None,
                 "health" => Kind::Health,
+                "sml_health" => Kind::Small,
                 "ammo" => Kind::Ammo,
                 "rockets" => Kind::Reload,
                 "event" if says("name").starts_with("Haste") => Kind::Haste,
@@ -2507,6 +2508,7 @@ impl Multiplayer {
         let health = fio.number(f.who, "health").unwrap_or(0.0) as f32;
         let need = match self.supplies[which].kind {
             Kind::Health => 1.0 - (health / 100.0).clamp(0.0, 1.0),
+            Kind::Small => 0.1,
             _ => 0.5,
         };
         let chance = mind::takes_it_ill(1.0 - far / ALMOST, need, f.skill.nerve());

@@ -48,7 +48,10 @@ The cable is there at once, in the editor and in Play. These appear while Link i
 | --- | --- | --- | --- |
 | Tension | `cable_tension` | 0.8 | `1.0` is a straight line between the two nodes. `0.1`, the lowest, is fully loose: the middle hangs half as deep as the ground between the nodes is long. At 0.8 it hangs like a telephone wire (a fortieth), at 0.5 a sixth. |
 | Sway | `cable_sway` | 0 | How much the air moves it in Play, from 0 (it hangs still) to 1. A loose cable swings slowly and far, a tight one fast and little, and no two are in step. Example: `0.4` for cables beside a large fan. |
-| Appearance | `cable_look` | Cable | **Bunting** hangs a line of flags from it. They follow the sag, whatever the tension is. Thickness, Colour and Texture are a cable's alone. |
+| Appearance | `cable_look` | Cable | **Festoon** hangs glowing bulbs from it. **Bunting** hangs a line of flags from it. They follow the sag, whatever the tension is. Thickness, Colour and Texture are a cable's alone. |
+| Bulbs | `cable_festoon` | Warm white | With Festoon: **Warm white**, or **Coloured** (red, amber, green and blue in turn). |
+| Gives light | `cable_light` | off | With Festoon: the bulbs light what is round them, not only themselves. No shadows. |
+| Strength | `cable_light_strength` | 1.0 | With Gives light: how brightly. |
 | Style | `cable_bunting` | Orange/Green | With Bunting: **Orange/Green**, or **Vintage** (burnt orange, mint, cream and brown). |
 | Thickness | `cable_thickness` | 2 | In units. |
 | Colour | `cable_colour` | black | With a texture this is **Tint**, and white by default. |
@@ -123,6 +126,23 @@ Most visible entities accept `Hide`, `Show` and `ToggleVisibility`; most switcha
 ## Barrels that come back
 
 *New in 4.0.* A Prop that explodes is gone for good, unless **Comes back after** says otherwise: the seconds until it stands where it was again, whole. Example: 20 for a barrel in a multiplayer map. It waits while somebody stands in its place. The `Respawn` input brings one back at once, and `OnRespawn` fires whenever one is back.
+
+## Med health and Sml health
+
+*New in 4.0.* There are two kinds of health to pick up, under **Collect as**:
+
+| | **Med health** (`health`) | **Sml health** (`sml_health`) |
+| --- | --- | --- |
+| Looks like | The first aid pouch | A green hexagon with a white plus. It always faces you |
+| Gives | 25, unless its **Amount** says otherwise | 5, unless its **Amount** says otherwise |
+| Up to | The maximum, 100 | 1.2 times the maximum, 120 |
+| Is left lying | While you are over the maximum | At 120 |
+
+Med health is the Health of before: it has only a new name, and old maps need no change.
+
+Over the maximum you lose 1 health a second until you are back at it. That begins 1 second after the last Sml health you took. Example: you have 98 and take two Sml health: 108, and 8 seconds later 100. Damage counts as always.
+
+Both come back in the same way: tick **Respawns**, 20 seconds unless you say otherwise. A Monster that **Collects health** takes Sml health it walks over also when it is whole, up to 1.2 times what it began with. It goes looking only for Med health.
 
 ## Shells and rockets
 

@@ -145,6 +145,10 @@ impl Stock {
     pub fn ammo(&self) -> i64 {
         self.is.ammo
     }
+    /// It is set to take health.
+    pub fn takes_health(&self) -> bool {
+        self.is.takes_health
+    }
     /// Seconds from shot to shot at the least.
     pub fn shoots_every(&self) -> f64 {
         self.is.shoots_every

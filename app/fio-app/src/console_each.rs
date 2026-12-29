@@ -107,15 +107,16 @@ impl App {
         let (who, rest) = a.split_once(char::is_whitespace).unwrap_or((a, ""));
         let rest = rest.trim();
         if rest.is_empty() {
-            return self.log("Error", "Usage: give <monster or !player> <health, ammo, armour, key <name> or an item> [amount]");
+            return self.log("Error", "Usage: give <monster or !player> <health, sml_health, ammo, armour, key <name> or an item> [amount]");
         }
         let by_amount =
-            |what: &str| matches!(what, "health" | "ammo" | "rockets" | "armour" | "armor");
+            |what: &str| matches!(what, "health" | "sml_health" | "ammo" | "rockets" | "armour" | "armor");
         let (word, n) = amount_of(rest, 1);
         let lower = word.to_lowercase();
         let stock = by_amount(&lower);
         let (what, n) = if stock {
-            (lower.as_str(), amount_of(rest, 25).1)
+            let usual = if lower == "sml_health" { 5 } else { 25 };
+            (lower.as_str(), amount_of(rest, usual).1)
         } else {
             (word, n)
         };
@@ -146,6 +147,8 @@ impl App {
             Some("is dead")
         } else if what == "ammo" && !on("limited_ammo") {
             Some("never runs out: its Limited ammo is off")
+        } else if what == "sml_health" {
+            Some("takes Sml health only where it lies: give it health")
         } else if !matches!(what, "health" | "ammo") && !fio_ai::inventory::on(rec) {
             Some("carries nothing: its Inventory is off")
         } else {

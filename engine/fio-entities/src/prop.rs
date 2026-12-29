@@ -19,11 +19,19 @@ pub const KEY_SPRITES: [(&str, &str); 3] = [
 pub const DEFAULT_KEY_NAME: &str = "blue_key";
 /// (`event`, Rust only: it gives nothing by itself; what taking it does is
 /// up to its `OnCollected`. `rockets`, too: what the rocket launcher shoots;
-/// `ammo` is for every other weapon.)
-pub const COLLECT_TYPES: [&str; 6] = ["health", "ammo", "rockets", "item", "key", "event"];
+/// `ammo` is for every other weapon. [`SML_HEALTH`], too: `health` is shown
+/// as Med health, and it as Sml health.)
+pub const COLLECT_TYPES: [&str; 7] = [
+    "health", SML_HEALTH, "ammo", "rockets", "item", "key", "event",
+];
+/// Five health, which may go over the maximum for a while.
+pub const SML_HEALTH: &str = "sml_health";
+/// What one gives unless its `collect_value` says otherwise.
+pub const SML_HEALTH_GIVES: i64 = 5;
 pub const AMMO_SPRITE: &str = "assets/sprites/ammo.png";
 pub const ROCKETS_SPRITE: &str = "assets/sprites/rockets.png";
 pub const HEALTH_SPRITE: &str = "assets/sprites/health.png";
+pub const SML_HEALTH_SPRITE: &str = "assets/sprites/sml_health.png";
 pub const PICKUP_SPRITE: &str = "assets/sprites/pickup.png";
 /// `engine.items.ITEM_IDS`; each one's shipped `world_sprite` is
 /// `assets/sprites/<id>.png`.
@@ -278,6 +286,7 @@ pub fn collect_sprite_path(props: &Map) -> Value {
         }
         Some("ammo") => s(AMMO_SPRITE),
         Some("rockets") => s(ROCKETS_SPRITE),
+        Some(SML_HEALTH) => s(SML_HEALTH_SPRITE),
         _ => props
             .get("collect_custom_sprite")
             .filter(|v| v.truthy())
@@ -397,6 +406,7 @@ pub fn prop_init(c: &mut Ctor<'_>) {
         match c.get("collect_type").and_then(Value::as_str) {
             Some("ammo") => c.set("collect_value", i(8)),
             Some("rockets") => c.set("collect_value", i(3)),
+            Some(SML_HEALTH) => c.set("collect_value", i(SML_HEALTH_GIVES)),
             _ => {}
         }
     }
@@ -968,6 +978,7 @@ mod model_tests {
             &[],
             &[("collect_type", s("Weapon"))],
             &[("collect_type", s("KEY"))],
+            &[("collect_type", s("Sml_Health"))],
             &[
                 ("collect_type", s("custom")),
                 ("sprite_path", s("assets\\sprites\\redkey.png")),

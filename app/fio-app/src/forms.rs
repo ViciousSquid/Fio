@@ -447,7 +447,7 @@ pub enum Flames {
 pub enum Collect {
     /// Carryable and Collectible, side by side.
     Interaction,
-    /// Collect as: Health, Ammo, Item or Key
+    /// Collect as: Med health, Sml health, Ammo, Item or Key
     /// (`_on_prop_collect_kind_changed`).
     Kind,
     /// Item: the item slots by name (`_on_prop_item_changed`).
@@ -2142,7 +2142,7 @@ pub const MONSTER_AI: &[Field] = &[
         Field::When { cond: Cond::On("limited_ammo", false), fields: &[Field::Spin { key: "ammo", label: "", min: 0.0, max: 99999.0, step: 1.0, decimals: 0, suffix: "", default: fio_ai::supplies::DEFAULT_AMMO as f64, store: Store::Int, tip: "The shots it begins with, and the most it can carry" }] },
     ]),
     Field::Pairs(&[
-        Field::Check { key: "takes_health", label: "Collects health", default: false, invert: false, tip: "Takes health pickups it walks over when it is hurt,\nup to the health it began with" },
+        Field::Check { key: "takes_health", label: "Collects health", default: false, invert: false, tip: "Takes health pickups it walks over when it is hurt,\nup to the health it began with. Sml health it takes also when it is whole" },
         Field::Check { key: "seeks_pickups", label: "Seeks pickups", default: false, invert: false, tip: "At half its health, or a quarter of its ammo, it breaks off\nand walks to the nearest pickup it can see and collect.\nWith Weapons on and none carried, it goes for a weapon." },
         Field::When { cond: Cond::On("limited_ammo", false), fields: &[Field::Check { key: "takes_ammo", label: "Collects ammo", default: false, invert: false, tip: "Takes ammo pickups it walks over when it has fired some,\nand rockets, up to 20, if it has an Inventory" }] },
     ]),
@@ -2209,7 +2209,41 @@ const CABLE: &[Field] = &[
         label: "Appearance",
         items: LOOKS,
         default: cables::CABLE,
-        tip: "A cable, or flags that hang from it and follow it however it sags.",
+        tip: "A cable, flags that hang from it, or a string of glowing bulbs.\nThey follow it however it sags.",
+    },
+    Field::When {
+        cond: Cond::Is(cables::LOOK, cables::FESTOON, cables::CABLE),
+        fields: &[
+            Field::Choice {
+                key: cables::BULBS,
+                label: "Bulbs",
+                items: BULBS,
+                default: "warm",
+                tip: "Warm white, or red, amber, green and blue in turn. They always glow.",
+            },
+            Field::Check {
+                key: cables::GIVES_LIGHT,
+                label: "Gives light",
+                default: false,
+                invert: false,
+                tip: "The bulbs light what is round them. One soft light stands for\nabout eleven bulbs, without shadows, so a long string costs little.",
+            },
+            Field::When {
+                cond: Cond::On(cables::GIVES_LIGHT, false),
+                fields: &[Field::Spin {
+                    key: cables::STRENGTH,
+                    label: "Strength",
+                    min: 0.0,
+                    max: 10.0,
+                    step: 0.1,
+                    decimals: 1,
+                    suffix: "",
+                    default: 1.0,
+                    store: Store::Float,
+                    tip: "How brightly it lights its surroundings",
+                }],
+            },
+        ],
     },
     Field::When {
         cond: Cond::Is(cables::LOOK, cables::BUNTING, cables::CABLE),
@@ -2266,7 +2300,12 @@ const CABLE: &[Field] = &[
     },
 ];
 
-const LOOKS: &[(&str, &str)] = &[("Cable", cables::CABLE), ("Bunting", cables::BUNTING)];
+const LOOKS: &[(&str, &str)] = &[
+    ("Cable", cables::CABLE),
+    ("Bunting", cables::BUNTING),
+    ("Festoon", cables::FESTOON),
+];
+const BULBS: &[(&str, &str)] = &[("Warm white", "warm"), ("Coloured", cables::COLOURED)];
 const FLAGS: &[(&str, &str)] = &[
     ("Orange/Green", "orange_green"),
     ("Vintage", cables::VINTAGE),
@@ -3755,7 +3794,9 @@ fn get_or(p: &Map, key: &str, default: &str) -> Value {
 /// pickup's sprite; no longer one, it is a model again (through
 /// Representation, so its sprite and default model follow).
 pub fn set_collectible(p: &mut Map, on: bool, items: &Items) {
-    use fio_entities::prop::{AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE};
+    use fio_entities::prop::{
+        AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE, SML_HEALTH,
+    };
     set_thing(p, "collect_enabled", Value::Bool(on));
     if on {
         let raw = p
@@ -3769,6 +3810,10 @@ pub fn set_collectible(p: &mut Map, on: bool, items: &Items) {
             "health" => {
                 set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
                 set_thing(p, "sprite_path", Value::Str(HEALTH_SPRITE.into()));
+            }
+            SML_HEALTH => {
+                set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
+                show_sml_health(p);
             }
             "ammo" => {
                 set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
@@ -3791,11 +3836,19 @@ pub fn set_collectible(p: &mut Map, on: bool, items: &Items) {
     }
 }
 
+fn show_sml_health(p: &mut Map) {
+    use fio_entities::prop::{SML_HEALTH_GIVES, SML_HEALTH_SPRITE};
+    set_thing(p, "collect_activation", Value::Str("walk_over".into()));
+    set_thing(p, "collect_value", Value::Int(SML_HEALTH_GIVES));
+    set_thing(p, "sprite_path", Value::Str(SML_HEALTH_SPRITE.into()));
+}
+
 /// `on_collect_type_changed(collect_type)`.
 pub fn set_collect_type(p: &mut Map, kind: &str, items: &Items) {
     use fio_entities::prop::{
-        AMMO_SPRITE, COLLECT_TYPES, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE,
+        AMMO_SPRITE, COLLECT_TYPES, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE, SML_HEALTH,
     };
+    let was_small = fio_entities::prop::collect_kind(p) == SML_HEALTH;
     let kind = kind.to_lowercase();
     let kind = if COLLECT_TYPES.contains(&kind.as_str()) {
         kind
@@ -3809,7 +3862,12 @@ pub fn set_collect_type(p: &mut Map, kind: &str, items: &Items) {
         "health" => {
             set_thing(p, "collect_activation", Value::Str("walk_over".into()));
             set_thing(p, "sprite_path", Value::Str(HEALTH_SPRITE.into()));
+            // (The five of the small one is not what this one gives.)
+            if was_small {
+                set_thing(p, "collect_value", Value::Int(25));
+            }
         }
+        SML_HEALTH => show_sml_health(p),
         "item" => {
             set_thing(p, "collect_activation", Value::Str("walk_over".into()));
             show_item(p, &get_or(p, "collect_item", "gun1"), items);
@@ -3862,13 +3920,17 @@ pub fn choose_collect_sprite(p: &mut Map, rel: &str) {
 
 /// `on_collect_sprite_clear`: the kind's own sprite again.
 pub fn clear_collect_sprite(p: &mut Map, items: &Items) {
-    use fio_entities::prop::{AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE};
+    use fio_entities::prop::{
+        AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE, SML_HEALTH,
+        SML_HEALTH_SPRITE,
+    };
     set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
     match fio_entities::prop::collect_kind(p) {
         "item" => show_item(p, &get_or(p, "collect_item", "gun1"), items),
         "key" => show_key(p, &get_or(p, "collect_key_name", DEFAULT_KEY_NAME)),
         "ammo" => set_thing(p, "sprite_path", Value::Str(AMMO_SPRITE.into())),
         "rockets" => set_thing(p, "sprite_path", Value::Str(ROCKETS_SPRITE.into())),
+        SML_HEALTH => set_thing(p, "sprite_path", Value::Str(SML_HEALTH_SPRITE.into())),
         _ => set_thing(p, "sprite_path", Value::Str(HEALTH_SPRITE.into())),
     }
 }
@@ -4164,6 +4226,21 @@ pub const COLLECT: &[Field] = &[
                     },
                     Field::Collect(Collect::Sprite),
                 ],
+            },
+            Field::When {
+                cond: Cond::CollectsAs("sml_health"),
+                fields: &[Field::Spin {
+                    key: "collect_value",
+                    label: "Amount",
+                    min: 1.0,
+                    max: 99999.0,
+                    step: 1.0,
+                    decimals: 0,
+                    suffix: "",
+                    default: 5.0,
+                    store: Store::Int,
+                    tip: "How much health it gives. It may go over the maximum, up to 120 of 100,\nand then counts down 1 a second to 100.",
+                }],
             },
             Field::When {
                 cond: Cond::CollectsAs("ammo"),
@@ -5639,6 +5716,16 @@ mod tests {
             (p.get("collect_custom_sprite"), p.get("sprite_path")),
             (Some(&s("")), Some(&s("assets/sprites/health.png")))
         );
+        // Sml health gives five and wears its own; from it Med health is as ever.
+        set_collect_type(&mut p, "sml_health", &items);
+        assert_eq!(p.get("collect_value"), Some(&Value::Int(5)));
+        assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/sml_health.png")));
+        assert!(!Cond::OwnSprite.holds(&p) && Cond::CollectsAs("sml_health").holds(&p));
+        assert_eq!(p.get("collect_respawn_time"), Some(&Value::Float(20.0)));
+        set_collect_type(&mut p, "health", &items);
+        assert_eq!(p.get("collect_type"), Some(&s("health")));
+        assert_eq!(p.get("collect_value"), Some(&Value::Int(25)));
+        assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/health.png")));
         // No longer collectible: a model again, the one it had.
         set_collectible(&mut p, false, &items);
         assert_eq!(p.get("render_mode"), Some(&s("model")));
@@ -6037,6 +6124,14 @@ mod tests {
         set(&mut b, cables::LOOK, s(cables::BUNTING)).unwrap();
         let flags = [cables::LINK, cables::TENSION, cables::SWAY, cables::LOOK, cables::FLAGS];
         assert_eq!(of(&b), flags);
+        // A festoon is a cable with bulbs, which may give light.
+        set(&mut b, cables::LOOK, s(cables::FESTOON)).unwrap();
+        let mut bulbs = all.to_vec();
+        bulbs.splice(4..4, [cables::BULBS, cables::GIVES_LIGHT]);
+        assert_eq!(of(&b), bulbs);
+        set(&mut b, cables::GIVES_LIGHT, Value::Bool(true)).unwrap();
+        bulbs.insert(6, cables::STRENGTH);
+        assert_eq!(of(&b), bulbs);
         set(&mut b, cables::LINK, s("path")).unwrap();
         assert_eq!(of(&b), [cables::LINK]);
     }

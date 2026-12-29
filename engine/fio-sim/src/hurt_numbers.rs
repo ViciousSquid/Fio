@@ -69,6 +69,13 @@ impl HurtNumbers {
         self.lines.retain(|(_, l)| !l.is_empty());
     }
 
+    /// `n` of `who`'s health went by itself: that is no hit.
+    pub(crate) fn no_hit(&mut self, who: Whose, n: i64) {
+        if let Some(had) = self.had.get_mut(&who) {
+            *had -= n;
+        }
+    }
+
     fn add(&mut self, who: Whose, took: i64) {
         let at = self.lines.iter().position(|l| l.0 == who);
         let at = at.unwrap_or_else(|| {

@@ -1936,6 +1936,7 @@ a7f3a869 assets/sprites/player.png
 6163bdfe assets/sprites/rocket.png
 5d117833 assets/sprites/rockets.png
 493ccf68 assets/sprites/shake.png
+656f6ec2 assets/sprites/sml_health.png
 ab182d51 assets/sprites/speaker.png
 0d642e2e assets/sprites/topdown/README.md
 3be516d0 assets/sprites/topdown/player1.png

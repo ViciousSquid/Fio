@@ -207,8 +207,12 @@ fn capture_player(p: &fio_physics::Player) -> Value {
     Value::Object(m)
 }
 
-/// What the console's `firing`, `trail` and `above` gave a player.
+/// What the console's `firing`, `trail` and `above` gave a player, and what
+/// is left of the second that health over the maximum goes down by.
 fn capture_haste(p: &crate::players::PlayerSlot, out: &mut Map) {
+    if p.vitals.health > p.vitals.max_health {
+        out.insert("over_left", Value::Float(p.vitals.over_left));
+    }
     if p.arms.fires != 1.0 {
         out.insert("fires", Value::Float(p.arms.fires));
     }
@@ -233,6 +237,9 @@ fn restore_haste(
     data: &Map,
     rebase: impl Fn(f64) -> Option<f64>,
 ) {
+    use crate::players::RUNS_DOWN;
+    let over = number(data, "over_left").unwrap_or(RUNS_DOWN);
+    p.vitals.over_left = over.clamp(0.0, RUNS_DOWN);
     let more = data.get("more_shots").and_then(Value::as_array);
     p.arms.more = more.and_then(|m| {
         let at = rebase(m.get(1)?.as_f64()?)?;
@@ -984,7 +991,12 @@ impl PlaySession {
         put("triggers", io.triggers.to_saved(entity_id));
         // Items on their way back, and fading in.
         let (waits, fades) = self.pickups.respawns();
-        for (key, rows) in [("respawns", waits), ("respawn_fades", fades)] {
+        let over = self.pickups.over();
+        for (key, rows) in [
+            ("respawns", waits),
+            ("respawn_fades", fades),
+            ("over_health", over),
+        ] {
             let mut m = Map::new();
             for &(h, left) in rows {
                 let id = thing_id(world, h);
@@ -1717,7 +1729,7 @@ impl PlaySession {
                 })
                 .collect();
         }
-        self.pickups.restored(world, waits, fades);
+        self.pickups.restored(world, waits, fades, rows("over_health"));
         self.pickups.resume_goals(world);
 
         // Without the block every connection could fire again, as Python.

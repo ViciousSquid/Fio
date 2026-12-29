@@ -71,6 +71,7 @@ use fio_math::det;
 
 use fio_ai::props::{degrees, py_float, py_int};
 use fio_ai::supplies::Want;
+use fio_entities::prop::{SML_HEALTH, SML_HEALTH_GIVES};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 use fio_physics::gravity_volumes::{GravityState, AFFECTS_PHYSICS};
@@ -86,7 +87,8 @@ use crate::gameplay::Gameplay;
 use crate::interact::Hint;
 use crate::io_host::Parts;
 use crate::items::{Effect, Item};
-use crate::players::{PlayerSlot, Players, Vitals};
+use crate::hurt_numbers::Whose;
+use crate::players::{runs_down, PlayerSlot, Players, Vitals, OVER_MAX, RUNS_DOWN};
 use crate::props::PropPhysics;
 use crate::writes::WriteLog;
 
@@ -630,6 +632,13 @@ pub struct Pickups {
     pub taken_in: Vec<TakenIn>,
     /// `respawn_timers`: Prop -> seconds remaining, in dict order.
     respawn_timers: Vec<(Handle, f64)>,
+    /// The Props that are Sml health: few or none.
+    small: Vec<Handle>,
+    /// The monsters that Sml health took over what they began with, and the
+    /// seconds until each one's next point goes.
+    over: Vec<(Handle, f64)>,
+    /// Who has less health for it since this was last emptied, and how much.
+    pub(crate) ran_down: Vec<(Whose, i64)>,
     /// `respawn_fades`: Prop -> seconds remaining, in dict order.
     respawn_fades: Vec<(Handle, f64)>,
     /// `_falling`, in dict order.
@@ -691,6 +700,7 @@ impl Pickups {
         self.cells.clear();
         self.max_reach = DEFAULT_CARRY_REACH;
         self.wide.clear();
+        self.small.clear();
         for r in 0..t.len() {
             if t.kinds[r].is_prop() {
                 let h = t.handle(r);
@@ -703,6 +713,10 @@ impl Pickups {
 
     /// How far the Prop `h` of these properties may be reached from.
     fn reach_of(&mut self, h: Handle, p: &Map) {
+        self.small.retain(|s| *s != h);
+        if p.get("collect_type").and_then(Value::as_str) == Some(SML_HEALTH) {
+            self.small.push(h);
+        }
         let reach = interaction_reach(p);
         if reach > DEFAULT_CARRY_REACH {
             self.wide.push((h, reach));
@@ -762,6 +776,7 @@ impl Pickups {
                 self.props.retain(|h| !gone.contains(h));
             }
             self.wide.retain(|w| !gone.contains(&w.0));
+            self.small.retain(|s| !gone.contains(s));
             let far = self.wide.iter().map(|w| w.1);
             self.max_reach = far.fold(DEFAULT_CARRY_REACH, f64::max);
         }
@@ -819,6 +834,12 @@ impl Pickups {
         (&self.respawn_timers, &self.respawn_fades)
     }
 
+    /// The monsters with more health than they began with, by Sml health, and
+    /// how long until the next point of it goes, for a save.
+    pub fn over(&self) -> &[(Handle, f64)] {
+        &self.over
+    }
+
     /// A saved game was put back: what is collected is what the Props say
     /// now, with the save's waits and fades. Python keeps the session's own
     /// sets, so an item collected before the save stays an item to collect
@@ -829,8 +850,12 @@ impl Pickups {
         world: &World,
         waits: Vec<(Handle, f64)>,
         fades: Vec<(Handle, f64)>,
+        over: Vec<(Handle, f64)>,
     ) {
         self.rebuild(world);
+        let within = |(h, left): (Handle, f64)| (h, left.clamp(0.0, RUNS_DOWN));
+        self.over = over.into_iter().map(within).collect();
+        self.ran_down.clear();
         let t = &world.things;
         let taken = |h: &Handle| {
             t.row(*h)
@@ -934,6 +959,16 @@ impl Pickups {
         } else {
             std::mem::take(&mut cx.gameplay.state.drop_requested)
         };
+        self.ran_down.clear();
+        for (place, p) in cx.parts.players.iter_mut().enumerate() {
+            let had = p.vitals.health.ceil();
+            p.vitals.run_down(delta);
+            let gone = had - p.vitals.health.ceil();
+            if gone > 0.0 {
+                self.ran_down.push((Whose::Player(place), gone as i64));
+            }
+        }
+        self.monsters_run_down(cx, delta);
         for place in 0..cx.parts.players.len() {
             cx.parts.players.act_as(place);
             self.tick_hands(cx, delta, &dropped);
@@ -1031,6 +1066,7 @@ impl Pickups {
                 || !collectable(p)
                 || !for_players(p)
                 || !activation_by_use(p, &cx.parts.players.arms)
+                || no_use_for(p, cx.parts.players)
             {
                 continue;
             }
@@ -1072,7 +1108,11 @@ impl Pickups {
                     None => "health".to_string(),
                     Some(v) => fio_logic::pystr::py_str(v),
                 };
-                py_title(&kind.replace('_', " "))
+                match kind.as_str() {
+                    "health" => "Med health".to_string(),
+                    SML_HEALTH => "Sml health".to_string(),
+                    kind => py_title(&kind.replace('_', " ")),
+                }
             }
         };
         let it = &mut cx.parts.players.hud;
@@ -1085,18 +1125,22 @@ impl Pickups {
     /// `_collect(prop)`: false (and nothing happens) if it gives nothing.
     fn collect(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
         let Some(p) = cx.props(h) else { return false };
+        if no_use_for(p, cx.parts.players) {
+            return false;
+        }
         let kind = match p.get("collect_type") {
             None => Some("health"),
             Some(v) => v.as_str(),
         };
-        let value = match p.get("collect_value") {
-            None => 25,
-            Some(v) => py_int(v).unwrap_or(25),
-        };
+        let value = value_of(p);
         // A pickup item's definition says whether it comes back.
         let mut item_respawn: Option<(bool, f64)> = None;
         match kind {
             Some("health") => give_health(&mut cx.parts.players.vitals, value as f64),
+            Some(SML_HEALTH) => {
+                let gives = sml_gives(p) as f64;
+                cx.parts.players.vitals.sml_health(gives);
+            }
             Some("key") => {
                 let name = match p.get("collect_key_name") {
                     Some(v) if v.truthy() => Some(fio_logic::pystr::py_str(v)),
@@ -1199,6 +1243,7 @@ impl Pickups {
         monsters: &mut crate::monsters::Monsters,
     ) {
         use fio_ai::{inventory, supplies};
+        self.monsters_take_small(cx, &mut monsters.ai);
         let mut found = std::mem::take(&mut self.found);
         let mut reaching = std::mem::take(&mut monsters.ai.reaching);
         let count = |ai: &mut fio_ai::MonsterAi, cx: &mut Cx<'_>| {
@@ -1306,6 +1351,76 @@ impl Pickups {
         reaching.clear();
         monsters.ai.reaching = reaching;
         self.found = found;
+    }
+
+    /// The monsters set to collect health take the Sml health they pass, whole
+    /// or not, up to [`OVER_MAX`]. (They go looking for the other kind only.)
+    fn monsters_take_small(&mut self, cx: &mut Cx<'_>, ai: &mut fio_ai::MonsterAi) {
+        const REACH: f64 = MONSTER_COLLECT_REACH;
+        for i in 0..self.small.len() {
+            let h = self.small[i];
+            let Some(gives) = small_for_monsters(cx, h) else {
+                continue;
+            };
+            let Some([x, y, z]) = cx.pos(h) else { continue };
+            let near = ai.bodies_in(cx.parts.world, [x - REACH, z - REACH], [x + REACH, z + REACH]);
+            for b in near {
+                let m = b.monster;
+                let stock = ai.stock(cx.parts.world, m);
+                let Some(at) = cx.pos(m) else { continue };
+                let up = ((y - at[1]).abs() - stock.tall() / 2.0).max(0.0);
+                let has = stock.health();
+                if !stock.takes_health()
+                    || has <= 0
+                    || !ai.about(cx.parts.world, m)
+                    || length([x - at[0], up, z - at[2]]) > REACH
+                {
+                    continue;
+                }
+                let full = cx.parts.writes.began(m, (has, stock.ammo())).0;
+                let top = (full as f64 * OVER_MAX + 1e-6) as i64;
+                if has >= top {
+                    continue;
+                }
+                let now = has.saturating_add(gives).min(top);
+                cx.set(m, "health", Value::Int(now));
+                self.over.retain(|o| o.0 != m);
+                if now > full {
+                    self.over.push((m, RUNS_DOWN));
+                }
+                self.take_in(cx, h, Taker::Monster(m));
+                self.taken(cx, h, None, Some(m));
+                cx.fire_by(m, "OnPickup", Some(&now.to_string()), None);
+                break;
+            }
+        }
+    }
+
+    /// What Sml health gave them over what they began with goes again. (Of one
+    /// that is parked it waits, as all of it does.)
+    fn monsters_run_down(&mut self, cx: &mut Cx<'_>, delta: f64) {
+        let mut over = std::mem::take(&mut self.over);
+        over.retain_mut(|(m, left)| {
+            let world = &*cx.parts.world;
+            let Some(r) = world.things.row(*m) else {
+                return false;
+            };
+            if world.things.is_parked(r) {
+                return true;
+            }
+            let has = fio_ai::supplies::health(&world.things.props[r]);
+            let full = cx.parts.writes.began_with(world, *m).0;
+            let gone = match has > full {
+                true => runs_down(left, delta).min(has - full),
+                false => return false,
+            };
+            if gone > 0 {
+                cx.set(*m, "health", Value::Int(has - gone));
+                self.ran_down.push((Whose::Monster(*m), gone));
+            }
+            has - gone > full
+        });
+        self.over = over;
     }
 
     /// The nearest pickup within `range` of `at` a monster could use
@@ -2251,7 +2366,7 @@ fn goes_in(p: &Map) -> bool {
         || is("render_mode", "billboard") == Some("billboard")
             && matches!(
                 is("collect_type", "health"),
-                Some("item" | "ammo" | "rockets" | "health")
+                Some("item" | "ammo" | "rockets" | "health" | SML_HEALTH)
             )
 }
 
@@ -2281,6 +2396,46 @@ fn for_players(p: &Map) -> bool {
     p.get("collect_by").and_then(Value::as_str) != Some("monsters")
 }
 
+/// What a Sml health gives.
+fn sml_gives(p: &Map) -> i64 {
+    let value = p.get("collect_value").and_then(py_int);
+    value.unwrap_or(SML_HEALTH_GIVES).max(0)
+}
+
+/// What Sml health `h` gives, if it is there for monsters to walk over.
+fn small_for_monsters(cx: &Cx<'_>, h: Handle) -> Option<i64> {
+    let p = cx.props(h)?;
+    let theirs = p.get("collect_by").and_then(Value::as_str) != Some("players");
+    let there = !cx.is_disabled(h)
+        && collectable(p)
+        && theirs
+        && !activation_by_use(p, &cx.parts.players.arms)
+        && !in_hands(cx.parts.players, ObjectRef::Thing(h));
+    there.then(|| sml_gives(p))
+}
+
+/// Health that this player leaves lying: Sml health with no room for any more,
+/// the other kind when they are over their maximum already.
+fn no_use_for(p: &Map, player: &PlayerSlot) -> bool {
+    let v = &player.vitals;
+    let over = v.health > v.max_health;
+    match p.get("collect_type").map_or(Some("health"), Value::as_str) {
+        Some(SML_HEALTH) => v.health <= 0.0 || v.health >= v.max_health * OVER_MAX,
+        Some("health") => over && value_of(p) >= 0,
+        Some("item") if over => {
+            let pickup = item_of(p, &player.arms).and_then(|i| i.pickup.as_ref());
+            pickup.is_some_and(|i| i.effect == Effect::Health && i.amount >= 0)
+        }
+        _ => false,
+    }
+}
+
+/// `collect_value`.
+fn value_of(p: &Map) -> i64 {
+    p.get("collect_value")
+        .map_or(25, |v| py_int(v).unwrap_or(25))
+}
+
 /// What a monster can use a pickup for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Supply {
@@ -2303,10 +2458,7 @@ fn supply_of(world: &World, h: Handle, arms: &Arms) -> Option<Supply> {
     if !collectable(p) || !theirs || activation_by_use(p, arms) {
         return None;
     }
-    let value = || {
-        p.get("collect_value")
-            .map_or(25, |v| py_int(v).unwrap_or(25))
-    };
+    let value = || value_of(p);
     let weapon = |item: &Item| {
         let w = item.weapon.as_ref().filter(|w| w.fires())?;
         Some(Supply::Weapon(item.id(), w.ammo))
@@ -2423,9 +2575,13 @@ fn drop_half(p: &Map) -> f64 {
     }
 }
 
-/// `_give_health(amount)`.
+/// `_give_health(amount)`. Who is over the maximum loses nothing by it.
 fn give_health(vitals: &mut Vitals, amount: f64) {
-    vitals.health = PLAYER_MAX_HEALTH.min(vitals.health + amount);
+    let top = match amount >= 0.0 {
+        true => PLAYER_MAX_HEALTH.max(vitals.health),
+        false => PLAYER_MAX_HEALTH,
+    };
+    vitals.health = top.min(vitals.health + amount);
 }
 
 /// What the console's `give` hands the acting player (Rust only), as a
@@ -2438,6 +2594,9 @@ pub(crate) fn give(cx: &mut Cx<'_>, what: &str, amount: i64) -> Result<(), Strin
     }
     match what {
         "health" => give_health(&mut player.vitals, amount.max(0) as f64),
+        SML_HEALTH => {
+            player.vitals.sml_health(amount as f64);
+        }
         "ammo" => give_ammo(&mut player.arms, amount),
         "rockets" => give_rockets(&mut player.arms, amount),
         "armour" | "armor" => {
@@ -2450,7 +2609,7 @@ pub(crate) fn give(cx: &mut Cx<'_>, what: &str, amount: i64) -> Result<(), Strin
             }
             let Some(slot) = crate::items::slot_of(what) else {
                 return Err(format!(
-                    "'{what}' is not health, ammo, rockets, armour, key <name> or an item ({})",
+                    "'{what}' is not health, sml_health, ammo, rockets, armour, key <name> or an item ({})",
                     crate::items::ITEM_IDS.join(", ")
                 ));
             };

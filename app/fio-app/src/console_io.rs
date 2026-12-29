@@ -260,10 +260,14 @@ impl App {
         match kind.as_str() {
             "prop" => {
                 if parts.len() < 2 {
-                    return self.log("Error", "Usage: spawn prop <health|ammo|rockets|gun1|gun2|gun3|custom1|custom2|key> [value]");
+                    return self.log("Error", "Usage: spawn prop <health|sml_health|ammo|rockets|gun1|gun2|gun3|custom1|custom2|key> [value]");
                 }
                 let item = parts[1];
-                let value = parts.get(2).copied().unwrap_or(if item == "rockets" { "3" } else { "25" });
+                let value = parts.get(2).copied().unwrap_or(match item {
+                    "rockets" => "3",
+                    "sml_health" => "5",
+                    _ => "25",
+                });
                 let collect_type = if fio_sim::items::ITEM_IDS.contains(&item) { "item" } else { item };
                 let mut ctor = Map::new();
                 ctor.insert("carry_enabled", Value::Bool(false));
@@ -281,6 +285,9 @@ impl App {
                     }
                     "health" => {
                         props.insert("sprite_path", str_("assets/sprites/health.png"));
+                    }
+                    "sml_health" => {
+                        props.insert("sprite_path", str_(fio_entities::prop::SML_HEALTH_SPRITE));
                     }
                     "ammo" => {
                         props.insert("sprite_path", str_(fio_entities::prop::AMMO_SPRITE));

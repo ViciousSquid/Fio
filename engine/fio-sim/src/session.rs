@@ -2239,6 +2239,9 @@ impl PlaySession {
             self.pickups.tick(&mut cx, TICK_DT);
             self.pickups.monsters_take(&mut cx, &mut self.monsters);
         }
+        for (who, n) in self.pickups.ran_down.drain(..) {
+            self.hurt_numbers.no_hit(who, n);
+        }
         let monsters = self.monsters.handles();
         let players = self.players.iter().map(|p| p.vitals.health);
         self.hurt_numbers.tick(world, monsters, players, TICK_DT);

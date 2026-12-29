@@ -42,7 +42,7 @@ Settings. In a match for teams they also call out the flags, the points and the 
 
 ## Health, dying and coming back
 
-- Everybody has **100 health**, and never more.
+- Everybody has **100 health**. Only Sml health takes you over it, up to 120. Then you lose 1 a second until you are back at 100, from 1 second after the last one you took.
 - You begin with a **pistol**, or with your **mouth** if you are a flyer. What you had picked up is gone when you die.
 - **You come back** when you click, or by yourself after 30 seconds. Until then the camera follows your killer.
 - **Bots come back** after 3 seconds.
@@ -77,7 +77,8 @@ You are a flyer when you choose a flying character, or play one of the two flyin
 
 | Pickup | Gives | Back after |
 | :--- | :--- | :--- |
-| **Health** | 50 health, up to 100 | 20 seconds |
+| **Med health** | 50 health, up to 100. Left lying while you are over 100 | 20 seconds |
+| **Sml health** | 5 health, up to 120. No arena has any yet | 20 seconds |
 | **Shells** | 8 | 20 seconds |
 | **Rockets** | 3 | 20 seconds |
 | **Shotgun** | The shotgun and 8 shells | 8 seconds |
