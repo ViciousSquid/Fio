@@ -5014,7 +5014,7 @@ pub fn thing_before(kind: &str) -> &'static [Field] {
                 label: "Stops other music",
                 default: false,
                 invert: false,
-                tip: "The music of the game comes to its end where you hear this Speaker. It begins again 1.5 seconds after you have left.\nAttached to a lift, it does so for whoever stands in the lift; with the box below ticked too, already as the doors open. A sound file whose name begins with \"elevator\" does both by itself. Needs Looping.\nExample: elevator music in a map with a song of its own.",
+                tip: "The music of the game fades out where you hear this Speaker. It fades in again 1.5 seconds after you have left.\nAttached to a lift, the music ends at once for whoever stands in the lift; with the box below ticked too, already as the doors open. A sound file whose name begins with \"elevator\" does both by itself. Needs Looping.\nExample: elevator music in a map with a song of its own.",
             },
             Field::Check {
                 key: "walls_block",

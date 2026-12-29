@@ -43,6 +43,10 @@ pub struct GameAudio {
     /// there.
     clock: f64,
     left: f64,
+    /// Whether that is an area and no lift: there the music fades out, and in
+    /// again afterwards; so much of it is left, 0 to 1.
+    area: bool,
+    level: f64,
     /// Whether a lift goes with a listener in it, and the music has died away
     /// for that.
     going: bool,
@@ -313,6 +317,10 @@ const MUSIC: u64 = 1 << 60;
 /// in seconds: nobody can have songs begin over and over at a doorway.
 const AWAY: f64 = 1.5;
 
+/// How long the music takes to fade out in an area with sound of its own, and
+/// to come back afterwards, in seconds.
+const FADES: f64 = 2.0;
+
 /// Where whoever has a voice is drawn.
 fn voices<'a>(s: &'a PlaySession, world: &World) -> Vec<(Whose, &'a str, [f64; 3])> {
     let place = |who: Whose| match who {
@@ -439,6 +447,8 @@ impl GameAudio {
             hushed: false,
             clock: 0.0,
             left: 0.0,
+            area: false,
+            level: 1.0,
             going: false,
             faded: false,
             song: None,
@@ -480,18 +490,18 @@ impl GameAudio {
         listeners: &[Listener],
     ) {
         let (mut flying, mut along) = (Vec::new(), Vec::new());
-        let mut music = None;
+        let (mut music, mut passed) = (None, 0.0);
         if let Some(s) = session {
             music = Some(s.music.clone());
             s.drain_sounds(&mut self.queue);
             place(&mut self.queue, &s.motion);
             flying = rockets(s);
             along = voices(s, world);
-            let passed = (s.clock - self.clock).clamp(0.0, 0.1);
+            passed = (s.clock - self.clock).clamp(0.0, 0.1);
             self.clock = s.clock;
             let v = fio_math::Vec3::from_array;
             let clear = |a: [f32; 3], b: [f32; 3]| s.grid.has_line_of_sight(v(a), v(b), true);
-            let (mut alone, mut going) = (false, false);
+            let (mut alone, mut going, mut in_lift) = (false, false, false);
             for room in &mut self.rooms {
                 let owner = owner_key(Owner::Thing(room.speaker));
                 let Some(r) = world.things.row(room.speaker) else {
@@ -515,6 +525,7 @@ impl GameAudio {
                 // (One that is silent stops nothing.)
                 if room.alone && self.view.plays(owner) {
                     alone |= heard;
+                    in_lift |= heard && room.car.is_some();
                     going |= aboard;
                 }
                 if room.walls {
@@ -532,12 +543,15 @@ impl GameAudio {
             self.left = if alone { 0.0 } else { self.left + passed };
             self.hushed = alone || (self.hushed && self.left < AWAY);
             self.going = going;
+            if alone {
+                self.area = !in_lift;
+            }
         }
         let mut requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
         self.engines.follow(&flying, &mut requests);
         self.voices.follow(&along, &mut requests);
         if let Some(music) = music {
-            self.play_music(music, &mut requests);
+            self.play_music(music, passed, &mut requests);
         }
         self.view.frame_at(requests, listeners);
     }
@@ -546,7 +560,8 @@ impl GameAudio {
     /// after it, it begins anew. It begins once it is loaded, which a long
     /// one does while the game goes on. There is never more than one: what is
     /// still heard of the last dies away as one begins, and as a lift goes.
-    fn play_music(&mut self, wanted: Option<(String, f64)>, out: &mut Vec<Request>) {
+    /// In an area with sound of its own it fades, `passed` seconds a call.
+    fn play_music(&mut self, wanted: Option<(String, f64)>, passed: f64, out: &mut Vec<Request>) {
         // (Minutes of it are tens of megabytes.)
         if let Some((file, _)) = &wanted {
             if self.song.as_ref() != Some(file) {
@@ -560,14 +575,27 @@ impl GameAudio {
             self.music = None;
         }
         self.faded = self.going;
-        let now = wanted.filter(|_| !self.hushed);
+        let was_level = self.level;
+        self.level = match (self.hushed, self.area) {
+            (true, true) if self.music.is_none() => 0.0,
+            (true, true) => (self.level - passed / FADES).max(0.0),
+            (true, false) => 1.0,
+            (false, _) => (self.level + passed / FADES).min(1.0),
+        };
+        let fading = self.hushed && self.area && self.level > 0.0;
+        let now = wanted.filter(|_| !self.hushed || fading);
+        if self.level != was_level {
+            if let Some((_, volume)) = &self.music {
+                self.view.set_volume(MUSIC, volume * self.level);
+            }
+        }
         if self.music == now {
             return;
         }
         if let (Some(was), Some(now)) = (&mut self.music, &now) {
             if was.0 == now.0 {
                 was.1 = now.1;
-                self.view.set_volume(MUSIC, now.1);
+                self.view.set_volume(MUSIC, now.1 * self.level);
                 return;
             }
         }
@@ -589,7 +617,7 @@ impl GameAudio {
         }
         out.push(Request::Play(Play {
             file: file.clone(),
-            volume,
+            volume: volume * self.level,
             looping: true,
             owner: Some(MUSIC),
             wanted_by: "music".into(),
@@ -615,7 +643,7 @@ impl GameAudio {
         self.engines.on.clear();
         self.voices.on.clear();
         self.music = None;
-        self.hushed = false;
+        (self.hushed, self.area, self.level) = (false, false, 1.0);
         (self.going, self.faded) = (false, false);
         self.rooms.iter_mut().for_each(|r| r.through = None);
         self.view.stop_all();
@@ -653,7 +681,7 @@ mod tests {
         let mut step = |hushed, going, wanted: &Option<(String, f64)>| {
             let mut out = Vec::new();
             (a.hushed, a.going) = (hushed, going);
-            a.play_music(wanted.clone(), &mut out);
+            a.play_music(wanted.clone(), 0.016, &mut out);
             let tell = |r: &Request| match r {
                 Request::Play(_) => 'p',
                 Request::Stop { .. } => 'e',
@@ -685,6 +713,39 @@ mod tests {
         assert_eq!(step(false, false, &song), "fp");
         assert_eq!(step(true, true, &None), "f");
         assert_eq!(step(false, false, &None), "");
+    }
+
+    /// An area with sound of its own: the music fades out as one goes in,
+    /// stays away until one has left, and fades in again.
+    #[test]
+    fn in_an_area_the_music_fades_out_and_comes_back_afterwards() {
+        let mut a = GameAudio::new(Path::new("."), false);
+        let song = Some(("music/a.ogg".to_string(), 0.5));
+        let mut step = |hushed, seconds: f64| {
+            let mut out = Vec::new();
+            (a.hushed, a.area) = (hushed, true);
+            for _ in 0..(seconds * 20.0).round() as usize {
+                a.play_music(song.clone(), 0.05, &mut out);
+            }
+            let begins = out.iter().filter(|r| matches!(r, Request::Play(_))).count();
+            let ends = out
+                .iter()
+                .filter(|r| matches!(r, Request::Stop { .. }))
+                .count();
+            (
+                begins,
+                ends,
+                (a.level * 100.0).round() as i32,
+                a.music().is_some(),
+            )
+        };
+        assert_eq!(step(false, 0.5), (1, 0, 100, true));
+        assert_eq!(step(true, 1.0), (0, 0, 50, true), "half way out");
+        assert_eq!(step(false, 0.5), (0, 0, 75, true), "back: the same song");
+        assert_eq!(step(true, 3.0), (0, 1, 0, false));
+        assert_eq!(step(true, 60.0), (0, 0, 0, false), "not while one is there");
+        assert_eq!(step(false, 1.0), (1, 0, 50, true), "outside: it fades in");
+        assert_eq!(step(false, 5.0), (0, 0, 100, true));
     }
 
     #[test]
