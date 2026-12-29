@@ -8,10 +8,8 @@
 
 This branch: 
 
-## (`fio-rs` folder)
 Complete rewrite of Fio in the Rust language 
 
-- Experimental work in progress
-- Currently loads maps and has collision
+- Stable work in progress
 
 > cargo run -p fio-app -- --map ../maps/Office_1970s.json
