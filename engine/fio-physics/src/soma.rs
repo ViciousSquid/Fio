@@ -569,42 +569,57 @@ impl Soma {
                 self.sy.push(self.rows.position[i][1]);
             }
         }
-        if self.found.is_empty() {
+        // (Through every floor it is sunk in: see `settle_among`.)
+        let mut all = Vec::new();
+        for _ in 0..api::LAYERS {
+            if self.found.is_empty() {
+                break;
+            }
+            // `_floor_tops`: the highest floor top at or below each centre.
+            let mut tops = grid.raycast_down_batch(&self.sx, &self.sz, &self.sy, PASS_PROPS);
+            if let Some(heights) = grid.terrain_heights(&self.sx, &self.sz) {
+                for k in 0..tops.len() {
+                    let t = if tops[k].is_finite() {
+                        tops[k]
+                    } else {
+                        f64::NEG_INFINITY
+                    };
+                    let h = heights[k];
+                    tops[k] = if h.is_finite() && h <= self.sy[k] {
+                        t.max(h)
+                    } else {
+                        t
+                    };
+                }
+            }
+            let mut lifted = 0;
+            for k in 0..self.found.len() {
+                let i = self.found[k];
+                let floor = if tops[k].is_nan() {
+                    f64::NEG_INFINITY
+                } else {
+                    tops[k]
+                };
+                let bottom = self.sy[k] - self.reach_down(i);
+                if floor > bottom && floor <= self.sy[k] {
+                    self.rows.position[i][1] += floor - bottom;
+                    all.push(i);
+                    self.found[lifted] = i;
+                    lifted += 1;
+                }
+            }
+            self.found.truncate(lifted);
+            for (c, l) in [(0, &mut self.sx), (1, &mut self.sy), (2, &mut self.sz)] {
+                l.clear();
+                l.extend(self.found.iter().map(|&i| self.rows.position[i][c]));
+            }
+        }
+        all.sort_unstable();
+        all.dedup();
+        if all.is_empty() {
             return;
         }
-        // `_floor_tops`: the highest floor top at or below each centre.
-        let mut tops = grid.raycast_down_batch(&self.sx, &self.sz, &self.sy, PASS_PROPS);
-        if let Some(heights) = grid.terrain_heights(&self.sx, &self.sz) {
-            for k in 0..tops.len() {
-                let t = if tops[k].is_finite() {
-                    tops[k]
-                } else {
-                    f64::NEG_INFINITY
-                };
-                let h = heights[k];
-                tops[k] = if h.is_finite() && h <= self.sy[k] {
-                    t.max(h)
-                } else {
-                    t
-                };
-            }
-        }
-        let mut lifted = 0;
-        for k in 0..self.found.len() {
-            let i = self.found[k];
-            let floor = if tops[k].is_nan() {
-                f64::NEG_INFINITY
-            } else {
-                tops[k]
-            };
-            let bottom = self.sy[k] - self.reach_down(i);
-            if floor > bottom && floor <= self.sy[k] {
-                self.rows.position[i][1] += floor - bottom;
-                self.found[lifted] = i;
-                lifted += 1;
-            }
-        }
-        self.found.truncate(lifted);
+        self.found = all;
         let rows = std::mem::take(&mut self.found);
         self.sync(&rows, |_| (true, true), writes);
         self.found = rows;

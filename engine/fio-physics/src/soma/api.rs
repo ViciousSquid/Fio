@@ -47,6 +47,8 @@ pub const PUSH_HIGH_SPEED: f64 = 300.0;
 pub const DEFAULT_TIME_SCALE: f64 = 1.0;
 
 const UP: [f64; 3] = [0.0, 1.0, 0.0];
+/// So many floors, one on another, a body is lifted through at most.
+pub(super) const LAYERS: usize = 4;
 
 /// The console's controls besides `gravity` and `time_scale`
 /// (`friction_scale`, `damping_scale`, `sleep_enabled`).
@@ -564,10 +566,31 @@ impl Soma {
             self.found = found;
             return;
         }
+        // Lifted onto a floor, one may be sunk in the next that lies on it (a
+        // mat on a desk): on until it stands free, or it would be lifted
+        // again whenever it wakes.
+        let (mut all, mut left) = (Vec::new(), found.clone());
+        for _ in 0..LAYERS {
+            self.lift(grid, &mut left);
+            if left.is_empty() {
+                break;
+            }
+            all.extend(left.iter().copied());
+        }
+        all.sort_unstable();
+        all.dedup();
+        found.clone_from(&all);
+        self.sync(&found, |_| (true, true), writes);
+        self.found = found;
+    }
+
+    /// Each of `rows` that is sunk into the highest floor at or below its
+    /// centre is lifted onto it; those that were not are taken out.
+    fn lift(&mut self, grid: &SpatialGrid, rows: &mut Vec<usize>) {
         self.sx.clear();
         self.sz.clear();
         self.sy.clear();
-        for &i in &found {
+        for &i in rows.iter() {
             let p = self.rows.position[i];
             self.sx.push(p[0]);
             self.sz.push(p[2]);
@@ -589,21 +612,19 @@ impl Soma {
             }
         }
         let mut lifted = 0;
-        for k in 0..found.len() {
-            let i = found[k];
+        for k in 0..rows.len() {
+            let i = rows[k];
             let rotation = rigid::qmat(self.rows.orientation[i]);
             let bottom = self.sy[k]
                 - rigid::pairs::extent_np(self.rows.kind[i], self.rows.half[i], &rotation, UP);
             let floor = tops[k];
             if floor > bottom && floor <= self.sy[k] {
                 self.rows.position[i][1] += floor - bottom;
-                found[lifted] = i;
+                rows[lifted] = i;
                 lifted += 1;
             }
         }
-        found.truncate(lifted);
-        self.sync(&found, |_| (true, true), writes);
-        self.found = found;
+        rows.truncate(lifted);
     }
 
     /// `prepare()` as Play start makes it (`_wake_floating_near_bodies()`

@@ -287,7 +287,7 @@ const APART: [(&str, &str); 6] = [
 ];
 /// The sky cycle writes its lights as their value drifts far enough: a
 /// restore writes them at once, so that they are nearer than they were.
-const DAYLIGHT: [&str; 2] = ["conference_room", "Office_1970s_unfinished"];
+const DAYLIGHT: [&str; 3] = ["conference_room", "Office_1970s_unfinished", "library"];
 /// Too big to compare tick by tick, or without a player start.
 const SKIPPED: [&str; 3] = ["Office_1970s", "Glass_Test", "Light_Test"];
 
