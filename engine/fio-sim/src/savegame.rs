@@ -894,6 +894,16 @@ impl PlaySession {
         if since != 0.0 {
             out.insert("since_step", Value::Float(since));
         }
+        // Bodies come back from afar that are yet to be set onto what they
+        // stand on: that waits until a player is near.
+        let soma = &self.props.soma;
+        let waiting = (self.props.things.iter().zip(&soma.pending_settle)).filter(|(_, w)| **w);
+        let waiting: Vec<Value> = waiting
+            .map(|(&h, _)| Value::Str(thing_id(world, h)))
+            .collect();
+        if !waiting.is_empty() {
+            out.insert("to_settle", Value::Array(waiting));
+        }
         // (As text: an `Int` ends at half of them.)
         let word = |n: u64| Value::Str(n.to_string());
         let random = [
@@ -1649,6 +1659,18 @@ impl PlaySession {
         self.restore_navigation(world, object(rust, "navigation"));
         let since = rust.get("since_step").and_then(Value::as_f64);
         self.props.soma.set_since_step(since.unwrap_or(0.0));
+        let waiting = rust.get("to_settle").and_then(Value::as_array);
+        let waiting: std::collections::HashSet<&str> = (waiting.into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        if !waiting.is_empty() {
+            for (row, &h) in self.props.things.iter().enumerate() {
+                if waiting.contains(thing_id(world, h).as_str()) {
+                    self.props.soma.pending_settle[row] = true;
+                    self.props.soma.settle_due = true;
+                }
+            }
+        }
         let io = &mut self.gameplay.io;
         if let Some(random) = object(rust, "random") {
             let word = |k: &str| random.get(k).and_then(Value::as_str)?.parse().ok();
