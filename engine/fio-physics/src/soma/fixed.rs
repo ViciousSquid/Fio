@@ -82,7 +82,11 @@ impl Soma {
 
     pub fn set_since_step(&mut self, since: f64) {
         let dt = Self::FIXED_DT;
-        self.accumulator = if (0.0..dt).contains(&since) { since } else { 0.0 };
+        self.accumulator = if (0.0..dt).contains(&since) {
+            since
+        } else {
+            0.0
+        };
         self.interpolation_alpha = (self.accumulator / dt).min(1.0);
     }
 
