@@ -272,6 +272,9 @@ pub enum Field {
     Font,
     /// A PlayerStart's "Start: Primary" box (`_build_player_start_primary`).
     StartPrimary,
+    /// The primary PlayerStart's Play with: the game the map is made for, and
+    /// what of it can be chosen (`play_with.rs`).
+    PlayWith,
     /// The primary PlayerStart's Sky image: None, Clouds, Space or a
     /// custom panorama (`_build_player_start_sky_image`).
     SkyImage,
@@ -2720,6 +2723,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::KeyValue => out.extend(["store_name", "persistent", "capacity", "initial_data"]),
             Field::SpawnFire | Field::SpawnMonster => out.push(SPAWNED),
             Field::StartPrimary => out.push("primary"),
+            Field::PlayWith => out.push("play_with"),
             Field::SkyImage => out.push("sky_image"),
             Field::SkyCycle => out.push("sky_cycle"),
             Field::HdSky => out.extend(fio_sim::hd_sky::FIELDS.iter().map(|f| f.key)),
@@ -3156,6 +3160,7 @@ pub const PLAYER_START: &[Field] = &[
         tip: "The weapon the player is given, with its ammunition, on spawning at this PlayerStart.",
     },
     // Only on the primary start (settled: the one with `primary` set).
+    Field::When { cond: Cond::On("primary", false), fields: &[Field::PlayWith] },
     Field::When {
         cond: Cond::On("primary", false),
         fields: &[Field::Text {

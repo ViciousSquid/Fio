@@ -677,8 +677,39 @@ impl App {
         }
     }
 
+    /// `PLAY without Multiplayer`, for the Debug menu: none, where Play does
+    /// just that.
+    pub(super) fn alone_label(&self) -> Option<String> {
+        let m = self.own_match.shown.as_ref().filter(|_| !self.playing())?;
+        Some(format!("PLAY without {}", m.offer.title()))
+    }
+
+    /// Beside Play, on a map that is played in a package's game: the map by
+    /// itself. What is left of `r` for Play.
+    fn alone_button(&mut self, ui: &mut egui::Ui, r: Rect) -> Rect {
+        let Some(m) = self.own_match.shown.as_ref().filter(|_| !self.playing()) else { return r };
+        let name = m.offer.title();
+        let font = egui::FontId::proportional(14.0);
+        let fits = |text: &str| {
+            let text = ui.painter().layout_no_wrap(text.into(), font.clone(), Color32::WHITE);
+            (text.size().x + 24.0 + GAP + PLAY_LEAST <= r.width()).then_some(text)
+        };
+        // (In a narrow window the Debug menu has it.)
+        let Some(text) = fits(&format!("Play without {name}")).or_else(|| fits("Just the map")) else { return r };
+        let mine = Rect::from_min_max(pos2((r.right() - text.size().x - 24.0).round(), r.top()), r.max);
+        let resp = ui.interact(mine, egui::Id::NULL.with(egui::IdSalt::new("tool-play-alone")), Sense::click());
+        let q = crate::qt::p();
+        ui.painter().rect_filled(mine, 0.0, if resp.hovered() { q.field_hover } else { q.field });
+        ui.painter().galley(mine.center() - text.size() / 2.0, text, Color32::WHITE);
+        if resp.on_hover_text(format!("Play this map by itself, without {name} and its bots (Shift+F5)")).clicked() {
+            self.play_alone();
+        }
+        Rect::from_min_max(r.min, pos2(mine.left() - GAP, r.bottom()))
+    }
+
     /// Play (Stop, while it runs), filling `r` of the bottom bar.
     pub(super) fn play_button(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let r = self.alone_button(ui, r);
         const ICON: f32 = 20.0;
         const GAP: f32 = 6.0;
         let playing = self.playing();
@@ -700,6 +731,8 @@ impl App {
         ui.painter().galley(pos2(left + ICON + GAP, ty), galley, Color32::WHITE);
         let tip = if playing { "Stop and go back to editing (F5)" } else { "Drop in and play (F5)" };
         let tip = if self.nothing_open() { "Open a map to play (F5)" } else { tip };
+        let game = self.own_match.shown.as_ref().filter(|_| !playing).map(|m| format!("Begin a match on this map: {} (F5)", m.said()));
+        let tip = game.as_deref().unwrap_or(tip);
         if resp.on_hover_text(tip).clicked() {
             self.play_or_open();
         }

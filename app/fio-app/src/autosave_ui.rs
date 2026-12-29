@@ -80,12 +80,18 @@ impl App {
     /// user's unsaved work with it. So it is in the autosave file first,
     /// also when the periodic autosave is off.
     pub(crate) fn keep_work_from_code(&mut self) {
+        if let Some(home) = self.game_home() {
+            self.keep_work_from(&home);
+        }
+    }
+
+    pub(crate) fn keep_work_from(&mut self, home: &fio_app::game_code::Home) {
         let runs = self.ui.settings.prefs.run_game_code && self.has_unsaved_work();
         // (A scripted run leaves no files behind.)
         if !runs || self.untouched_generated() || self.opts.max_frames.is_some() {
             return;
         }
-        if self.game_home().is_none_or(|h| h.size().is_none()) {
+        if home.size().is_none() {
             return;
         }
         if let Some(path) = self.autosave_now() {

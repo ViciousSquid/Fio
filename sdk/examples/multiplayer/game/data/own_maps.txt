@@ -1,0 +1,18 @@
+# Fio reads this, so that a map of one's own can be played with this game from the editor: "Play with", on the
+# map's primary Player Start. Play then begins a match on it at once.
+#
+# kit: the map in maps/ that has what the game needs in a map.
+# rules: the data file that what is chosen is added to, each on a line: "mode flags".
+# always: a line that is added too, whatever is chosen.
+# choice: a rule, its name in the editor, and what it can be: a word and its name each. The first is the usual one.
+# number: a rule, its name, from where to where it goes, and the usual number.
+# named: how a map's name begins, and what is usual there. Such a map needs nothing set: it is played with this
+# game by itself. The longest beginning counts.
+kit     kit
+rules   match.txt
+always  menu no
+choice  mode Match: free Deathmatch, teams Team Deathmatch, flags Capture the Flag, flying Flying Deathmatch, flying_flags Flying CTF
+number  bots Bots: 0 to 8, 7
+named   DM_: mode free
+named   CTF_: mode flags
+named   CTF_Fortress: mode flying_flags

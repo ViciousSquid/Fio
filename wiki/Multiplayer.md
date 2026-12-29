@@ -6,6 +6,8 @@ Fio's first official extension: five kinds of match on six arenas, or on maps of
 
 **To play it:** open `packages/Multiplayer.fiopak`, or double-click it in the Asset Browser. **START**, choose the match, choose your character.
 
+**To play a map of your own:** open it in the editor and press **Play**. That is all, when its name begins with `DM_` (Deathmatch) or `CTF_` (Capture the Flag): the match begins at once, with 7 bots. For any other map, or another kind of match, set **Play with** on its [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#play-with). A map without flags is played as Team Deathmatch instead of Capture the Flag.
+
 > Playing one match together over the Internet is still to come. Play alone with bots, or two at one computer (**F9**).
 
 ## Arenas

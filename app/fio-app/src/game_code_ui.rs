@@ -55,7 +55,8 @@ impl App {
     /// compiled for a game that is no longer here goes.
     pub(crate) fn let_go_of_code(&mut self) {
         let home = self.game_home().filter(|h| self.ui.settings.prefs.run_game_code && h.size().is_some());
-        self.game_code.cache.keep_only(home.as_ref());
+        // (Nor what the next match on this map needs.)
+        self.game_code.cache.keep_only(home.as_ref().or(self.own_match.code.as_ref()));
         self.game_code.counted = None;
         if self.session.is_none() {
             self.game_code.data = None;
@@ -66,7 +67,7 @@ impl App {
     pub(crate) fn code_to_prepare(&self, source: &Source, then: &Then) -> Option<Home> {
         let plays = match then {
             Then::Open => false,
-            Then::Save(_) => true,
+            Then::Save(_) | Then::Match => true,
             Then::Package => !self.packages_open_in_editor(),
             Then::Level { .. } => self.playing(),
         };
@@ -146,6 +147,7 @@ impl App {
             None => home.data().map(|mut data| {
                 if let Home::Package(p) = &home {
                     data.say(crate::guest_map::LIST, || self.guests_listed(p));
+                    self.say_own_match(&mut data);
                 }
                 if !data.warnings.is_empty() {
                     let text = format!("The game's data: {} left out", data.warnings.len());

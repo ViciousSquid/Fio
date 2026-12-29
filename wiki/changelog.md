@@ -5,6 +5,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Play your map in Multiplayer, from the editor.** Call a map `DM_...` or `CTF_...`, press **Play**, and a match with 7 bots begins on it, unsaved changes and all. Stop brings the editor back as it was. **Play with**, on the primary Player Start, chooses another kind of match, another number of bots, or none of it. **Play without Multiplayer** is beside Play. Any game package can offer this
 - **Festoon lights.** Set a cable's **Appearance** to **Festoon** and glowing bulbs hang from it: warm white, coloured, or any one colour you pick. Tick **Gives light** and they light the place too. A whole string is drawn at once, and one soft light stands for about eleven bulbs, so long strings are cheap
 - **Fog no longer covers who stands before it.** Monsters, players, pickups and spit in front of a fog volume, or in it, get only the fog that is between you and them
 - **Blood and spit turn and travel with what they are on**: a fan's blade, a door, a lift. They stayed where they had landed

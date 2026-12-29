@@ -47,6 +47,8 @@ pub(crate) struct FormState {
     pub select: Option<String>,
     /// The page is the level's primary PlayerStart.
     pub primary_start: bool,
+    /// What its Play with offers.
+    pub play_with: crate::play_with::Page,
     /// The map's `hd_*` values (`hd_sky_properties_from_map`) and sky image,
     /// on the primary start's page; `None` elsewhere.
     pub hd_sky: Option<(Map, String)>,
@@ -1931,6 +1933,15 @@ fn row(
                 && !primary
             {
                 st.make_primary = true;
+            }
+        }
+        Field::PlayWith => {
+            if !st.primary_start {
+                return;
+            }
+            let said = forms::text_of(b, crate::play_with::KEY, "");
+            if let Some(to) = crate::play_with::rows(ui, enabled, &said, &st.play_with) {
+                put(st.thing, b, crate::play_with::KEY, Value::Str(to), refused);
             }
         }
         Field::SkyImage => {

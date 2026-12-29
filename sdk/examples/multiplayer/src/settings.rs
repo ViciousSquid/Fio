@@ -5,6 +5,9 @@ pub const RULES: &str = "match.txt";
 pub const ARENAS: &str = "arenas.txt";
 /// Empty: Fio puts the names of the player's own maps in it, one to a line.
 pub const OWN_MAPS: &str = "maps.txt";
+/// What Fio's editor offers for such a map, and what is usual for it by how its
+/// name begins.
+pub const BY_NAME: &str = "own_maps.txt";
 /// The bots each map has: the most there can be.
 pub const MOST_BOTS: usize = 8;
 /// The most players Fio has.
@@ -145,6 +148,9 @@ pub struct Arena {
     /// One of the player's own maps, which has nothing of ours: it is played
     /// with `maps/kit.json`.
     pub own: bool,
+    /// Its mode and bots are what it is best with: not one of the player's
+    /// own, unless its name says so ([`BY_NAME`]).
+    pub known: bool,
 }
 
 impl Arena {
@@ -254,6 +260,7 @@ pub fn arenas(text: &str) -> (Vec<Arena>, Vec<String>) {
                 only,
                 bots,
                 own: false,
+                known: true,
             })
         })();
         match read.filter(|a| !a.title.is_empty()) {
@@ -264,21 +271,60 @@ pub fn arenas(text: &str) -> (Vec<Arena>, Vec<String>) {
     (all, wrong)
 }
 
-/// The player's own maps, of which `text` has the names.
-pub fn own_maps(text: &str) -> impl Iterator<Item = Arena> + '_ {
+/// What `text` ([`BY_NAME`]) has as usual for maps by how their names begin:
+/// the beginning, the mode and the bots.
+fn by_name(text: &str) -> Vec<(&str, Mode, usize)> {
+    let rest = |line: &'static str| {
+        let split = |l| str::split_once(l, char::is_whitespace);
+        move |l| split(l).filter(|(what, _)| *what == line).map(|(_, rest)| rest.trim())
+    };
+    let numbers = lines(text).filter_map(rest("number"));
+    let mut bots = numbers.filter(|n| n.starts_with("bots "));
+    let bots = bots.next().and_then(|n| n.rsplit_once(',')?.1.trim().parse().ok());
+    let bots = bots.unwrap_or(4).min(MOST_BOTS);
+    let named = lines(text).filter_map(rest("named"));
+    let read = |l| {
+        let (start, usual) = str::split_once(l, ':')?;
+        let mut all = (start.trim(), Mode::Free, bots);
+        for (what, value) in usual.split(',').filter_map(|u| u.trim().split_once(' ')) {
+            match what {
+                "mode" => all.1 = Mode::of(value.trim())?,
+                "bots" => all.2 = value.trim().parse().ok().filter(|n| *n <= MOST_BOTS)?,
+                _ => {}
+            }
+        }
+        Some(all)
+    };
+    named.filter_map(read).collect()
+}
+
+/// The player's own maps, of which `text` has the names; `names` is what
+/// [`BY_NAME`] says.
+pub fn own_maps<'a>(text: &'a str, names: &'a str) -> impl Iterator<Item = Arena> + 'a {
+    let known = by_name(names);
     let title = |file: &str| {
         let words = file.replace(['_', '/'], " ");
         words.split_whitespace().collect::<Vec<_>>().join(" ")
     };
     let all = text.lines().filter(|l| !l.is_empty());
-    all.map(move |file| Arena {
-        file: file.into(),
-        title: title(file),
-        about: "From your maps folder".into(),
-        mode: Mode::Free,
-        only: false,
-        bots: 4,
-        own: true,
+    all.map(move |file| {
+        let begins = |start: &str| {
+            let had = file.get(..start.len());
+            had.is_some_and(|f| f.eq_ignore_ascii_case(start))
+        };
+        let fits = known.iter().filter(|(start, ..)| begins(start));
+        let usual = fits.max_by_key(|(start, ..)| start.len());
+        let (mode, bots) = usual.map_or((Mode::Free, 4), |k| (k.1, k.2));
+        Arena {
+            file: file.into(),
+            title: title(file),
+            about: "From your maps folder".into(),
+            mode,
+            only: false,
+            bots,
+            own: true,
+            known: usual.is_some(),
+        }
     })
 }
 
@@ -468,9 +514,9 @@ impl Settings {
         };
         self.arena = arena;
         // As many bots as it is best with. The mode stays: every arena in the
-        // menu can be played in it. (Nobody has said how many are best in a map of the
-        // player's own.)
-        if !to.own {
+        // menu can be played in it. (Of most maps of the player's own nobody has
+        // said how many are best.)
+        if to.known {
             self.bots = to.bots;
         }
     }
@@ -625,7 +671,7 @@ mod tests {
     fn every_row_is_set_to_all_it_shows_and_is_kept() {
         let mut shipped = shipped();
         // All that ships is seen at once; with the player's own, not all.
-        shipped.extend(own_maps("Mine\nYours"));
+        shipped.extend(own_maps("Mine\nYours", ""));
         let all = Settings {
             game: With::Local,
             mode: Mode::Teams,
@@ -704,7 +750,7 @@ mod tests {
         let mut arenas = shipped();
         arenas.retain(|a| !a.only);
         let first = arenas.len();
-        arenas.extend(own_maps("My hall\n_SHOWCASE\nold/key__test\n"));
+        arenas.extend(own_maps("My hall\n_SHOWCASE\nold/key__test\n", ""));
         let titles: Vec<_> = arenas[first..].iter().map(|a| &a.title[..]).collect();
         assert_eq!(titles, ["My hall", "SHOWCASE", "old key test"]);
         assert_eq!(arenas[first + 1].file, "_SHOWCASE");
@@ -718,6 +764,28 @@ mod tests {
         assert_eq!((s.arena, s.mode, s.bots), (first + 1, Mode::Teams, 7));
         s.set_row("Arena", 99, &arenas);
         assert_eq!(s.arena, first + 1);
+    }
+
+    /// A map whose name says what it is for brings its bots; so does the file
+    /// that ships.
+    #[test]
+    fn a_name_says_what_an_own_map_is_best_with() {
+        let names = include_str!("../game/data/own_maps.txt");
+        let of = |text| own_maps(text, names).map(|a| (a.mode, a.bots, a.known)).collect::<Vec<_>>();
+        let all = of("DM_Tower\nctf_x\nCTF_Fortress2\nHall\nDM");
+        let known = |mode| (mode, 7, true);
+        let not = (Mode::Free, 4, false);
+        assert_eq!(all, [known(Mode::Free), known(Mode::Flags), known(Mode::FlyingFlags), not, not]);
+        assert_eq!(by_name("number bots Bots: 0 to 8, 5\nnamed A_: mode teams, bots 2\nnamed B_\nnamed C_: mode x\nnamed D_:"),
+            [("A_", Mode::Teams, 2), ("D_", Mode::Free, 5)]);
+        let mut arenas = shipped();
+        let first = arenas.len();
+        arenas.extend(own_maps("DM_Tower\nHall", names));
+        let mut s = Settings { bots: 2, ..Settings::default() };
+        s.choose(first + 1, &arenas);
+        assert_eq!(s.bots, 2);
+        s.choose(first, &arenas);
+        assert_eq!((s.bots, s.mode), (7, Mode::Free));
     }
 
     /// Where everybody flies nobody can be somebody on foot, whatever they

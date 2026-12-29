@@ -13,6 +13,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `game/data/match.txt` | What a match is like until the menu says otherwise |
 | `game/data/arenas.txt` | The arenas of the menu, with what each is made for; `only` after the mode keeps an arena to that mode, as CTF Fortress to `flying_flags` |
 | `game/data/maps.txt` | Empty: Fio puts the names of the player's own maps in it |
+| `game/data/own_maps.txt` | What the editor offers for a map of the player's own, and how such maps' names begin ([below](#from-the-editor)) |
 | `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
 | `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
 | `assets/sprites/multiplayer` | The flags, the coins they are in the arena, Haste, Rage and their numbers |
@@ -92,6 +93,36 @@ All of them, with the numbers, are in [RULES.md](RULES.md).
 * The console does the same: `map MonsterTest with kit`.
 
 If the screens of the arenas change, change them in `maps/kit.json` as well.
+
+## From the editor
+
+A game can be played from the editor, in the map that is open there: **Play with**, on the map's primary Player Start. Fio knows nothing about
+any one game. A package offers itself with a data file, `game/data/own_maps.txt`. This one's:
+
+```text
+kit     kit
+rules   match.txt
+always  menu no
+choice  mode Match: free Deathmatch, teams Team Deathmatch, flags Capture the Flag, flying Flying Deathmatch, flying_flags Flying CTF
+number  bots Bots: 0 to 8, 7
+named   DM_: mode free
+named   CTF_: mode flags
+named   CTF_Fortress: mode flying_flags
+```
+
+| Line | What it says |
+|---|---|
+| `kit` | The map in `maps/` with what the game needs in a map. Without this line the package offers nothing |
+| `rules` | The data file that gets what is chosen, each on a line at its end, for that Play only: `mode flags` |
+| `always` | A line that it gets as well, whatever is chosen. `menu no` begins the match at once |
+| `choice` | A rule, its name in the editor, and after the colon what it can be: a word and its name each. The first is the usual one |
+| `number` | A rule, its name, from where to where it goes, and the usual number |
+| `named` | How a map's name begins, and what is usual there. Such a map is played with this game without any setting. The longest beginning counts |
+
+* Up to 8 of `choice` and `number` together. A line that says nothing is told in the console.
+* Fio puts the kit into the map as it is in the editor, as the console's `map <name> with kit` does with a file. A map that has all the kit's LogicStates by
+  their names was made for the game, as an arena or a copy of one: it gets nothing of the kit.
+* The menu here goes by the same file: `DM_Tower` in the player's `maps` folder is offered with 7 bots.
 
 ## An arena of one's own
 

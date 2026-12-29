@@ -18,7 +18,7 @@
 //! FILE.ppm` (with --frames: write the last frame), `--view-shot FILE.ppm`
 //! (with --frames: the 3D view's own target, no UI), `--mode NAME` (the
 //! View > Display: `"Solid Lit"`), `--select-brush ROW`,
-//! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
+//! `--play`, `--match` (that, in the game the map is for: `play_with.rs`), `--walk` (hold W in Play), `--ticks N` (no window: run N Play
 //! ticks and print the player's state), `--quality low|medium|high|ultra` and
 //! `--lighting simple|full` (this run only), `--parallax X` / `--lodbias X` (Advanced's parallax scale and
 //! texture LOD bias, this run only), `--hd-preset key=value,...` (Advanced's
@@ -112,6 +112,9 @@ mod game_input;
 mod game_input_tests;
 mod game_saves;
 mod guest_map;
+mod play_with;
+#[cfg(test)]
+mod play_with_tests;
 #[cfg(test)]
 mod guest_map_tests;
 #[cfg(test)]
@@ -318,6 +321,8 @@ pub(crate) struct App {
     /// The PlayerStart the next Play starts at (a level change's
     /// destination spawn; none: the map's primary).
     pub(crate) next_spawn: Option<String>,
+    /// The map is played in a package's game, if it is.
+    pub(crate) own_match: play_with::OwnMatch,
     /// The stores a level change takes along, for the Play that starts next.
     pub(crate) next_stores: Option<fio_sim::index::KeptStores>,
     /// The LogicState values as Stop left them, when it does not restore the
@@ -967,8 +972,10 @@ impl App {
     pub(crate) fn play_or_open(&mut self) {
         if self.nothing_open() {
             self.ask_open();
-        } else if !self.wait_for_code() {
+        } else if self.playing() {
             self.toggle_play();
+        } else {
+            self.play_own();
         }
     }
 
@@ -1052,6 +1059,7 @@ impl App {
             self.persistence_from_play(lasting);
             self.persistent = None;
             self.memory_from_play(said);
+            self.own_match_over();
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
         } else {
@@ -2537,6 +2545,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         dice: Default::default(),
         root,
         next_spawn: None,
+        own_match: Default::default(),
         next_stores: None,
         persistent: None,
         stores: Default::default(),
@@ -2668,6 +2677,7 @@ fn main() {
     let mut walk = false;
     let mut path: Option<walk_path::WalkPath> = None;
     let mut play = false;
+    let mut in_game = false;
     let mut kiosk = false;
     let mut blood_demo: Option<usize> = None;
     let mut screenshot = None;
@@ -2888,6 +2898,8 @@ fn main() {
                 w.log = Some(std::fs::File::create(&to).expect("--path-log"));
             }
             "--play" => play = true,
+            // Play as the Play button does it: in the game the map is for.
+            "--match" => (play, in_game) = (true, true),
             // Straight into kiosk mode, as a shipped game starts.
             "--kiosk" => kiosk = true,
             "--blood-demo" => blood_demo = Some(3),
@@ -3217,6 +3229,7 @@ fn main() {
         })),
         root,
         next_spawn: None,
+        own_match: Default::default(),
         next_stores: None,
         persistent: None,
         stores: Default::default(),
@@ -3361,7 +3374,10 @@ fn main() {
         app.console_command(line, false);
     }
     if play {
-        app.toggle_play();
+        match in_game {
+            true => app.play_own(),
+            false => app.toggle_play(),
+        }
         // `--camera` in Play: the player there, looking that way.
         if let (Some(n), Some(s)) = (&camera, app.session.as_mut()) {
             s.players.body.pos = fio_math::Vec3::new(n[0], n[1], n[2]);

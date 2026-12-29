@@ -198,6 +198,9 @@ impl App {
         if let (ObjectRef::Thing(h), "logic_swap" | "logicswap") = (o, self.page.kind.as_str()) {
             self.swap_page(h);
         }
+        if self.page.form.primary_start {
+            self.page.form.play_with = self.play_with_page();
+        }
         self.page.form.previewing = self.ui.previews.of(o);
         // Only while a key door is on show: the first Prop that opens it.
         self.page.form.key = match o {

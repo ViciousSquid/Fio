@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use egui::{vec2, Color32, RichText};
 use fio_app::console::ToastLevel;
+use fio_app::game_code::Home;
 use fio_format::asset_archive;
 use fio_format::package_export::{self, Exported, Hooks, OwnGame, Progress};
 use fio_format::package_session::PackageSession;
@@ -283,6 +284,9 @@ impl App {
     /// The package a map just read belongs to is the one played; a map from
     /// the disk ends it.
     pub(crate) fn settle_package(&mut self, source: &Source) {
+        if !matches!((&self.own_match.code, source), (Some(Home::Package(a)), Source::Package(b, _) | Source::Guest(b, _)) if Arc::ptr_eq(a, b)) {
+            self.own_match.code = None;
+        }
         self.saves.world = match source {
             Source::Package(_, member) => Some(member.clone()),
             Source::Guest(_, g) => Some(g.world()),

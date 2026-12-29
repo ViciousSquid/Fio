@@ -635,7 +635,13 @@ impl App {
             return;
         };
         self.ui.nav.stuck = self.ui.nav.stuck_in.get(&path).cloned().unwrap_or_default();
+        if let Some(nav) = self.editors_navigation() {
+            self.ui.nav.filed = nav.clone();
+            self.ed.navigation = nav;
+            return;
+        }
         let read = match self.saves.guest {
+            Some(ref g) if g.of_the_editor() => fio_nav::load(&self.root, &path),
             Some(_) => fio_nav::load_of_project(&self.root, &path),
             None => fio_nav::load(&self.root, &path),
         };

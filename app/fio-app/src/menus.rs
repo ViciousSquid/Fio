@@ -39,6 +39,7 @@ pub(super) enum A {
     RestoreLayout,
     ResetLayout,
     Play,
+    PlayAlone,
     DebugTables,
     MonsterDebug,
     BotDebug,
@@ -582,6 +583,7 @@ const TOOLS: &[Item] = &[
 
 const DEBUG: &[Item] = &[
     act("PLAY", "", A::Play, "Drop in and play, or stop the Play that is running (F5)"),
+    act("PLAY just this map", "", A::PlayAlone, "Play the map by itself, without the game and the bots it is made for (Shift+F5). What it is made for: Play with, on its primary Player Start"),
     Item::Sep,
     check("Sysmon (F3)", "", A::SysMon, "Frame times, GPU memory and what the 3D view draws"),
     check("Dice", "", A::Dice, "Roll dice, and see the rolls of the running map"),
@@ -857,6 +859,7 @@ impl App {
     fn dynamic_label(&self, a: A, label: &str) -> String {
         match a {
             A::Play if self.playing() => "STOP".into(),
+            A::PlayAlone => self.alone_label().unwrap_or(label.into()),
             _ => label.into(),
         }
     }
@@ -865,6 +868,7 @@ impl App {
         let playing = self.playing();
         match a {
             A::Todo => false,
+            A::PlayAlone => self.alone_label().is_some(),
             // (A map with no Big World Settings has none, and in Play it is
             // Play that streams.)
             A::EditorStreaming(_) => !playing && self.editor_stream.available(),
@@ -1020,6 +1024,7 @@ impl App {
             }
             A::ResetLayout => self.ui.dialog = Dialog::ResetLayout,
             A::Play => self.play_or_open(),
+            A::PlayAlone => self.play_alone(),
             A::DebugTables => self.ui.show_tables = true,
             A::MonsterDebug if self.ai_debug.monsters => self.hide_monster_debug(),
             A::MonsterDebug => self.show_monster_debug(None),
@@ -1114,6 +1119,10 @@ impl App {
         // The map is the editor's, which Play may have on its own thread:
         // the spare one left here has no changes to ask about.
         self.sim_home();
+        // (In a match it is put aside: back to it.)
+        if self.own_match.parked.is_some() {
+            self.toggle_play();
+        }
         // (Navigation its file does not hold is unsaved work as well: the
         // map may have been written when it could not be.)
         if self.ed.is_modified() || self.nav_unsaved() {

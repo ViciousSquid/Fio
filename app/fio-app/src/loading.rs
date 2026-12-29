@@ -35,7 +35,7 @@ impl Source {
         match self {
             Source::File(p) => fio_format::pack_maps::is_file(p),
             Source::Package(..) => true,
-            Source::Guest(_, g) => fio_format::pack_maps::is_file(&g.map),
+            Source::Guest(_, g) => g.of_the_editor() || fio_format::pack_maps::is_file(&g.map),
         }
     }
 
@@ -56,6 +56,8 @@ pub(crate) enum Then {
     Save(ReadSave),
     /// A game package's first map: it is played.
     Package,
+    /// The editor's map, for a match in a package's game (`play_with.rs`).
+    Match,
     /// A level change (`App::change_level`).
     Level {
         spawn: String,
@@ -81,8 +83,8 @@ pub(crate) const LONGEST: Duration = Duration::from_secs(60);
 /// Between two pictures of the panel.
 const BEAT: Duration = Duration::from_millis(33);
 
-fn read(source: &Source, root: &Path, say: impl Fn(String)) -> Read {
-    let ed = read_map(source, root, &say)?;
+fn read(source: &Source, level: Option<fio_json::Value>, root: &Path, say: impl Fn(String)) -> Read {
+    let ed = read_map(source, level, root, &say)?;
     // The models' GUI screens, which mean reading the models: of a Big World
     // map those round the start, where it will be seen from.
     let things = &ed.world.things;
@@ -116,13 +118,14 @@ pub(crate) fn warm_screens<'a>(
         .ok()
 }
 
-fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
+/// `level`: the editor's map, for a source that is that.
+fn read_map(source: &Source, level: Option<fio_json::Value>, root: &Path, say: &impl Fn(String)) -> Read {
     let registry = fio_editor::default_registry(Some(root));
     let cx = crate::new_context();
     let file = match source {
         Source::File(p) => Some(p),
-        Source::Guest(_, g) => Some(&g.map),
-        Source::Package(..) => None,
+        Source::Guest(_, g) if !g.of_the_editor() => Some(&g.map),
+        _ => None,
     };
     let size = match file {
         Some(p) => fio_format::pack_maps::size_and_time(p)
@@ -148,7 +151,7 @@ fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
             ed.take_mended(Some(ids));
             Ok(ed)
         }
-        Source::Guest(package, g) => g.read(package, root, |s| say(s.into())),
+        Source::Guest(package, g) => g.read(package, level, root, |s| say(s.into())),
     }
 }
 
@@ -285,8 +288,10 @@ impl App {
         }
         self.sim_home();
         let code = self.code_to_prepare(&source, &then);
+        let editors = matches!(&source, Source::Guest(_, g) if g.of_the_editor());
+        let level = editors.then(|| self.editors_level());
         if self.window.is_none() || self.opts.max_frames.is_some() {
-            let read = read(&source, &self.root, |_| {});
+            let read = read(&source, level, &self.root, |_| {});
             if let Some(home) = code.filter(|_| read.is_ok()) {
                 self.game_code.cache.prepare(&home);
             }
@@ -304,7 +309,7 @@ impl App {
         let spawned = std::thread::Builder::new()
             .name("fio-load".into())
             .spawn(move || {
-                let read = read(&from, &root, |s| *at.lock().unwrap() = s);
+                let read = read(&from, level, &root, |s| *at.lock().unwrap() = s);
                 if let Some(home) = code.filter(|_| read.is_ok()) {
                     *at.lock().unwrap() = "Preparing the game's code".into();
                     cache.prepare(&home);
@@ -395,6 +400,7 @@ impl App {
                 let name = source.name();
                 self.go_to_level(ed, Some(source), name, &spawn, from_game)
             }
+            Then::Match => self.own_match_read(ed, &source),
             Then::Open => {
                 self.take_up(ed, &source, true);
                 true
@@ -427,14 +433,18 @@ impl App {
         let held = self.saves.take_held();
         let two = self.session.as_ref().is_some_and(|s| s.players.len() > 1);
         let view = self.view_hold.take();
+        let same = self.match_goes_on(Some(source));
         if self.playing() {
-            self.toggle_play();
+            self.stop_to_go_to(Some(source));
         }
-        if !self.untouched_generated() {
+        if !same && !self.untouched_generated() {
             self.keep_unsaved_work();
         }
         self.take_up(ed, source, !save.by_map());
         self.play_save(save, true);
+        if !self.playing() {
+            self.own_match_over();
+        }
         if two && self.playing() {
             self.toggle_split_screen();
         }

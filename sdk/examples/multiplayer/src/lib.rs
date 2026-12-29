@@ -677,7 +677,8 @@ impl Multiplayer {
         wrong.extend(more);
         let mut arenas = arenas;
         let own = fio.data_text(settings::OWN_MAPS).unwrap_or_default();
-        arenas.extend(settings::own_maps(&own));
+        let names = fio.data_text(settings::BY_NAME).unwrap_or_default();
+        arenas.extend(settings::own_maps(&own, &names));
         self.rules[0] = Rules::default();
         for (n, file) in [rules::BRAIN, rules::RIVAL].into_iter().enumerate() {
             let said = fio.data_text(file).unwrap_or_default();

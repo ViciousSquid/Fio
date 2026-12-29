@@ -657,6 +657,15 @@ impl App {
             self.redo();
         }
         self.menu_shortcuts(ui);
+        // (Before Play's own key, which would take it for its own.)
+        let alone = menus::parse_key(&self.ui.settings.prefs.keys.play_mode)
+            .filter(|(m, _)| !m.shift && !self.playing() && !self.nothing_open())
+            .is_some_and(|(m, key)| {
+                ui.input_mut(|i| i.consume_key(m | Modifiers::SHIFT, key))
+            });
+        if alone {
+            self.play_alone();
+        }
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         // `[Shortcuts]` may move these.
         let keys = &self.ui.settings.prefs.keys;
@@ -1058,6 +1067,7 @@ impl App {
             ui.min_rect().right()
         });
         self.ui.bar_fields = fields.inner;
+        self.see_own_match();
         self.play_button(ui, toolbar::play_rect(bar, fields.inner));
     }
 

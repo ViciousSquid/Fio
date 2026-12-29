@@ -17,6 +17,17 @@ after the last (`Vitals::run_down`; of monsters `Pickups::over`, those that coll
 the viewer (`fio-app/src/health_wave.rs`, `PickupRow::waves`), one alone bobs: the picture only. Med health is left while one is over the maximum. Multiplayer's bots
 take it in passing (`Kind::Small`). Tests: `engine/fio-sim/tests/sml_health.rs`. No map has any yet.
 
+**Play with: a map of one's own that is always played in a package's game (owner, 2026-12-29), Rust only:** `play_with` on the primary
+Player Start (`fio-app/src/play_with.rs`). Absent: Automatic, by the map's name. A package offers itself with the data file
+`game/data/own_maps.txt` (kit, rules file, choices, names); Fio knows no package by name. The Play button and F5 (`App::play_own`)
+read the editor's `level_data` as a `Guest` that is `of_editor`, put the kit in, set the editor's document aside whole (`Parked`: the
+`Editor` itself, camera, 2D views, windows) and play; `own_match_over`, called where Play stops, puts it back. While the match goes on in
+another world of the package (`stop_to_go_to`) it stays aside. What is chosen is said at the end of the rules file for that Play
+(`say_own_match`). A map with all of the kit's LogicStates gets no kit (`guest_map::made_for`). Everything else that starts Play
+(`toggle_play`: `--play`, the console's `play`, recording navigation) plays the map by itself; `--match` is the button. What bots learn of
+the map's navigation in a match is not put into the document. Multiplayer's menu knows such maps by the same names, not by what a map file
+says: it is not read for that. Tests: `play_with_tests.rs`.
+
 **The folders were moved (2026-12-24).** What was in `fio-rs/` is at the top of the repository now: `fio-rs/crates/*` in
 `engine/`, `editor/`, `app/` and `tests/`, `fio-rs/diff` and `fio-rs/bench` in `tests/`, these documents in `docs/`.
 Files deleted before that (`diff/python/`, `tools/`, `bench/run.py`) are named as they were: look for them under `fio-rs/`

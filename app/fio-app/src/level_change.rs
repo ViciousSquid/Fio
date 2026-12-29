@@ -114,11 +114,13 @@ impl App {
     pub(crate) fn go_to_level(&mut self, next: Editor, source: Option<Source>, name: String, spawn: &str, from_game: bool) -> bool {
         let spawn = Some(spawn).filter(|s| !s.is_empty());
         let start = pick_start_named(&next.world, spawn);
+        // (A match on the editor's map has that to go back to.)
+        let same = self.match_goes_on(source.as_ref());
         let refused = match (spawn, &start) {
             (Some(s), None) => {
                 Some(format!("WorldChanger: destination spawn '{s}' was not found in '{name}'"))
             }
-            (None, None) if from_game && self.playing() => Some(format!("World change: '{name}' has no Player Start")),
+            (None, None) if (from_game || same) && self.playing() => Some(format!("World change: '{name}' has no Player Start")),
             _ => None,
         };
         if let Some(text) = refused {
@@ -142,10 +144,10 @@ impl App {
         let stores = self.session.as_ref().map(|s| s.kept_stores(&self.ed.world).to_next_world());
         let view = self.view_hold.take();
         if was_playing {
-            self.toggle_play();
+            self.stop_to_go_to(source.as_ref());
         }
         // A generated level nobody edited holds nothing to keep.
-        if !self.untouched_generated() {
+        if !same && !self.untouched_generated() {
             self.keep_unsaved_work();
         }
         match &source {

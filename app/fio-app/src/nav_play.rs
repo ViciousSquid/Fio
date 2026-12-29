@@ -66,8 +66,11 @@ impl App {
         self.ui.nav.record_next = Some(what);
         if self.playing() {
             self.nav_begin();
-        } else {
+        } else if self.nothing_open() {
             self.play_or_open();
+        } else {
+            // (The way is recorded in this map, not in a match's.)
+            self.play_alone();
         }
     }
 

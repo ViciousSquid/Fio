@@ -16,6 +16,7 @@ A **Player Start** (`type: "playerstart"`) is where the player spawns when Play 
 | `io_enabled` | bool | `true` | Whether its outputs fire. |
 | `sky_image` | string | absent | On the primary start only: the world's background panorama, shown in the editor and Play. **Sky image** offers None, Clouds (`assets/backgrounds/cloudy-sky-panorama.webp`), Space (`assets/backgrounds/void-panorama-q80.webp`), or **Browse...** for any 360-degree image already in `assets/backgrounds/`. |
 | `starting_weapon` | string | `none` | **Starting Weapon**: the weapon the player has on spawning: `none`, `gun1`, `gun2` or `gun3`. |
+| `play_with` | string | absent | *New in 4.0.* On the primary start only: **Play with**, the game this map is made for (see [below](#play-with)). Absent or empty: **Automatic**. `nothing`: none. Else the game's title and what is chosen: `Multiplayer; mode free; bots 7`. |
 | `game_keys` | string | absent | *New in 4.0.* On the primary start only: **Game keys**, the keys this world gives its game (see [below](#game-keys)). |
 | `death_screen` | bool | `true` | *New in 4.0.* On the primary start only: **Death screen**, whether Fio's is shown (see [below](#the-death-screen)). |
 | `death_title`, `death_line` | string | absent | *New in 4.0.* On the primary start only: the death screen's words. Empty: Fio's own. |
@@ -36,6 +37,27 @@ The rules are the same in the editor and in Play:
 ## Teams
 
 *New in 4.0.* In a game with two sides, such as Team Deathmatch or Capture the Flag in Multiplayer, **Team** says who begins here: **Orange**, **Avocado** or anybody. Its stand in the editor has an orange, an avocado or a black figure on it, so you see at a glance which is whose. Example: in a map for Capture the Flag, give the four starts round the orange flag to Orange and those round the avocado one to Avocado. A side without a start of its own uses those that are anybody's, and in a match without sides everybody uses them all.
+
+## Play with
+
+*New in 4.0.* Some games in the `packages` folder can be played in maps of your own. **Play with**, on the primary start, says which one this map is for. **Play** then begins a match on it at once.
+
+| Choice | What Play does |
+| --- | --- |
+| **Automatic**, as every map starts | Goes by the map's name. Each game knows which names are its own, and the row says what comes of it: `Automatic: Multiplayer, Deathmatch, 7 bots`. A map no game knows is played as always |
+| **Nothing, just this map** | Plays the map as always, whatever it is called |
+| A game, such as **Multiplayer** | Begins a match of that game here. Its own rows are below: with Multiplayer **Match** and **Bots** |
+
+Example: make a map, save it as `DM_Tower.json` and press **Play**. It is a Deathmatch with 7 bots. For 3 bots, set **Bots** to 3.
+
+- You play the map as it is in the editor, unsaved changes too. Your file is not touched.
+- **Stop**, or leaving from the game's menu, brings the editor back as it was: selection, undo steps and camera.
+- To play the map without the game: **Play without Multiplayer**, beside **Play**, or Shift+F5.
+- The game does not have to be there. Without it Fio says so in the console and plays the map by itself.
+- The setting does nothing in a game package. A map in a package is that game's already.
+- On the command line `--play` plays the map by itself. Add `--match` for the match.
+
+How a game offers this: [the Multiplayer example](https://github.com/ViciousSquid/Fio/blob/4.0-RUST-REWRITE/sdk/examples/multiplayer/README.md#from-the-editor).
 
 ## Picture
 

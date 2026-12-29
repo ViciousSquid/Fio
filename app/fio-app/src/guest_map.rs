@@ -37,6 +37,8 @@ pub(crate) struct Guest {
     pub map: PathBuf,
     /// The package's member that is the kit: `maps/kit.json`.
     kit: String,
+    /// It is the editor's, as it is there (`play_with.rs`), not the file's.
+    of_editor: bool,
 }
 
 impl Guest {
@@ -46,20 +48,35 @@ impl Guest {
         format!("{}{WITH}{}", self.file, kit.strip_suffix(".json").unwrap_or(kit))
     }
 
+    pub fn of_editor(file: String, map: PathBuf, kit: String) -> Guest {
+        Guest { file, map, kit, of_editor: true }
+    }
+
+    pub fn of_the_editor(&self) -> bool {
+        self.of_editor
+    }
+
     /// The map's file.
     pub fn name(&self) -> &str {
         &self.file
     }
 
-    /// Read the map, and put the kit in.
-    pub fn read(&self, package: &PackageSession, root: &Path, say: impl Fn(&str)) -> Result<Editor, String> {
+    /// Read the map, and put the kit in. `level`: the editor's.
+    pub fn read(&self, package: &PackageSession, level: Option<Value>, root: &Path, say: impl Fn(&str)) -> Result<Editor, String> {
         let registry = || fio_editor::default_registry(Some(root));
         let said = |e| crate::loading::said(&e);
         let placing = || say("Placing its brushes and things");
-        let mut map = Editor::open_staged(&self.map, registry(), crate::new_context(), placing).map_err(said)?;
+        let now = fio_editor::editor::now_iso;
+        let mut map = match level {
+            Some(level) => {
+                placing();
+                Editor::load_doc_owned(level, registry(), crate::new_context(), now)
+            }
+            None => Editor::open_staged(&self.map, registry(), crate::new_context(), placing),
+        }
+        .map_err(said)?;
         let (mut kit, note) = package.load_map(&self.kit)?;
         fio_editor::ids::mend(&mut kit);
-        let now = fio_editor::editor::now_iso;
         let kit = Editor::load_doc_owned(Value::Object(kit), registry(), crate::new_context(), now).map_err(said)?;
         let name = self.file.strip_suffix(".json").unwrap_or(&self.file);
         let start = fio_sim::session::pick_start(&map.world).map(|s| s.pos);
@@ -83,8 +100,27 @@ fn list<'a>(level: &'a mut Value, key: &str) -> Option<&'a mut Vec<Value>> {
     level.as_object_mut()?.get_mut(key)?.as_array_mut()
 }
 
+/// The names of a level's LogicStates.
+fn states(level: &Value) -> impl Iterator<Item = &str> {
+    let all = level.get("things").and_then(Value::as_array).into_iter().flatten();
+    let is = |o: &&Value| o.get("type").and_then(Value::as_str).is_some_and(|t| fio_app::props::token(t) == "logicstate");
+    let states = all.filter(is);
+    states.filter_map(|o| o.get("properties")?.get("name")?.as_str())
+}
+
+/// A map with all the LogicStates of the kit is one that was made for the
+/// game (an arena of its own, or a copy of one): it has the rest as well.
+fn made_for(level: &Value, kit: &Value) -> bool {
+    let has: std::collections::HashSet<&str> = states(level).collect();
+    let mut needs = states(kit).peekable();
+    needs.peek().is_some() && needs.all(|n| has.contains(n))
+}
+
 /// `level` with everything of `kit` it has not, round `start`.
 fn put_in(mut level: Value, mut kit: Value, start: Option<[f64; 3]>, name: &str) -> Value {
+    if made_for(&level, &kit) {
+        return level;
+    }
     let at = start.unwrap_or_default();
     for key in ["brushes", "things"] {
         let inner = |o: &Value| match key {
@@ -182,7 +218,11 @@ impl App {
     /// What the console's `map` has in `name`: `<file> with <kit>`, where the
     /// played package has that kit. None: it is a map's name as it is.
     pub(crate) fn guest(&self, name: &str) -> Option<Result<Source, String>> {
-        let (file, kit) = name.rsplit_once(WITH)?;
+        let Some((file, kit)) = name.rsplit_once(WITH) else {
+            // (The map the match began on, and no copy of the package's.)
+            let open = self.own_match_map(&json(name.trim()))?;
+            return self.package.as_ref().map(|p| Ok(Source::Guest(p.clone(), open)));
+        };
         let (file, kit) = (file.trim(), kit.trim());
         let Some(p) = &self.package else {
             let there = in_folder(&self.root.join("maps"), &json(name)).is_some();
@@ -200,12 +240,15 @@ impl App {
         if !user_files::inside(file) {
             return Err(format!("'{file}' is outside the maps folder"));
         }
+        if let Some(open) = self.own_match_map(file) {
+            return Ok(Source::Guest(p.clone(), open));
+        }
         // One of the game's own has all it needs.
         if let Some(own) = p.member(&format!("maps/{file}")) {
             return Ok(Source::Package(p.clone(), own));
         }
         let Some(Source::File(map)) = self.own_map(file) else { return Err(format!("'{file}' not found")) };
-        Ok(Source::Guest(p.clone(), Guest { file: file.into(), map, kit }))
+        Ok(Source::Guest(p.clone(), Guest { file: file.into(), map, kit, of_editor: false }))
     }
 
     /// The person's map `name`, as it is.
