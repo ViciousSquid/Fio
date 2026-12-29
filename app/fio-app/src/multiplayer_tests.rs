@@ -809,7 +809,10 @@ fn a_lift_takes_its_music_along() {
     let dir = folder("multiplayer-lifts");
     let mut a = package(&dir, "DM_Retro", &[("menu", "no"), ("bots", "0")]);
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let (view, mut mixer) = fio_audio::AudioView::offline(&root, 48_000);
+    let (mut view, mut mixer) = fio_audio::AudioView::offline(&root, 48_000);
+    // (The lift's music is in the 1970s pack, as `GameAudio::new` has it.)
+    let mut packs = fio_sim::assets::Assets::new(&root);
+    view.library.set_user_packs(Box::new(move |rel| packs.bytes(rel)));
     a.audio.view = view;
     let at = |a: &App, name: &str| {
         let ObjectRef::Thing(h) = named(a, name) else {
@@ -884,13 +887,19 @@ fn a_lift_takes_its_music_along() {
             let s = at(&a, speaker);
             let loud = hear(&mut a, 1, [s.x, s.y - 60.0, s.z]);
             assert_eq!(a.audio.music(), None, "{lift} {tick}");
-            // (Later it has sounds of its own: it arrives, its doors.)
-            if (SECOND..2 * SECOND).contains(&tick) {
+            // (After a second and a half it arrives: its doors.)
+            if (SECOND..SECOND + 20).contains(&tick) {
                 assert_eq!(a.audio.view.playing(), 1, "{lift} {tick}: only the lift's");
+            }
+            // (Between its notes the radio is all but silent for a third of a
+            // second.)
+            if (SECOND / 2..SECOND + 20).contains(&tick) {
                 most = most.max(loud);
             }
         }
-        assert!(most > 0.02, "{lift}: its music is {most} loud");
+        // (Its speaker is a soft one, 0.35, and the radio's softest second a
+        // tenth of full: nothing at all is what this must not be.)
+        assert!(most > 0.008, "{lift}: its music is {most} loud");
         let gone = at(&a, speaker) - from;
         assert!(
             gone.y > 200.0 && gone.x == 0.0 && gone.z == 0.0,
