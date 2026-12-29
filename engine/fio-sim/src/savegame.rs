@@ -891,6 +891,10 @@ impl PlaySession {
         if self.explosions.serial != 0 {
             out.insert("thrown", Value::Int(self.explosions.serial as i64));
         }
+        let debris = self.capture_debris(world);
+        if !debris.is_empty() {
+            out.insert("debris", Value::Array(debris));
+        }
         if self.world_speed != 1.0 {
             out.insert("world_speed", Value::Float(self.world_speed));
         }
@@ -898,10 +902,6 @@ impl PlaySession {
             let down = |p: &PlayerSlot| {
                 p.keys_down
                     .iter()
-        let debris = self.capture_debris(world);
-        if !debris.is_empty() {
-            out.insert("debris", Value::Array(debris));
-        }
                     .map(|k| Value::Str(k.to_string()))
                     .collect()
             };
@@ -1449,6 +1449,7 @@ impl PlaySession {
         if let Some(saved) = runtime.get("explosions") {
             self.restore_explosions(world, saved);
         }
+        self.restore_debris(world, list(rust, "debris"));
 
         if let Some(saved) = object(runtime, "monster_states") {
             let by_id: Vec<(String, Handle)> = self
@@ -1461,7 +1462,6 @@ impl PlaySession {
                 .iter()
                 .filter(|(id, _)| !id.is_empty())
                 .filter_map(|(id, h)| {
-        self.restore_debris(world, list(rust, "debris"));
                     Some((*h, MonsterState::from_map(object(saved, id)?, rebase)))
                 });
             let states: Vec<_> = states.collect();
