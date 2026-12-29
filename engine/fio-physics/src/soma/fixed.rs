@@ -74,6 +74,18 @@ impl Soma {
         steps
     }
 
+    /// The time since the last fixed step: a saved game keeps it, or bodies
+    /// would move on the other tick after a load.
+    pub fn since_step(&self) -> f64 {
+        self.accumulator
+    }
+
+    pub fn set_since_step(&mut self, since: f64) {
+        let dt = Self::FIXED_DT;
+        self.accumulator = if (0.0..dt).contains(&since) { since } else { 0.0 };
+        self.interpolation_alpha = (self.accumulator / dt).min(1.0);
+    }
+
     /// `_fixed_step`'s head: the step counted; whether it goes on (`false`
     /// with no body, live or parked: no flags to read). The host then runs
     /// `_refresh_flags` and, if any body is left, [`Soma::fixed_step`].

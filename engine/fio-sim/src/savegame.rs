@@ -890,6 +890,10 @@ impl PlaySession {
         if !combat.projectiles.is_empty() {
             out.insert("in_the_air", Value::Object(self.capture_shots(world)));
         }
+        let since = self.props.soma.since_step();
+        if since != 0.0 {
+            out.insert("since_step", Value::Float(since));
+        }
         // (As text: an `Int` ends at half of them.)
         let word = |n: u64| Value::Str(n.to_string());
         let random = [
@@ -1643,6 +1647,8 @@ impl PlaySession {
     /// The `runtime.rust` block (each entry on its own; none is needed).
     fn restore_rust(&mut self, world: &mut World, rust: &Map) {
         self.restore_navigation(world, object(rust, "navigation"));
+        let since = rust.get("since_step").and_then(Value::as_f64);
+        self.props.soma.set_since_step(since.unwrap_or(0.0));
         let io = &mut self.gameplay.io;
         if let Some(random) = object(rust, "random") {
             let word = |k: &str| random.get(k).and_then(Value::as_str)?.parse().ok();
