@@ -898,6 +898,10 @@ impl PlaySession {
             let down = |p: &PlayerSlot| {
                 p.keys_down
                     .iter()
+        let debris = self.capture_debris(world);
+        if !debris.is_empty() {
+            out.insert("debris", Value::Array(debris));
+        }
                     .map(|k| Value::Str(k.to_string()))
                     .collect()
             };
@@ -1457,6 +1461,7 @@ impl PlaySession {
                 .iter()
                 .filter(|(id, _)| !id.is_empty())
                 .filter_map(|(id, h)| {
+        self.restore_debris(world, list(rust, "debris"));
                     Some((*h, MonsterState::from_map(object(saved, id)?, rebase)))
                 });
             let states: Vec<_> = states.collect();

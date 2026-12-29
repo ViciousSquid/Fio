@@ -646,6 +646,10 @@ fn turn(a: &mut App, title: &str, way: &str) {
 /// Chooses the arena called `name` from the menu's list.
 pub(crate) fn choose_arena(a: &mut App, name: &str) {
     press(a, "ArenaPick");
+    // (From the top, wherever it was left.)
+    if on_screen(a, "Menu", "ArenaUp").is_some() {
+        (0..4).for_each(|_| press(a, "ArenaUp"));
+    }
     for _ in 0..4 {
         let is = |n: &usize| on_screen(a, "Menu", &format!("Arena{n}Name")).as_deref() == Some(name);
         if let Some(at) = (1..=6).find(is) {
@@ -1527,7 +1531,7 @@ fn a_fence_stands_only_while_there_are_flags() {
         crate::example_game_tests::copy(&example("multiplayer"), &project);
         let rules = project.join("game/data/match.txt");
         let text =
-            std::fs::read_to_string(&rules).unwrap() + &format!("menu no\nmode {mode}\nbots 0\n");
+            std::fs::read_to_string(&rules).unwrap() + &format!("menu no\nmode {mode}\nbots 0\ncountdown 0\n");
         std::fs::write(rules, text).unwrap();
         let file = project.join("maps/crossfire.json");
         let mut map = fio_json::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();

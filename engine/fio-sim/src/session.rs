@@ -1144,6 +1144,57 @@ impl PlaySession {
             .restore(&mut blast_cx!(self, world, now), saved);
     }
 
+    /// The debris in the air or lying about, for a save: each piece's
+    /// record, seconds left, and how its body moves.
+    pub(crate) fn capture_debris(&self, world: &World) -> Vec<fio_json::Value> {
+        use fio_json::Value;
+        let floats = |v: &[f64]| Value::Array(v.iter().map(|&f| Value::Float(f)).collect());
+        let rows = &self.props.soma.rows;
+        let pieces = self.explosions.debris.iter().filter_map(|&(h, when)| {
+            let mut m = fio_json::Map::new();
+            m.insert("thing", Value::Object(world.thing_record(world.things.row(h)?)));
+            m.insert("left", Value::Float((when - self.clock).max(0.0)));
+            if let Some(row) = self.props.row_of(h) {
+                m.insert("centre", floats(&rows.position[row]));
+                m.insert("orientation", floats(&rows.orientation[row]));
+                m.insert("velocity", floats(&rows.velocity[row]));
+                m.insert("spin", floats(&rows.spin[row]));
+            }
+            Some(Value::Object(m))
+        });
+        pieces.collect()
+    }
+
+    /// The pieces [`PlaySession::capture_debris`] kept, flying on.
+    pub(crate) fn restore_debris(&mut self, world: &mut World, saved: &[fio_json::Value]) {
+        let now = self.clock;
+        for piece in saved.iter().filter_map(fio_json::Value::as_object) {
+            let Some(rec) = piece.get("thing").and_then(fio_json::Value::as_object) else {
+                continue;
+            };
+            let floats = |key: &str| -> Vec<f64> {
+                let v = piece.get(key).and_then(fio_json::Value::as_array);
+                v.into_iter().flatten().filter_map(fio_json::Value::as_f64).collect()
+            };
+            let left = piece.get("left").and_then(fio_json::Value::as_f64).unwrap_or(0.0);
+            let h = self
+                .explosions
+                .throw_again(&mut blast_cx!(self, world, now), rec, left);
+            let (centre, turn) = (floats("centre").try_into(), floats("orientation").try_into());
+            if let (Ok(centre), Ok(turn)) = (centre, turn) {
+                self.props.teleport(
+                    world,
+                    &mut self.write_log,
+                    ObjectRef::Thing(h),
+                    centre,
+                    turn,
+                    floats("velocity").try_into().ok(),
+                    floats("spin").try_into().ok(),
+                );
+            }
+        }
+    }
+
     /// An explosive prop that respawns has fallen into a pit.
     pub(crate) fn explosion_lost(&mut self, world: &mut World, h: Handle, now: f64) {
         self.explosions.lose_prop(&mut blast_cx!(self, world, now), h);

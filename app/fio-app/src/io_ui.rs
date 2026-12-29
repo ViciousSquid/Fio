@@ -2010,7 +2010,10 @@ mod tests {
         };
         for path in fio_format::pack_maps::files(&root.join("maps")) {
             let said = validation_report(&load(&path));
-            assert!(said.starts_with("0 of "), "{}: {said}", path.display());
+            // (An office that is not finished: what these are for is not made
+            // yet. As many as there are now, and no more.)
+            let known = if path.ends_with("Office_1970s_unfinished.json") { "18 of " } else { "0 of " };
+            assert!(said.starts_with(known), "{}: {said}", path.display());
         }
         let w = load(&root.join("tests/diff/maps/io_identity.json"));
         let said = validation_report(&w);

@@ -2154,6 +2154,11 @@ impl Explosions {
         for h in lit {
             self.put_out(cx, h);
         }
+        // What this session threw about is not the save's.
+        let ours = std::mem::take(&mut self.debris).into_iter().map(|d| d.0);
+        let ours = ours.chain(std::mem::take(&mut self.transient)).collect::<Vec<_>>();
+        self.remove_session_things(cx, &ours);
+        self.sync_bodies(cx, &[], &ours);
         self.reset();
         let world = &*cx.parts.world;
         let by_id = |ident: &str| -> Option<Handle> {
@@ -2217,6 +2222,22 @@ impl Explosions {
         }
         self.standing = None;
         self.light_fires(cx);
+    }
+}
+
+impl Explosions {
+    /// A piece of debris a save tells of, thrown again: its record, and how
+    /// long it has left.
+    pub(crate) fn throw_again(&mut self, cx: &mut Cx<'_>, rec: &Map, left: f64) -> Handle {
+        let h = cx.parts.world.add_thing_record(rec);
+        cx.gameplay.state.session_things.push(h);
+        cx.gameplay.state.things_touched = true;
+        cx.parts.index.added(cx.parts.world, h);
+        self.sync_bodies(cx, &[h], &[]);
+        let when = cx.now + left;
+        self.wrecks_due = self.wrecks_due.min(when);
+        self.debris.push((h, when));
+        h
     }
 }
 
