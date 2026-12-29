@@ -240,6 +240,7 @@ mod tests {
     fn the_middle_of_the_screen_stays_clear_and_its_edges_do_not() {
         let mut o = Overlay::default();
         let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1600.0, 900.0));
+        o.frame(1.0, RED, None);
         for _ in 0..60 {
             o.frame(0.21, RED, None);
             let nets = o.meshes(rect);
