@@ -3,30 +3,21 @@ export HOME="$RUNNER_TEMP/home"
 cargo build --release -p fio-app > "$out/build_app.txt" 2>&1 || { grep -E "^error" -A12 "$out/build_app.txt" | head -80; exit 1; }
 app="$CARGO_TARGET_DIR/release/fio-app"
 python3 - <<'PY'
-import json, copy
-def maps(M):
-    D = json.load(open(f"maps/{M}.json"))
-    def cut(n, things=lambda t: True, brushes=lambda b: True):
-        d = copy.copy(D); d["things"] = [t for t in D["things"] if things(t)]; d["brushes"] = [b for b in D["brushes"] if brushes(b)]
-        json.dump(d, open(f"maps/_{M}_{n}.json", "w"))
-    return cut
-lamp = lambda t: t["type"] == "light"; name = lambda t: str(t["properties"].get("name")); prop = lambda t: t["type"].startswith("prop")
-cut = maps("DM_Overgrown"); cut("full")
-def shade(M, n, pick):
-    d = copy.deepcopy(json.load(open(f"maps/{M}.json")))
+import json, copy, lzma
+open("maps/_before.json", "wb").write(lzma.open(".github/draw/overgrown_before.json.xz").read())
+D = json.load(open("maps/DM_Overgrown.json"))
+def make(n, keep=lambda q: True, sun=True):
+    d = copy.deepcopy(D); d["things"] = [t for t in d["things"] if t["type"] != "light" or keep(t["properties"])]
     for t in d["things"]:
-        if pick(t): t["properties"]["casts_shadows"] = False
-    json.dump(d, open(f"maps/_{M}_{n}.json", "w"))
-shade("DM_Overgrown", "plants_no_shadow", prop)
-cut("no_plants", lambda t: not prop(t))
-small = lambda t: prop(t) and any(k in name(t) for k in ("Fern", "Cover", "Calathea", "Shrub"))
-cut("no_small_plants", lambda t: not small(t))
-cut("half_plants", lambda t: not prop(t) or hash(json.dumps(t["pos"])[:9]) % 2)
-import lzma
-open("maps/_CTF_Causeway_before.json", "wb").write(lzma.open(".github/draw/causeway_before.json.xz").read())
-cut = maps("CTF_Causeway"); cut("now"); cut("no_lamps", lambda t: not lamp(t)); cut("no_loose", brushes=lambda b: b.get("brush_group") not in ("Adrift", "Burst"))
+        if t["properties"].get("primary") and not sun: t["properties"]["hd_sun"] = False
+    json.dump(d, open(f"maps/_{n}.json", "w"))
+seen = lambda q: q["name"].startswith(("Lamp", "Pickup"))
+make("now"); make("nofill", seen); make("nolamps", lambda q: False)
+make("nosun", sun=False); make("nosun_nofill", seen, sun=False)
 PY
-# every part in turn, four times over, so that a computer that gets warm is as warm for each of them; at the size of this Mac's own screen
-uptime; for r in 1 2 3 4; do for m in maps/_*.json; do m=$(basename $m .json); case $m in _CTF*) v="0,260,-300,100,-12";; *) v="600,95,560,-120,8";; esac
-t=$("$app" --no-window --play --map maps/$m.json --renderer Advanced --bench 40 --bench-size 2560x1664 --bench-rows none --shot "$v=$out/x.png" < /dev/null 2>&1 | grep -aE "Automatic|panick" | cut -d"|" -f4); echo "$r $m $t"; done; done | tee "$out/parts.txt"
-uptime; ls "$out"
+v=(hall=-500,90,500,-45,8 pit=300,-150,150,200,18 gate=300,90,-950,10,3 paint=1400,90,1200,200,4 alley=-1330,-150,-150,80,8 canal=1210,90,60,300,-10 low=1500,-150,300,250,5 yard=1650,90,-1300,190,6 west=-1600,250,-700,270,0 lobby=-430,90,-850,0,5)
+for m in before now nofill nolamps nosun nosun_nofill; do a=(); for q in "${v[@]}"; do a+=(--shot "${q#*=}=$out/${q%%=*}_$m.png"); done
+"$app" --no-window --play --map maps/_$m.json --renderer Advanced --view-size 960x540 --frames 40 "${a[@]}" < /dev/null > "$out/log_$m.txt" 2>&1; done; ls "$out" | wc -l
+# every part in turn, so that a computer that gets warm is as warm for each of them; at the size of this Mac's own screen
+for r in 1 2 3 4; do for m in before now nofill nolamps nosun; do for q in hall=-500,90,500,-45,8 yard=1650,90,-1300,190,6; do
+t=$("$app" --no-window --play --map maps/_$m.json --renderer Advanced --bench 40 --bench-size 2560x1664 --bench-rows none --shot "${q#*=}=$out/x.png" < /dev/null 2>&1 | grep -aE "Automatic|panick" | cut -d"|" -f4); echo "$r ${m}_${q%%=*} $t"; done; done; done | tee "$out/parts.txt"
