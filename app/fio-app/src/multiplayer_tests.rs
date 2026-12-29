@@ -2758,7 +2758,7 @@ fn a_bot_fetches_what_it_lacks() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// Debug > Bot Brains while a match goes on: what each bot has learned so
+/// Bot Brains while a match goes on: what each bot has learned so
 /// far, with the arena; and once Play has ended, the same from the file.
 #[test]
 fn the_bots_brains_are_open_to_look_at() {

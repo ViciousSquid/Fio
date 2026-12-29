@@ -1,5 +1,5 @@
-1: ArmedShotgun.OnCollected(); PathNode_2.OnMonsterArrived(); PathNode_2.OnMonsterLeft(); sound weaponswitch.mp3 at 1.00; hud: "Collected Shotgun"; in hand: gun2, 8 left
-2: ArmedVest.OnCollected(); hud: "Collected Vest"
+1: ArmedShotgun.OnCollected(); PathNode_2.OnMonsterArrived(); PathNode_2.OnMonsterLeft(); sound collect_weapon.ogg at 1.00, 768 far; sound weaponswitch.mp3 at 1.00; hud: "Collected Shotgun"; in hand: gun2, 8 left
+2: ArmedVest.OnCollected(); sound collect.ogg at 1.00, 768 far; hud: "Collected Vest"
 3: hud: ""
 17: Monster_1.OnSeePlayer()
 28: Monster_1.OnDamaged(!player); sound shoot2.wav at 1.00; sound hit.mp3 of Monster_1 at 1.00; in hand: gun2, 7 left; Monster_1's health: 156.0
@@ -13,7 +13,7 @@
     the player: (72.0 57.8 603.0) looking 2 0
     Mover01 (21): (352.0 20.3 240.0)
     Monster_1 [12]: (534.0 160.0 331.0)
-123: ArmedVest.OnRespawn()
+123: ArmedVest.OnRespawn(); sound itemspawn.ogg at 1.00
 140: sound shoot2.wav at 1.00; in hand: gun2, 3 left
 150: sound weaponswitch.mp3 at 1.00; in hand: gun1, 3 left
     the player: (225.1 -14.0 506.3) looking 2 0

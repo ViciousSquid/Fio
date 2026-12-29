@@ -183,7 +183,7 @@ logic_spawner.setspawntype(nothing): nothing
 logic_spawner.settargetnode(): nothing
 logic_spawner.settargetnode(N2): T.target_node: "" -> "N2"
 logic_spawner.settargetnode(nowhere): T.target_node: "" -> "nowhere"
-logic_spawner.spawn(): T.OnSpawn(a UUID)@0; new.light: unset -> 1
+logic_spawner.spawn(): T.OnSpawn(a UUID)@0; sound itemspawn.ogg@0; new.light: unset -> 1
 logic_spawner.toggle(): T.disabled: unset -> true
 logic_state.add(): nothing
 logic_state.add(a,3): T.OnValueSet(a=4)@0; T.OnValueChanged(a=4)@0; T.[a]: 1 -> 4
@@ -350,7 +350,7 @@ portal.setwidth(2): T.width: 128.0 -> 16.0
 portal.setwidth(junk): nothing
 portal.showrim(): nothing
 portal.toggle(): T.OnToggled()@0; P2.active: true -> false; T.active: true -> false
-prop.collect(): T.OnCollected()@0; sound weaponswitch.mp3@1; T.collect_collected: false -> true
+prop.collect(): T.OnCollected()@0; sound collect_weapon.ogg@0; sound weaponswitch.mp3@1; T.collect_collected: false -> true
 prop.damage(): nothing
 prop.damage(5): nothing
 prop.damage(200): nothing

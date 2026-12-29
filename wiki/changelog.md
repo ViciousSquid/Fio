@@ -11,6 +11,9 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Fog no longer covers who stands before it.** Monsters, players, pickups and spit in front of a fog volume, or in it, get only the fog that is between you and them
 - **Blood and spit turn and travel with what they are on**: a fan's blade, a door, a lift. They stayed where they had landed
 - **Multiplayer:** you hear it when somebody takes Haste: the sound comes from them and goes along with them
+- **Rage on your screen:** in Multiplayer embers writhe round the edges of your screen as long as you have Rage. They come in 1 second and go in 2. Any game can do it with the new console command `overlay`
+- **Health is not wasted on the healthy:** Med health is left lying while you have all your health. If you need any, you take it, and what is too much is lost
+- **Sml health** has a small round shadow, which shrinks as it rises
 - **You hear who collects something:** a weapon, a power-up, health or ammo. The sound comes from the player, monster or bot who took it, up to 768 units away, so you can track them by it. Monsters hear players do it, and Multiplayer's bots hear everybody. A weapon has a sound of its own. What you walk over and cannot use makes no sound
 - **You hear what comes back:** a weapon, a power-up, health, ammo or a barrel, a player or a monster that returns, and what a LogicSpawner makes, sound from where they appear
 - **Sml health**, something new to pick up: a green hexagon that gives 5 health. It can take you over 100, up to 120; then you lose 1 a second until you are back at 100. The health there was is now called **Med health** and is otherwise the same, in old maps too. Several near each other do a Mexican wave, from the back to the front, and one alone bobs gently. In the editor: a Prop, **Collect as** > **Sml health**. [Med health and Sml health](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)#med-health-and-sml-health)
@@ -30,7 +33,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **The scores are in columns** in Multiplayer, with the teams' colours and your own line marked. Both teams' captures and flags are beside the clock
 - **Everybody has a soft round shadow under them**: players, bots and monsters. It is fainter and larger the higher they are above the floor
 - **Bots cry out when they are hurt and when they die** in Multiplayer, with the same sounds as players
-- **Blood hits the camera's lens** when somebody is blown to pieces close to it: the closer, the more. It runs down and is gone in 5 seconds
+- **Blood hits the camera's lens** when somebody is blown to pieces close to it: the closer, the more. It looks and runs as water on the lens does, in wine red, and is gone in 6 seconds
 - **New map: CTF_Causeway.** Capture the Flag on a causeway of basalt hexagons above the clouds: black wet stone for Orange, pale stone for Avocado, stairs of hexagons, and a cave on each side that comes up in the flag rooms
 - **DM_Fan has the sound of a wind tunnel**, everywhere in the map
 - **Whoever is blown to pieces swells up and bursts**, with a new sound. Everybody else who dies sinks down into a body, as before
@@ -100,7 +103,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Gravity in the Navigation bar** shows the nodes for one way at a time. Example: choose **Up** for those on the ceiling. [Gravity volumes](https://github.com/ViciousSquid/Fio/wiki/Navigation#gravity-volumes)
 - **A game's own menu on Escape.** Tick **Escape opens it** on a GUI that is on the player's screen. Shift+Escape always opens Fio's pause menu. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen)
 - **Fio's pause menu names the game.** While a game with a menu of its own is played, the pause menu has a button with its name that opens that menu. Example: **Multiplayer**.
-- **Bot Brains.** **Debug > Bot Brains** shows what a game's bots have learned, as charts, as a map of the arena and as JSON. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#look-inside-bot-brains)
+- **Bot Brains.** The console command `botbrains` shows what a game's bots have learned, as charts, as a map of the arena and as JSON. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#look-inside-bot-brains)
 - **NavMesh in the Scene Hierarchy.** Each navigation mesh of the map has a row there. Double click one to edit it. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
 - **Strays from its route**, a new Monster setting: how much it wanders off its navigation route. Example: 50 for a guard that should not walk like a train. Off (0) by default.
 - **A held prop goes with you to the next map.** It is the same object, with the same UUID, still in your hands. Example: carry a battery from one map to a machine in the next. The map you took it from has it only once, also when you bring it back.

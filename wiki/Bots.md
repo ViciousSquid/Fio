@@ -4,7 +4,7 @@
 
 How the bots of **Multiplayer** think, and what they learn. A bot is an ordinary [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) on an ordinary [navigation mesh](https://github.com/ViciousSquid/Fio/wiki/Navigation). The game's own code only tells it where to go. The code is in `sdk/examples/multiplayer/src`, and you may use it in your own game.
 
-**To see what they have learned:** **Debug > Bot Brains**. [More below](#look-inside-bot-brains)
+**To see what they have learned:** type `botbrains` in the console. [More below](#look-inside-bot-brains)
 
 ## Who does what
 
@@ -213,7 +213,7 @@ It is counting, not a neural network. So you can read what they know, it is the 
 
 ## Look inside: Bot Brains
 
-**Debug > Bot Brains** shows what they have learned, in Play or not.
+Type `botbrains` in the console. The window shows what they have learned, in Play or not.
 
 - **On the left** choose **Everyone** or one bot.
 - **What they know** has its experience, the pickups it has found, where it won and lost, whom it has it in for, and a map of the arena from above. A ring is a pickup it has not found yet.

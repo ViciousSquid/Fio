@@ -877,6 +877,7 @@ pub struct Sprites {
     waves: crate::health_wave::Waves,
     waves_new: bool,
     waves_eye: [f64; 3],
+    waves_clock: f64,
     /// (with where each is filed).
     lit: std::collections::BTreeMap<u32, [f64; 3]>,
     lit_cells: Cells<u32>,
@@ -1389,8 +1390,8 @@ impl Sprites {
             self.waves.find();
         }
         // It runs by the clock and towards the player, in mirrors as well.
-        if frame.is_some() {
-            self.waves_eye = eye;
+        if let Some(f) = frame {
+            (self.waves_eye, self.waves_clock) = (eye, f.clock);
             self.touched.extend(self.waves.rows());
         }
         // The clock matters only while a pickup spins.
@@ -2220,6 +2221,9 @@ impl Sprites {
         let store = &s.monsters.combat.projectiles;
         let armed = s.gunfire.armed();
         fio_prof::tally::rows(store.len());
+        let hops: Vec<(u32, f64)> = (self.waves.rows().filter(|row| self.shows(**row)))
+            .map(|&row| (row, self.waves.rise(row, self.waves_clock, self.waves_eye)))
+            .collect();
         let mut tex = |path: &str| -> Option<u32> {
             if let Some(t) = self.play_tex.get(path) {
                 return *t;
@@ -2415,6 +2419,13 @@ impl Sprites {
             let players = players.filter_map(|(n, _)| s.body_seen(n).map(|b| (b.pos, b.size)));
             for (at, size) in monsters.chain(players) {
                 play.extend(blob(&s.grid, at, size, t));
+            }
+            // Small ones under the Sml health, the smaller the higher it is.
+            for &(row, rise) in &hops {
+                let there = table.render_alpha(row as usize).clamp(0.0, 1.0);
+                let size = table.sprite_size(row as usize).map(f64::from);
+                let shadow = blob(&s.grid, table.pos(row as usize), size, t);
+                play.extend(shadow.map(|b| hop(b, rise, there)));
             }
         }
         // What hits took, over the heads of those they hit.
@@ -2788,6 +2799,17 @@ fn blob(
         alpha: (BLOB_DARK * (1.0 - high) * (1.0 - high)) as f32,
         ..SpriteInstance::billboard([at[0] as f32, y as f32, at[2] as f32], [size; 2], tex)
     })
+}
+
+/// The shadow of a small thing on its hop, `rise` units up: right under it,
+/// smaller and fainter the higher it is, and no more there than it is itself.
+fn hop(of: SpriteInstance, rise: f64, there: f32) -> SpriteInstance {
+    let up = (rise / crate::health_wave::HIGH).clamp(0.0, 1.0) as f32;
+    SpriteInstance {
+        size: of.size.map(|v| v * 1.15 * (1.0 - 0.6 * up)),
+        alpha: (1.5 * of.alpha * there * (1.0 - 0.35 * up)).min(1.0),
+        ..of
+    }
 }
 
 /// How long somebody who is blown to pieces swells up, in seconds.

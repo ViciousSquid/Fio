@@ -59,6 +59,8 @@ pub(crate) struct Split {
     pub(crate) key_hud: KeyHud,
     /// The water on this lens.
     pub(crate) lens: LensWater,
+    /// What writhes round the edges of this screen.
+    pub(crate) overlay: crate::overlay::Overlay,
     /// The second player as the frame shows them (the session may be away).
     pub(crate) shown: Option<Shown>,
 }
@@ -77,6 +79,7 @@ impl Split {
     pub(crate) fn leave(&mut self) {
         if self.shown.take().is_some() {
             self.lens.clear();
+            self.overlay.clear();
             self.pressed = Actions::NONE;
         }
     }
@@ -228,6 +231,7 @@ impl App {
         let under = me.body.eye_underwater;
         let look = s.render_eye_of(1);
         let wading = fio_app::lens_water::wets_bottom_half(me.body.water_depth_frac, under);
+        split.overlay.frame(dt, me.overlay, None);
         split.lens.frame(dt, under, wading, [look.angle, look.pitch]);
         split.lens.bloodied(&s.explosions.gibs, cam.pos.map(f64::from), cam.forward().map(f64::from));
         split.shown = Some(Shown {

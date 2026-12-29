@@ -2994,6 +2994,7 @@ fa86aaf0 assets/textures/effects/orb02.gif
 ecb156c7 assets/textures/effects/orb03.gif
 957e38ba assets/textures/effects/orb04.gif
 4fc55cbf assets/textures/effects/orb05.gif
+050baef9 assets/textures/effects/overlay_threads.png
 32d70693 assets/textures/effects/test
 642abcc1 assets/textures/elevator_door_steel.mat.json
 fed8c4cb assets/textures/elevator_door_steel.png

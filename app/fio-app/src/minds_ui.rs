@@ -1,4 +1,4 @@
-//! Debug > Bot Brains: what the characters of a game have learned
+//! Bot Brains, the console's `botbrains`: what the characters of a game have learned
 //! (`fio_app::minds`), as its code had Fio remember it. Of the game that is
 //! open while it plays, else from its memory file as the last play left it;
 //! those of other games can be chosen too. A closed window reads nothing.

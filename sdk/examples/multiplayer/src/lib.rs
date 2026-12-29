@@ -92,6 +92,8 @@ const GIBBED_BY: f64 = 40.0;
 const RAGE_ICON: &str = "assets/sprites/multiplayer/rage.png";
 /// The light whoever has it gives off, in the red of its picture.
 const RAGE_RED: &str = "255 31 26";
+/// What writhes round the edges of their screen: like embers.
+const RAGE_EDGES: &str = "255 68 18";
 const RAGE_NUMBERS: &str = "assets/sprites/multiplayer/rage_count";
 const SCREAMS: [&str; 2] = [
     "assets/sounds/multiplayer/rage1.wav",
@@ -1123,6 +1125,7 @@ impl Multiplayer {
         let f = &self.fighters[i];
         fio.command(&format!("give {} key {RAGE_ICON}", f.id));
         fio.command(&format!("glow {} {RAGE_RED}", f.id));
+        fio.command(&format!("overlay {} {RAGE_EDGES}", f.id));
         self.scream(fio, i);
         self.wear(fio, i);
         self.show_status(fio);
@@ -1148,6 +1151,7 @@ impl Multiplayer {
         fio.command(&format!("voice {id}"));
         fio.command(&format!("take {id} key {RAGE_ICON}"));
         fio.command(&format!("glow {id}"));
+        fio.command(&format!("overlay {id}"));
         self.wear(fio, i);
     }
 

@@ -297,6 +297,7 @@ impl App {
             "trail" => self.cmd_trail(a),
             "above" => self.cmd_above(a),
             "glow" => self.cmd_glow(a),
+            "overlay" => self.cmd_overlay(a),
             "voice" => self.cmd_voice(a),
             "gib" => self.cmd_gib(a),
             "spectate" => self.cmd_spectate(a),
@@ -345,6 +346,7 @@ impl App {
             "sg" => self.cmd_spatial_grid(),
             "hitboxes" => self.cmd_hitboxes(a),
             "monsterdebug" => self.cmd_monster_debug(a),
+            "botbrains" => self.toggle_bot_brains(),
             "botdebug" => self.cmd_bot_debug(a),
             "ss" => {
                 if self.require_play("ss") {

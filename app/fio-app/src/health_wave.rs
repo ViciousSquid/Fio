@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 const NEAR: f64 = 160.0;
 /// How high one rises, for how long, how long after its neighbour, and how
 /// often the wave goes through.
-const HIGH: f64 = 16.0;
+pub const HIGH: f64 = 16.0;
 const RISES: f64 = 0.55;
 const AFTER: f64 = 0.14;
 const EVERY: f64 = 2.0;

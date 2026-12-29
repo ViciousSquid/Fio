@@ -21,7 +21,7 @@ A command that changes a running Play takes effect between two ticks.
 
 A [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entity's `RunCommand` input queues a console command. Two rules apply to those:
 
-* These names are refused, since they are for a person only: `bind`, `botdebug`, `condump`, `monsterdebug`, `phys_mode`, `pick`, `play`, `quit`, `r_nativekiosk`, `r_quality`, `r_renderer`, `r_vsync`, `stop`, `vsync`.
+* These names are refused, since they are for a person only: `bind`, `botbrains`, `botdebug`, `condump`, `monsterdebug`, `phys_mode`, `pick`, `play`, `quit`, `r_nativekiosk`, `r_quality`, `r_renderer`, `r_vsync`, `stop`, `vsync`.
 * Commands that normally save a setting to `settings.ini` (`hudopacity`, `hudfade`, `fps`) apply it for the session only.
 
 ### Argument conventions
@@ -89,7 +89,7 @@ each red hide
 each player give ammo 50
 ```
 
-It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give`, `take`, `hurt`, `push`, `respawn`, `clone`, `speed`, `firing`, `trail`, `above`, `glow`, `voice` and `gib`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
+It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give`, `take`, `hurt`, `push`, `respawn`, `clone`, `speed`, `firing`, `trail`, `above`, `glow`, `overlay`, `voice` and `gib`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
 
 ## I/O
 
@@ -160,6 +160,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `cam` | `camera` | `[1\|2\|3] [seconds]` | Play's camera: `1` first person, `2` third person (*new in 4.0*), `3` overhead; alone, the next one. The time comes after the camera (`cam 3 0.5`; default `1` second, `0` at once). A lone number that is none of the three is a time: `cam 0` steps to the next camera at once. The names of 3.6 still work: `overhead top topdown top-down td down`, `fp first firstperson first-person fps person`. See [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera). |
 | `ss` | | none | Play only. Turns split-screen on or off, as **F9** does. See [Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen). |
 | `monsterdebug` | | `[on\|off]` | Opens or closes the Monster Debug window: overview, inspector, perception, combat and patrol. **F7** in Play. User-only. |
+| `botbrains` | | | Opens or closes [Bot Brains](https://github.com/ViciousSquid/Fio/wiki/Bots#look-inside-bot-brains): what a game's bots have learned. User-only. |
 | `botdebug` | | `[on\|off]` | Opens or closes the bots' window. Bots do not run in 4.0 yet. User-only. |
 | `message` | | `"text"` | Play only. Shows a transient message on the first play-view message line. |
 | `message2` | | `"text"` | Play only. The same on the second line. |
@@ -188,6 +189,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `trail` | | `<who> [on\|off]` | See [trail](#firing-trail-and-above). |
 | `above` | | `<who> [picture] [\| picture]` | See [above](#firing-trail-and-above). |
 | `glow` | | `<who> [red green blue]` | See [glow](#firing-trail-and-above). |
+| `overlay` | | `<who> [red green blue]` | See [overlay](#firing-trail-and-above). |
 | `voice` | | `<who> [sound]` | See [voice](#firing-trail-and-above). |
 | `gib` | | `<who> [by <whom>]` | See [gib](#gib). |
 | `alert_marks` | | `on` or `off` | In Play: whether ! and ? show over the heads of Monsters. Example: `alert_marks off`. |
@@ -280,6 +282,7 @@ Flag.OnCollected   → Cmd.RunCommand   (parameter: "sound flag.wav Base")
 | `above <who> [picture]` | `above !player assets/sprites/health.png` | A picture over their head. Without a picture: nothing |
 
 | `glow <who> [red green blue]` | `glow !player 255 31 26` | They give off light in that colour, 0 to 255 each. Without a colour: no more. A pickup shines too, if you give it the property `glow` with three such numbers; its light is out while it is away |
+| `overlay <who> [red green blue]` | `overlay !player 255 72 20` | Something in that colour writhes round the edges of their screen, and the middle stays clear. It comes in 1 second. Without a colour it goes in 2. Give it to a monster, and whoever spectates it sees it |
 | `voice <who> [sound]` | `voice Goblin engine-room.wav` | A sound goes along with them, over and over. Without a sound it comes to its end. Save games do not keep it |
 
 A sound that is played over and over can have a beginning and an end of its own. Mark the part that repeats as a **loop** in a sound editor and save it as WAV. Fio plays the beginning once, repeats the marked part, and plays the rest when the sound is stopped. A looping Speaker does the same.
