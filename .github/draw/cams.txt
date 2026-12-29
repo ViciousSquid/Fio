@@ -1,0 +1,24 @@
+CTF_Sea_1 s1_1 -2000,185,600,170,-8 end of Lane 1, on Orange's terrace, out over the edge
+CTF_Sea_1 s1_2 -1330,190,500,-20,-5 the middle, from Lane 1
+CTF_Sea_1 s1_4 0,640,1200,90,-20 over the round end, outwards
+CTF_Sea_1 s1_5 1940,474,380,75,-14 Green's balcony, looking out
+CTF_Sea_1 s1_8 -1900,1500,3300,-62,-24 from the air, the whole map
+CTF_Sea_1 s1_9 -3900,900,1900,-25,-14 from the air, behind Orange
+CTF_Sea_2 s2_1 -2000,185,600,170,-8 end of Lane 1, on Orange's terrace, out over the edge
+CTF_Sea_2 s2_2 -1330,190,500,-20,-5 the middle, from Lane 1
+CTF_Sea_2 s2_4 0,640,1200,90,-20 over the round end, outwards
+CTF_Sea_2 s2_5 1940,474,380,75,-14 Green's balcony, looking out
+CTF_Sea_2 s2_8 -1900,1500,3300,-62,-24 from the air, the whole map
+CTF_Sea_2 s2_9 -3900,900,1900,-25,-14 from the air, behind Orange
+CTF_Sea_3 s3_1 -2000,185,600,170,-8 end of Lane 1, on Orange's terrace, out over the edge
+CTF_Sea_3 s3_2 -1330,190,500,-20,-5 the middle, from Lane 1
+CTF_Sea_3 s3_4 0,640,1200,90,-20 over the round end, outwards
+CTF_Sea_3 s3_5 1940,474,380,75,-14 Green's balcony, looking out
+CTF_Sea_3 s3_8 -1900,1500,3300,-62,-24 from the air, the whole map
+CTF_Sea_3 s3_9 -3900,900,1900,-25,-14 from the air, behind Orange
+CTF_Sea_4 s4_1 -2000,185,600,170,-8 end of Lane 1, on Orange's terrace, out over the edge
+CTF_Sea_4 s4_2 -1330,190,500,-20,-5 the middle, from Lane 1
+CTF_Sea_4 s4_4 0,640,1200,90,-20 over the round end, outwards
+CTF_Sea_4 s4_5 1940,474,380,75,-14 Green's balcony, looking out
+CTF_Sea_4 s4_8 -1900,1500,3300,-62,-24 from the air, the whole map
+CTF_Sea_4 s4_9 -3900,900,1900,-25,-14 from the air, behind Orange
