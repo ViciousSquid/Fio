@@ -23,6 +23,7 @@ const OPACITY: f32 = 0.9;
 const SIZE: f32 = 1.7;
 const BLUR: f32 = 0.03;
 const WINE = vec3<f32>(0.62, 3.9, 2.9);
+const SHINE = vec3<f32>(0.42, 0.018, 0.045);
 const TAPS = array<vec2<f32>, 12>(
     vec2(0.20, 0.00), vec2(-0.27, 0.25), vec2(0.04, -0.44), vec2(0.35, 0.39),
     vec2(-0.58, -0.10), vec2(0.55, -0.35), vec2(-0.20, 0.68), vec2(-0.37, -0.65),
@@ -37,6 +38,7 @@ fn view(at: vec2<f32>) -> vec3<f32> {
     var at = uv;
     var shade = 1.0;
     var shine = 0.0;
+    var glint = 0.0;
     var cover = 0.0;
     var blood = 0.0;
     var deep = 0.0;
@@ -51,20 +53,22 @@ fn view(at: vec2<f32>) -> vec3<f32> {
         d.x *= 1.0 + (0.16 + 0.5 * (s - 1.0)) * clamp(d.y / R, -1.0, 1.0);
         let r = length(d) / R;
         if (r >= 1.0 + SOFT * 0.3) { continue; }
-        let a = c.w * OPACITY * (1.0 - smoothstep(1.0 - SOFT, 1.0 + SOFT * 0.3, r));
+        // (Blood grows thinner as it dries, not paler.)
+        let red = lens.drops[k][1].y;
+        let a = pow(max(c.w, 0.0), mix(1.0, 0.4, min(red, 1.0))) * OPACITY * (1.0 - smoothstep(1.0 - SOFT, 1.0 + SOFT * 0.3, r));
         let rr = min(r, 1.0);
         let h = sqrt(1.0 - rr * rr);
         var look = -(d / R) * (0.30 - 0.12 * h);
         look.x /= aspect;
         at = mix(at, c.xy + look, a);
         cover = max(cover, a);
-        blood = mix(blood, lens.drops[k][1].y, a);
+        blood = mix(blood, red, a);
         deep = mix(deep, h, a);
         let below = clamp(-d.y / R, -1.0, 1.0);
         shade *= mix(1.0, 1.0 - 0.32 * smoothstep(0.0, 1.0, -below), a);
         shine += a * (0.08 + 0.30 * smoothstep(-0.3, 0.9, below));
         let hl = d / R - vec2<f32>(-0.30, 0.42);
-        shine += a * 0.12 * exp(-dot(hl, hl) * 8.0);
+        glint += a * 0.12 * exp(-dot(hl, hl) * 8.0);
     }
     if (cover <= 0.0) { discard; }
     var seen = view(at);
@@ -75,9 +79,10 @@ fn view(at: vec2<f32>) -> vec3<f32> {
     seen /= 13.0;
     // Blood is the same water, wine red: it lets less light through, of the red
     // the most, and the deeper it is the less (owner, 2026-12-29).
-    let wine = exp(-WINE * (0.55 + 0.9 * deep));
-    let tint = mix(vec3<f32>(1.0), wine, blood);
-    return vec4<f32>(mix(view(uv), (seen * shade + shine) * tint, cover), 1.0);
+    // What shines through it is red too, and only its glint is white.
+    let tint = exp(-WINE * (0.55 + 0.9 * deep) * blood);
+    let lit = seen * shade * tint + shine * mix(vec3<f32>(1.0), SHINE, min(blood, 1.0)) + glint * (1.0 + 0.7 * min(blood, 1.0));
+    return vec4<f32>(mix(view(uv), lit, cover), 1.0);
 }
 "#;
 

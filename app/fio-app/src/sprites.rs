@@ -2806,8 +2806,8 @@ fn blob(
 fn hop(of: SpriteInstance, rise: f64, there: f32) -> SpriteInstance {
     let up = (rise / crate::health_wave::HIGH).clamp(0.0, 1.0) as f32;
     SpriteInstance {
-        size: of.size.map(|v| v * 0.85 * (1.0 - 0.55 * up)),
-        alpha: of.alpha * there * (1.0 - 0.35 * up),
+        size: of.size.map(|v| v * 1.15 * (1.0 - 0.6 * up)),
+        alpha: (1.5 * of.alpha * there * (1.0 - 0.35 * up)).min(1.0),
         ..of
     }
 }
