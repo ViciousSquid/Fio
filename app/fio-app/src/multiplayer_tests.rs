@@ -846,7 +846,7 @@ fn a_lift_takes_its_music_along() {
         }
         loud
     };
-    let (far, lobby) = ([-16.0, 100.0, -1400.0], [-16.0, 100.0, -300.0]);
+    let (far, lobby) = ([-16.0, 100.0, -1400.0], [-16.0, 100.0, -240.0]);
     let cab = [-16.0, 90.0, -80.0];
     // The song, once it is loaded. Beside the lift's closed doors it goes on.
     let begun = std::time::Instant::now();
