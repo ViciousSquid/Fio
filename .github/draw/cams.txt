@@ -1,0 +1,10 @@
+CTF_Causeway_R1 flag -1640,476,150,199,5 Orange's flag room, towards the flag
+CTF_Causeway_R1 back -2420,476,-20,-12,3 From the flag to the stairs
+CTF_Causeway_R1 middle 330,-6,60,186,14 The middle, looking at Orange's side
+CTF_Causeway_R1 lane1 -1376,186,620,-90,8 Lane 1 on Orange's side, looking north, under the new roof
+CTF_Causeway_R1 togreen -1130,90,-40,8,2 In Orange's half, looking to Green's
+CTF_Causeway_R1 air 900,1700,-2500,113,-33 From the air
+CTF_Causeway_R1 southeast -560,-6,420,191,22 The new south-east part of the roof, from the middle
+CTF_Causeway_R1 southeast_air -500,1250,1250,223,-33 The new south-east part of the roof, from the air
+CTF_Causeway_R1 fire02 -1712,577,82,-20,-5 fire 02 close up
+CTF_Causeway_R1 fire03 -2136,596,124,109,-5 fire 03 close up
