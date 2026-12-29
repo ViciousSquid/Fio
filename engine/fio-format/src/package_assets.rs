@@ -56,6 +56,9 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
                     let of = if says("cable_bunting", "vintage") { "vintage" } else { "orange_green" };
                     out.insert(format!("bunting_{of}.png"));
                 }
+                if says("link", "cable") && says("cable_look", "festoon") {
+                    out.insert("festoon_glass.png".into());
+                }
                 // The numbers a pickup counts down with until it is back.
                 let is = |k: &str| m.get(k).is_some_and(Value::truthy);
                 if is("collect_enabled") && is("collect_respawns") && m.get("respawn_timer").is_none_or(Value::truthy) {
@@ -65,6 +68,8 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
                 if let Some(Value::Str(to)) = m.get("to").filter(|t| matches!(t, Value::Str(t) if !t.is_empty())) {
                     if says("what", "model") || says("what", "texture") {
                         out.insert(to.to_string());
+                    } else if says("what", "cable") && to.starts_with("festoon") {
+                        out.insert("festoon_glass.png".into());
                     } else if says("what", "cable") && !says("to", "cable") {
                         out.insert(format!("bunting_{to}.png"));
                     }
@@ -403,6 +408,8 @@ mod tests {
         let of = |t: &str| map_assets(&fio_json::parse(t).unwrap(), &|_| String::new()).into_iter().collect::<Vec<_>>();
         assert_eq!(of(r#"{"link":"cable","cable_look":"bunting"}"#), ["bunting_orange_green.png"]);
         assert_eq!(of(r#"{"link":"cable","cable_look":"bunting","cable_bunting":"vintage"}"#), ["bunting_vintage.png"]);
+        assert_eq!(of(r#"{"link":"cable","cable_look":"festoon"}"#), ["festoon_glass.png"]);
+        assert_eq!(of(r#"{"what":"cable","to":"festoon_warm"}"#), ["festoon_glass.png"]);
         assert!(of(r#"{"link":"path","cable_look":"bunting"}"#).is_empty() && of(r#"{"link":"cable"}"#).is_empty());
     }
 

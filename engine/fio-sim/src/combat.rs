@@ -249,6 +249,47 @@ pub struct BloodDecal {
     pub kind: BloodKind,
     pub mirrored: bool,
     pub born: f64,
+    /// The brush it lies on, if it is one: it goes along with it.
+    pub on: Option<LiesOn>,
+}
+
+/// The brush a mark was left on, and how that stood then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiesOn {
+    pub brush: Handle,
+    /// Its middle as the map has it, and where it was.
+    home: [f64; 3],
+    then: placement::Runtime,
+}
+
+/// How something on a brush has moved: turned about the first point, which
+/// is at the second now.
+pub type Carried = (placement::Rot3, [f64; 3], [f64; 3]);
+
+impl LiesOn {
+    pub fn new(brush: Handle, home: [f64; 3], then: Option<placement::Runtime>) -> LiesOn {
+        let then = then.unwrap_or(placement::Runtime::moved(home));
+        LiesOn { brush, home, then }
+    }
+
+    /// The way since, with the brush at `now` (`None`: where the map has
+    /// it); `None` if it is where it was.
+    pub fn carried(&self, now: Option<placement::Runtime>) -> Option<Carried> {
+        let now = now.unwrap_or(placement::Runtime::moved(self.home));
+        if now == self.then {
+            return None;
+        }
+        let turned = |r: &placement::Runtime| {
+            let still = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+            placement::rotation_matrix(r.axis, r.angle).unwrap_or(still)
+        };
+        let (a, b) = (turned(&self.then), turned(&now));
+        // (Back to how the brush was made, and from there to how it is.)
+        let turn = std::array::from_fn(|i| {
+            std::array::from_fn(|j| (0..3).map(|k| b[i][k] * a[j][k]).sum())
+        });
+        Some((turn, self.then.centre, now.centre))
+    }
 }
 
 /// Where the last shots went off, for their light (`muzzle_lights` in the
@@ -1532,6 +1573,7 @@ impl Gunfire {
             kind: BloodKind::Wall,
             mirrored: c > 0.5,
             born: now,
+            on: on.brush,
         });
         self.blood_version = self.blood_version.wrapping_add(1);
     }
@@ -2201,6 +2243,7 @@ fn spawn_blood(
                 },
                 mirrored: b > 0.5,
                 born: now,
+                on: on.brush,
             })
         } else {
             let fall = reach * (0.45 + 0.50 * a);
@@ -2224,6 +2267,7 @@ fn spawn_blood(
                 kind: BloodKind::Floor,
                 mirrored: b > 0.5,
                 born: now,
+                on: on.brush,
             })
         };
 
@@ -2330,6 +2374,7 @@ fn verhoeven(
                 },
                 mirrored: b > 0.5,
                 born: now,
+                on: on.brush,
             });
         }
         *version = version.wrapping_add(1);
@@ -2431,7 +2476,12 @@ struct Surface {
     /// Its shape is only known roughly (a model that collides as a box):
     /// what is seen of it may lie deeper.
     rough: bool,
+    brush: Option<LiesOn>,
 }
+
+/// What a line meets first: how far off, out of its surface, whether its
+/// shape is only known roughly, and the brush, if it is one.
+type FirstMet = (f64, [f64; 3], bool, Option<Handle>);
 
 impl Surface {
     /// How deep a mark reaches that is `depth` deep on a surface known well.
@@ -2462,10 +2512,10 @@ impl Walls<'_> {
         o: [f64; 3],
         d: [f64; 3],
         reach: f64,
-    ) -> Option<(f64, [f64; 3], bool)> {
+    ) -> Option<FirstMet> {
         let (lo, ld) = (DVec3::from(o), DVec3::from(d));
         let mut best = reach;
-        let mut found: Option<([f64; 3], bool)> = None;
+        let mut found: Option<([f64; 3], bool, Option<Handle>)> = None;
         let store = &self.world.brushes;
         for a in self.that_stop(what, o, d, reach) {
             if let Some(row) = a.filed {
@@ -2488,7 +2538,7 @@ impl Walls<'_> {
             if let Some(r) = turn.and_then(|r| placement::rotation_matrix(r.axis, r.angle)) {
                 n = [0, 1, 2].map(|k| r[k][0] * n[0] + r[k][1] * n[1] + r[k][2] * n[2]);
             }
-            (best, found) = (t, Some((n, false)));
+            (best, found) = (t, Some((n, false, Some(store.handle(a.row)))));
         }
         for proxy in self.meshes.there() {
             let (lo, hi) = mesh_bounds64(proxy.bounds);
@@ -2510,8 +2560,8 @@ impl Walls<'_> {
                         e.x * f.y - e.y * f.x,
                     );
                     // (A model's few pieces are not all of what is seen.)
-                    let rough = self.world.brushes.row(proxy.source).is_none();
-                    (best, found) = (t, Some((<[f64; 3]>::from(n), rough)));
+                    let of = Some(proxy.source).filter(|&h| self.world.brushes.row(h).is_some());
+                    (best, found) = (t, Some((<[f64; 3]>::from(n), of.is_none(), of)));
                 }
             }
         }
@@ -2522,11 +2572,11 @@ impl Walls<'_> {
             let round = [mid(0), mid(1), mid(2), half(0), half(1), half(2)];
             let hit = meet_box(&round, lo, ld, best);
             if let Some((t, n)) = hit.filter(|h| h.0 < best || found.is_none()) {
-                (best, found) = (t, Some((n, true)));
+                (best, found) = (t, Some((n, true, None)));
             }
         }
-        let (n, rough) = found?;
-        Some((best, n, rough))
+        let (n, rough, of) = found?;
+        Some((best, n, rough, of))
     }
 
     /// Where something thrown along the ray leaves its mark: on whatever is
@@ -2542,10 +2592,10 @@ impl Walls<'_> {
         let near = met.map_or(reach, |m| m.0);
         if let Some(t) = self.props.stops_shot(self.world, o, d, near, &[]) {
             if t < near {
-                met = Some((t, d.map(|v| -v), true));
+                met = Some((t, d.map(|v| -v), true, None));
             }
         }
-        let (at, n, rough) = met?;
+        let (at, n, rough, of) = met?;
         // (A triangle has two sides: out is toward where it came from.)
         let toward = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
         let n = if toward > 0.0 { n.map(|v| -v) } else { n };
@@ -2554,6 +2604,11 @@ impl Walls<'_> {
             at: origin + vmul(dir, at),
             normal: glm_normalize(n),
             rough,
+            brush: of.and_then(|h| {
+                let record = &self.world.brushes.records[self.world.brushes.row(h)?];
+                let b = placement::world_box(record, self.solver, None);
+                Some(LiesOn::new(h, [b[0], b[1], b[2]], self.runtime.runtime(h)))
+            }),
         })
     }
 
@@ -3054,6 +3109,7 @@ mod tests {
             variant: 0,
             kind: BloodKind::Floor,
             mirrored: false,
+            on: None,
             born: 0.0,
         });
         let before = arms.blood_version;
@@ -3114,6 +3170,40 @@ mod tests {
         assert!((0..s.drops).all(|k| s.drop_at(k, s.born + 3.0).is_none()));
         let (fewer, none) = blood(2);
         assert!(fewer.len() * 3 < marks.len() && none.is_empty());
+    }
+
+    /// A mark on a brush that turns and travels stays where it is on it, and
+    /// comes home with it.
+    #[test]
+    fn a_mark_goes_along_with_its_brush() {
+        let (home, axis) = ([100.0, 50.0, -20.0], [0.0, 0.0, 1.0]);
+        let at = |c: Carried, p: [f64; 3]| -> [f64; 3] {
+            std::array::from_fn(|i| {
+                c.2[i] + (0..3).map(|k| c.0[i][k] * (p[k] - c.1[k])).sum::<f64>()
+            })
+        };
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-9);
+        let brush = fio_world::Handle { slot: 0, gen: 0 };
+        let spun = |c, angle| Some(placement::Runtime::spun(c, axis, angle));
+        // Left while it stood a quarter round, thirty beyond its middle.
+        let on = LiesOn::new(brush, home, spun(home, 90.0));
+        assert!(on.carried(spun(home, 90.0)).is_none());
+        let mark = [100.0, 80.0, -20.0];
+        let half = on.carried(spun([100.0, 60.0, -20.0], 180.0)).unwrap();
+        assert!(near(at(half, mark), [70.0, 60.0, -20.0]), "{:?}", at(half, mark));
+        assert!(near(at(on.carried(None).unwrap(), mark), [130.0, 50.0, -20.0]));
+        // In a match: on the wall behind whom it hit, and on the floor.
+        let mut w = arena(MONSTER, r#","starting_weapon":"gun2""#);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.gunfire.set_gore_level(VERHOEVEN);
+        for _ in 0..30 {
+            s.step(&mut w, &TickInput::default());
+        }
+        shoot(&mut s, &mut w);
+        let on: std::collections::BTreeSet<u32> =
+            s.gunfire.blood.iter().filter_map(|m| Some(m.on?.brush.slot)).collect();
+        assert!(!on.is_empty() && s.gunfire.blood.iter().any(|m| m.on.is_some()));
+        assert!(on.iter().all(|&b| w.brushes.slot_row(b).is_some()));
     }
 
     /// A monster a blast kills bursts too, at that level only.

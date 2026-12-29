@@ -45,9 +45,11 @@ const BATCH_RISE: f64 = 0.5;
 const HUE_BINS: i64 = 12;
 const BRIGHTNESS_STEP: f64 = 1.6;
 const GREY_SATURATION: f64 = 0.12;
-const FALLOFF_ROUND: f32 = 1.0;
+pub(crate) const FALLOFF_ROUND: f32 = 1.0;
 /// The first of the ids of the screens' lights, past every brush slot.
 pub const SCREEN: u32 = 1 << 31;
+/// ... and of the festoon lights' (`cables::light`), up to eight a cable.
+const CABLE: u32 = 1 << 30;
 /// Looks remembered (`CACHE_LIMIT`).
 const CACHE_LIMIT: usize = 1024;
 
@@ -534,6 +536,9 @@ pub struct AuxLights {
     /// The emissive brushes' lights, by row, and their film faces.
     glows: BTreeMap<u32, (LightRow, f32)>,
     films: BTreeMap<u32, Vec<FilmFace>>,
+    /// The festoon lights', by their id, and whether they are others now.
+    strung: BTreeMap<u32, (LightRow, f32)>,
+    restrung: bool,
     /// Those of them Play may move, each with where it was last found.
     movable: BTreeMap<u32, (Handle, Option<placement::Runtime>)>,
     film_colours: HashMap<(String, Option<[u64; 4]>), Option<Arc<FrameColours>>>,
@@ -558,7 +563,7 @@ pub struct AuxLights {
     pub sizes: Vec<f32>,
     /// What each is of: a brush's slot, or a screen's group ([`SCREEN`]).
     pub ids: Vec<u32>,
-    /// How many of them are brushes'.
+    /// How many of them are brushes' and cables'.
     pub brushes: usize,
     /// Moves when `rows` or `sizes` changed; and which rows did.
     pub version: u64,
@@ -582,6 +587,8 @@ impl AuxLights {
             solver: GeoCache::default(),
             glows: BTreeMap::new(),
             films: BTreeMap::new(),
+            strung: BTreeMap::new(),
+            restrung: false,
             movable: BTreeMap::new(),
             film_colours: HashMap::new(),
             looks: Vec::new(),
@@ -761,6 +768,26 @@ impl AuxLights {
         }
     }
 
+    /// The lights of the cable from the path node in `slot` are these now.
+    pub fn string(&mut self, slot: u32, lights: Vec<(LightRow, f32)>) {
+        let first = CABLE | slot << 3;
+        let had: Vec<_> = self.strung.range(first..first + 8).map(|(_, l)| *l).collect();
+        if had == lights {
+            return;
+        }
+        for id in first..first + 8 {
+            self.strung.remove(&id);
+        }
+        self.strung.extend((first..first + 8).zip(lights));
+        self.restrung = true;
+    }
+
+    /// No cable gives light any more.
+    pub fn unstring(&mut self) {
+        self.restrung |= !self.strung.is_empty();
+        self.strung.clear();
+    }
+
     /// Whether colours are still being measured (the view is drawn again
     /// when they come).
     pub fn measuring(&self) -> bool {
@@ -854,7 +881,8 @@ impl AuxLights {
             Some((at, *self.glows.get(slot)?))
         };
         let moved: Option<Vec<_>> = lit.iter().map(there).collect();
-        if let Some(moved) = moved.filter(|_| !again) {
+        let restrung = std::mem::take(&mut self.restrung);
+        if let Some(moved) = moved.filter(|_| !again && !restrung) {
             for (at, (row, size)) in moved {
                 self.write(at, row, size);
             }
@@ -866,15 +894,16 @@ impl AuxLights {
             return;
         }
         self.clock = clock;
-        self.looked += self.glows.len() + self.groups.len();
+        self.looked += self.glows.len() + self.strung.len() + self.groups.len();
         fio_prof::tally::rows(self.glows.len() + self.groups.len());
         let lights: Vec<(LightRow, f32)> = self
             .glows
             .values()
+            .chain(self.strung.values())
             .copied()
             .chain(self.groups.iter().map(|g| shape(&self.screens, g, clock)))
             .collect();
-        let brushes = self.glows.len();
+        let brushes = self.glows.len() + self.strung.len();
         if brushes == self.brushes
             && lights.len() == self.rows.len()
             && lights
@@ -889,6 +918,7 @@ impl AuxLights {
         (self.rows, self.sizes) = lights.into_iter().unzip();
         self.ids.clear();
         self.ids.extend(self.glows.keys());
+        self.ids.extend(self.strung.keys());
         self.ids.extend((SCREEN..).take(self.groups.len()));
         self.brushes = brushes;
         self.version += 1;

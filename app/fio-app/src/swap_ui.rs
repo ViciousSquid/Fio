@@ -150,6 +150,8 @@ pub(crate) fn cable_name(word: &str) -> &'static str {
     match word {
         "orange_green" => "Flags, orange and green",
         "vintage" => "Flags, vintage",
+        "festoon_warm" => "Festoon, warm white",
+        "festoon_coloured" => "Festoon, coloured",
         _ => "Cable",
     }
 }
@@ -585,6 +587,8 @@ pub(crate) fn becomes(
             cable_name("cable"),
             cable_name("orange_green"),
             cable_name("vintage"),
+            cable_name("festoon_warm"),
+            cable_name("festoon_coloured"),
         ];
         let tip = "What the cable becomes";
         let new = combo_tip(ui, salt, w, &mut i, &names, enabled, tip);

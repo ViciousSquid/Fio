@@ -2327,14 +2327,6 @@ faf8a2ea assets/textures/anodised_black.png
 62df18e0 assets/textures/astroturf.png
 b42b32a8 assets/textures/astroturf_m.webp
 09bc6b6a assets/textures/astroturf_n.webp
-be97e304 assets/textures/atrium/floor_1.png
-0f873927 assets/textures/atrium/floor_2.png
-a90d3526 assets/textures/atrium/floor_3.png
-ab7054e6 assets/textures/atrium/floor_4.png
-3d2dff7c assets/textures/atrium/floor_g.png
-dc993160 assets/textures/atrium/wear_ring.webp
-38baf118 assets/textures/atrium/wear_scuff.webp
-674caace assets/textures/atrium/wear_tread.webp
 a975c9ca assets/textures/basalt/floor_black.mat.json
 1a26c355 assets/textures/basalt/floor_black.webp
 3e1fdd47 assets/textures/basalt/floor_black_m.webp
@@ -2869,6 +2861,10 @@ ecb156c7 assets/textures/effects/orb03.gif
 fed8c4cb assets/textures/elevator_door_steel.png
 5a54eb8a assets/textures/elevator_door_steel_m.webp
 465043b5 assets/textures/elevator_door_steel_n.webp
+c275428f assets/textures/festoon_glass.mat.json
+c79c0b2e assets/textures/festoon_glass.png
+a265c1c2 assets/textures/festoon_glass_m.webp
+19bad3b6 assets/textures/festoon_glass_n.webp
 a975c9ca assets/textures/foundry/boiler.mat.json
 49c900aa assets/textures/foundry/boiler.webp
 f785ac49 assets/textures/foundry/boiler_m.webp

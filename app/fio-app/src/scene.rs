@@ -1398,10 +1398,12 @@ impl Scene {
                 flipped = true;
             }
         }
-        for (hung, it) in self.strung.values_mut() {
+        for (slot, (hung, it)) in &mut self.strung {
             let f = hidden_by(mask, ids, cordon, it) || ids.contains(&*hung.ids[1]);
             if f != it.filtered {
                 it.filtered = f;
+                let lit = if f { Vec::new() } else { crate::cables::light(hung) };
+                self.aux_lights.string(*slot, lit);
                 self.pools.write(it);
                 flipped = true;
             }
@@ -1789,6 +1791,7 @@ impl Scene {
         self.things.clear();
         self.strung.clear();
         self.cables.clear();
+        self.aux_lights.unstring();
         self.pools.clear();
         self.selected = selection.iter().copied().collect();
         self.selected_version += 1;
@@ -1866,6 +1869,7 @@ impl Scene {
             if let Some((_, it)) = was {
                 self.pools.drop_item(&it);
                 self.caster_changes.note(slot | CABLE_CASTER);
+                self.aux_lights.string(slot, Vec::new());
             }
             return;
         };
@@ -1894,7 +1898,9 @@ impl Scene {
         }
         self.caster_changes.note(slot | CABLE_CASTER);
         let selected = self.cable_selected(slot);
-        if let Some((_, it)) = self.strung.get_mut(&slot) {
+        if let Some((hung, it)) = self.strung.get_mut(&slot) {
+            let lit = if it.filtered { Vec::new() } else { crate::cables::light(hung) };
+            self.aux_lights.string(slot, lit);
             it.selected = selected;
             self.pools.write(it);
         }
@@ -1917,14 +1923,26 @@ impl Scene {
             None => 0,
         };
         let (mut verts, mut indices) = (Vec::new(), Vec::new());
+        let mut it = empty_item();
         match c.flags {
             Some(_) => cables::banner((hung.from, hung.to), deep, layer, &mut verts, &mut indices),
             None => cables::mesh(&line, c, layer, &mut verts, &mut indices),
         }
-        let mut it = empty_item();
-        it.mesh = Some(Mesh::new(&verts, &indices));
+        // (What glows throws no shadow.)
         let caster = cables::shadow(&verts, &indices);
         (it.lo, it.hi) = (caster.lo.map(f64::from), caster.hi.map(f64::from));
+        if c.bulbs.is_some() {
+            let glass = self.textures.as_mut().map_or(0, |t| t.resolve(cables::GLASS).0);
+            let ends = (hung.from, hung.to);
+            cables::bulbs(ends, deep, c, glass, &mut verts, &mut indices);
+            for v in &verts {
+                for k in 0..3 {
+                    it.lo[k] = it.lo[k].min(v[k].into());
+                    it.hi[k] = it.hi[k].max(v[k].into());
+                }
+            }
+        }
+        it.mesh = Some(Mesh::new(&verts, &indices));
         it.caster = Some(std::sync::Arc::new(caster));
         it.cut_out(None, self.textures.as_ref());
         // Scenery, as a Prop is: the filter of the path nodes leaves it.

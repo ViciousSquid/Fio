@@ -736,7 +736,7 @@ mod tests {
     fn the_arenas_lifts_have_their_music() {
         let root = fio_sim::assets::default_project_root();
         let mut audio = GameAudio::new(&root, false);
-        for (map, lifts) in [("DM_Atrium", 2), ("DM_Retro", 1)] {
+        for (map, lifts) in [("DM_Retro", 1)] {
             let file = root.join(format!("sdk/examples/multiplayer/maps/{map}.json"));
             let level = fio_json::parse(&std::fs::read_to_string(file).unwrap()).unwrap();
             let world = World::from_level(&level).unwrap();

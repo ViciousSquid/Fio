@@ -226,6 +226,23 @@ pub fn box_matrix(
     .map(|v| v as f32)
 }
 
+/// The box of a mark whose brush has moved so since
+/// (`fio_sim::combat::LiesOn::carried`).
+fn carried_box(m: [f32; 16], by: &fio_sim::combat::Carried) -> [f32; 16] {
+    let (turn, from, to) = by;
+    let mut out = m;
+    for c in 0..4 {
+        // (Its last column is where it is, the others are its sides.)
+        let about = if c == 3 { *from } else { [0.0; 3] };
+        let v: [f64; 3] = std::array::from_fn(|k| f64::from(m[c * 4 + k]) - about[k]);
+        for k in 0..3 {
+            let at = turn[k][0] * v[0] + turn[k][1] * v[1] + turn[k][2] * v[2];
+            out[c * 4 + k] = (at + if c == 3 { to[k] } else { 0.0 }) as f32;
+        }
+    }
+    out
+}
+
 /// `box_inverse(model)`: the inverse (in `float64`, stored `float32`), the
 /// same column-major layout.
 pub fn box_inverse(model: &[f32; 16]) -> [f32; 16] {
@@ -417,6 +434,8 @@ pub struct Effects {
     /// What the decals were last made of, and between which times they stand
     /// as they are (one fading does not).
     scorch_seen: Option<(usize, u64, bool)>,
+    /// How far the brushes with blood and with spit on them had moved.
+    scorch_carried: [Vec<Option<fio_sim::combat::Carried>>; 2],
     scorch_stands: std::ops::Range<f64>,
     /// Explosions played from the Effect panel while editing.
     played: Option<fio_sim::explosions::effects::EffectStore>,
@@ -730,7 +749,19 @@ impl Effects {
         let spit = session.map_or(&[][..], |s| &s.gunfire.spit[..]);
         let vivid = session.is_some_and(|s| s.gunfire.gore_level >= fio_sim::combat::VERHOEVEN);
         let key = (scorches.len(), blood_version, vivid);
-        if self.scorch_seen == Some(key) && self.scorch_stands.contains(&now) {
+        // Where the brushes are that have marks on them: these go along.
+        let ways = |marks: &[fio_sim::combat::BloodDecal]| -> Vec<_> {
+            let Some(s) = session else { return Vec::new() };
+            let drawn = s.drawn_runtime();
+            let way = |m: &fio_sim::combat::BloodDecal| {
+                let on = m.on.as_ref()?;
+                on.carried(fio_physics::MoverRuntime::runtime(&drawn, on.brush))
+            };
+            marks.iter().map(way).collect()
+        };
+        let carried = [ways(blood), ways(spit)];
+        let stand = self.scorch_carried == carried;
+        if self.scorch_seen == Some(key) && self.scorch_stands.contains(&now) && stand {
             return;
         }
         self.scorch_seen = Some(key);
@@ -740,18 +771,20 @@ impl Effects {
             .collect();
         let live_blood: Vec<_> = blood
             .iter()
-            .filter(|s| now - s.born < DECAL_LIFETIME)
+            .zip(&carried[0])
+            .filter(|(s, _)| now - s.born < DECAL_LIFETIME)
             .collect();
         use fio_sim::combat::{SPIT_DISSOLVES, SPIT_LIFETIME};
         let live_spit: Vec<_> = spit
             .iter()
-            .filter(|s| now - s.born < SPIT_LIFETIME + SPIT_DISSOLVES)
+            .zip(&carried[1])
+            .filter(|(s, _)| now - s.born < SPIT_LIFETIME + SPIT_DISSOLVES)
             .collect();
         // Until the first begins to fade.
         let born = live_scorches.iter().map(|s| s.born);
-        let born = born.chain(live_blood.iter().map(|s| s.born));
+        let born = born.chain(live_blood.iter().map(|(s, _)| s.born));
         let first = born.fold(f64::INFINITY, f64::min);
-        let goes = live_spit.iter().map(|s| s.born + SPIT_LIFETIME);
+        let goes = live_spit.iter().map(|(s, _)| s.born + SPIT_LIFETIME);
         self.scorch_stands = now..goes.fold(first + DECAL_LIFETIME - DECAL_FADE, f64::min);
 
         if !live_scorches.is_empty() && !self.scorch_tried {
@@ -793,16 +826,17 @@ impl Effects {
         // (Of blood's pictures the fullest splash, each a little otherwise.)
         const SPLASH: u32 = 4;
         let spit = live_spit.into_iter().map(|m| (m, true));
-        for (mark, spit) in live_blood.into_iter().map(|m| (m, false)).chain(spit) {
+        for ((mark, by), spit) in live_blood.into_iter().map(|m| (m, false)).chain(spit) {
             let deep = |depth: f64| {
-                box_matrix(
+                let m = box_matrix(
                     mark.centre,
                     mark.forward,
                     mark.width,
                     depth,
                     mark.roll,
                     Some(mark.height),
-                )
+                );
+                by.as_ref().map_or(m, |by| carried_box(m, by))
             };
             // Drawn deep enough for all of the picture to go round a corner.
             let model = deep(mark.depth.max(mark.width.hypot(mark.height)));
@@ -838,6 +872,7 @@ impl Effects {
                 },
             ));
         }
+        self.scorch_carried = carried;
         rows.sort_by(|a, b| a.0.total_cmp(&b.0));
         if rows.len() > DECAL_CAPACITY {
             rows.drain(..rows.len() - DECAL_CAPACITY);
@@ -882,6 +917,20 @@ fn py_max0(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Carried a quarter round: its middle goes round the brush's, and its
+    /// sides turn with it.
+    #[test]
+    fn a_marks_box_turns_with_its_brush() {
+        let m = box_matrix([10.0, 0.0, 0.0], [1.0, 0.0, 0.0], 8.0, 4.0, 0.3, Some(6.0));
+        let turn = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+        let out = carried_box(m, &(turn, [0.0; 3], [0.0, 5.0, 0.0]));
+        assert_eq!(out[12..], [0.0, 15.0, 0.0, 1.0]);
+        for c in 0..3 {
+            let (a, b) = (&m[c * 4..c * 4 + 3], &out[c * 4..c * 4 + 3]);
+            assert_eq!([-a[1], a[0], a[2]], [b[0], b[1], b[2]]);
+        }
+    }
 
     #[test]
     fn box_inverse_undoes_the_box() {

@@ -194,7 +194,7 @@ fn the_list_goes_along_the_arenas_too() {
     let mut a = game(&dir, &[], &[], &[]);
     run(&mut a, 10);
     press(&mut a, "Host");
-    assert_eq!(arenas(&mut a).len(), 7);
+    assert_eq!(arenas(&mut a).len(), 6);
     choose_arena(&mut a, "DM RETRO");
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("DM RETRO"));
     std::fs::remove_dir_all(dir).unwrap();

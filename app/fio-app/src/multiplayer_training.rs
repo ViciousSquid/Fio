@@ -249,10 +249,9 @@ fn all(players: &mut [Player], matches: &[Match]) -> Vec<f64> {
 }
 
 /// What they train in: every mode, in the arenas made for it.
-const WHERE: [(&str, &str); 7] = [
+const WHERE: [(&str, &str); 6] = [
     ("DM_Retro", "free"),
     ("DM_Fan", "free"),
-    ("DM_Atrium", "free"),
     ("CTF_Tunnel", "flags"),
     ("crossfire", "flags"),
     ("CTF_Fortress", "flying_flags"),
@@ -286,21 +285,18 @@ fn places() -> Vec<(&'static str, &'static str)> {
 }
 
 /// Each arena as long as the next, in the mode it is best with and another.
-const PRACTICE: [(&str, &str); 14] = [
+const PRACTICE: [(&str, &str); 11] = [
     ("DM_Retro", "free"),
     ("DM_Fan", "free"),
-    ("DM_Atrium", "free"),
     ("CTF_Tunnel", "flags"),
     ("crossfire", "flags"),
     ("CTF_Fortress", "flying_flags"),
     ("DM_Retro", "teams"),
     ("DM_Fan", "teams"),
-    ("DM_Atrium", "teams"),
     ("CTF_Tunnel", "flying_flags"),
     ("crossfire", "flying_flags"),
     ("DM_Retro", "flying"),
     ("DM_Fan", "flying"),
-    ("DM_Atrium", "flying"),
 ];
 
 /// `a` against `b`, both ways round, `rounds` times everywhere.

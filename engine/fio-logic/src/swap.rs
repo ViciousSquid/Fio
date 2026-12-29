@@ -65,11 +65,14 @@ impl What {
     }
 }
 
-/// A cable's looks: the word, and its `cable_look` and `cable_bunting`.
-pub const CABLES: [(&str, &str, &str); 3] = [
+/// A cable's looks: the word, and its `cable_look` and `cable_bunting`, or
+/// for a festoon its `cable_festoon`.
+pub const CABLES: [(&str, &str, &str); 5] = [
     ("cable", "cable", ""),
     ("orange_green", "bunting", "orange_green"),
     ("vintage", "bunting", "vintage"),
+    ("festoon_warm", "festoon", "warm"),
+    ("festoon_coloured", "festoon", "coloured"),
 ];
 
 /// "Replace this with that."
@@ -321,11 +324,11 @@ impl Swap {
         }
         if kind == "pathnode" {
             let is = |v: Option<Value>, word: &str| said(&v).eq_ignore_ascii_case(word);
-            let flags = is(was("cable_look"), "bunting");
-            let style = match (flags, is(was("cable_bunting"), "vintage")) {
-                (false, _) => CABLES[0],
-                (_, false) => CABLES[1],
-                (_, true) => CABLES[2],
+            let lit = is(was("cable_look"), "festoon");
+            let style = match is(was("cable_look"), "bunting") {
+                true => CABLES[1 + usize::from(is(was("cable_bunting"), "vintage"))],
+                false if lit => CABLES[3 + usize::from(is(was("cable_festoon"), "coloured"))],
+                false => CABLES[0],
             };
             if let Some(row) = self.row(look, What::Cable, style.0) {
                 let to = row.and_then(|r| CABLES.iter().find(|c| c.0 == r.to));
@@ -334,11 +337,10 @@ impl Swap {
                     "cable_look",
                     to.map_or_else(|| was("cable_look"), |c| word(c.1)),
                 );
-                let flags = to.filter(|c| !c.2.is_empty());
-                put(
-                    "cable_bunting",
-                    flags.map_or_else(|| was("cable_bunting"), |c| word(c.2)),
-                );
+                for (key, look) in [("cable_bunting", "bunting"), ("cable_festoon", "festoon")] {
+                    let style = to.filter(|c| c.1 == look);
+                    put(key, style.map_or_else(|| was(key), |c| word(c.2)));
+                }
                 let colour = row.and_then(|r| r.colour.clone());
                 put("cable_colour", colour.or_else(|| was("cable_colour")));
             }

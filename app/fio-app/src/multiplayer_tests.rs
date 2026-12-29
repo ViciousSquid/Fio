@@ -801,13 +801,13 @@ fn the_settings_page_is_the_player_s_alone() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// DM_Atrium's lifts take their Speakers along, and their music and the song
+/// DM_Retro's lift takes its Speaker along, and its music and the song
 /// are never both to be heard: mixed as in a match, with an ear carried about.
 #[test]
-fn the_atriums_lifts_take_their_music_along() {
+fn a_lift_takes_its_music_along() {
     let _one = one_package();
     let dir = folder("multiplayer-lifts");
-    let mut a = package(&dir, "DM_Atrium", &[("menu", "no"), ("bots", "0")]);
+    let mut a = package(&dir, "DM_Retro", &[("menu", "no"), ("bots", "0")]);
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let (view, mut mixer) = fio_audio::AudioView::offline(&root, 48_000);
     a.audio.view = view;
@@ -825,8 +825,8 @@ fn the_atriums_lifts_take_their_music_along() {
         s.fire_input_to(&mut a.ed.world, name, &id, input, with);
     };
     let doors = |a: &mut App, input: &str| {
-        for door in ["N", "S"] {
-            tell(a, &format!("Lift East door G {door}"), input, "");
+        for door in ["L", "R"] {
+            tell(a, &format!("Elevator_Door_1_{door}"), input, "");
         }
     };
     // So many ticks with the ear there: how loud the last of them was.
@@ -846,8 +846,8 @@ fn the_atriums_lifts_take_their_music_along() {
         }
         loud
     };
-    let (far, lobby) = ([600.0, 100.0, 200.0], [-290.0, 100.0, -650.0]);
-    let cab = [-290.0, 90.0, -847.0];
+    let (far, lobby) = ([-16.0, 100.0, -1400.0], [-16.0, 100.0, -300.0]);
+    let cab = [-16.0, 90.0, -80.0];
     // The song, once it is loaded. Beside the lift's closed doors it goes on.
     let begun = std::time::Instant::now();
     while a.audio.music().is_none() {
@@ -874,16 +874,14 @@ fn the_atriums_lifts_take_their_music_along() {
     // Away for longer it does, and in the lift that goes it is gone at once.
     hear(&mut a, 2 * SECOND, far);
     assert_eq!(a.audio.music(), Some(song));
-    let floors = [("East", "4"), ("West", "2")];
-    for (lift, stop) in floors {
-        let speaker = format!("Lift {lift} Music");
-        let from = at(&a, &speaker);
-        let car = format!("Lift {lift} Car");
-        tell(&mut a, &car, "SetPathTarget", &format!("Lift {lift} Stop {stop}"));
-        tell(&mut a, &car, "MoveToPathNode", "");
+    {
+        let (lift, speaker) = ("Elevator", "Elevator_Music");
+        let from = at(&a, speaker);
+        tell(&mut a, lift, "SetPathTarget", "Elevator_F2");
+        tell(&mut a, lift, "MoveToPathNode", "");
         let mut most = 0.0f32;
         for tick in 0..12 * SECOND {
-            let s = at(&a, &speaker);
+            let s = at(&a, speaker);
             let loud = hear(&mut a, 1, [s.x, s.y - 60.0, s.z]);
             assert_eq!(a.audio.music(), None, "{lift} {tick}");
             // (Later it has sounds of its own: it arrives, its doors.)
@@ -893,7 +891,7 @@ fn the_atriums_lifts_take_their_music_along() {
             }
         }
         assert!(most > 0.02, "{lift}: its music is {most} loud");
-        let gone = at(&a, &speaker) - from;
+        let gone = at(&a, speaker) - from;
         assert!(
             gone.y > 200.0 && gone.x == 0.0 && gone.z == 0.0,
             "{lift}: {gone:?}"

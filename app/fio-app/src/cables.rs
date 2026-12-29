@@ -21,13 +21,24 @@ pub const COLOUR: &str = "cable_colour";
 /// A brush texture's name; without one it is its colour alone.
 pub const TEXTURE: &str = "cable_texture";
 
-/// What it looks like: a cable (the default, the key left out), or
-/// [`BUNTING`] ([`banner`]).
+/// What it looks like: a cable (the default, the key left out),
+/// [`BUNTING`] ([`banner`]), or a cable with glowing bulbs, [`FESTOON`]
+/// ([`bulbs`]).
 pub const LOOK: &str = "cable_look";
 pub const BUNTING: &str = "bunting";
 /// Which flags: [`Flags::OrangeGreen`] (the default) or [`VINTAGE`].
 pub const FLAGS: &str = "cable_bunting";
 pub const VINTAGE: &str = "vintage";
+pub const FESTOON: &str = "festoon";
+/// Which bulbs: [`Bulbs::Warm`] (the default) or [`COLOURED`].
+pub const BULBS: &str = "cable_festoon";
+pub const COLOURED: &str = "coloured";
+/// Whether they light what is round them ([`light`]), and how brightly.
+pub const GIVES_LIGHT: &str = "cable_light";
+pub const STRENGTH: &str = "cable_light_strength";
+/// What makes them glow: its material map is all emission. The glass is
+/// white; a bulb's colour is its corners'.
+pub const GLASS: &str = "festoon_glass.png";
 
 pub const DEFAULT_THICKNESS: f64 = 2.0;
 /// Black rubber; with a texture, white (the picture as it is).
@@ -57,6 +68,23 @@ impl Flags {
     }
 }
 
+/// The bulbs of a string of festoon lights.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bulbs {
+    Warm,
+    /// Red, amber, green and blue in turn.
+    Coloured,
+}
+
+impl Bulbs {
+    fn colour(self, i: usize) -> [f32; 3] {
+        match self {
+            Bulbs::Warm => [1.0, 0.72, 0.36],
+            Bulbs::Coloured => [[1.0, 0.16, 0.1], [1.0, 0.66, 0.1], [0.2, 0.95, 0.25], [0.2, 0.42, 1.0]][i % 4],
+        }
+    }
+}
+
 /// What a PathNode says of its cable.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cable {
@@ -69,6 +97,10 @@ pub struct Cable {
     pub texture: Box<str>,
     /// It is a string of these, and has nothing of the three above.
     pub flags: Option<Flags>,
+    /// These hang from it.
+    pub bulbs: Option<Bulbs>,
+    /// How brightly they light what is round them; 0: they only glow.
+    pub light: f64,
     pub sway: f64,
 }
 
@@ -91,6 +123,13 @@ impl Cable {
             let v = p.get(key).and_then(fio_logic::pystr::py_float_of);
             v.filter(|v| v.is_finite()).unwrap_or(default)
         };
+        let bulbs = text(p, LOOK).eq_ignore_ascii_case(FESTOON).then(|| {
+            match text(p, BULBS).eq_ignore_ascii_case(COLOURED) {
+                true => Bulbs::Coloured,
+                false => Bulbs::Warm,
+            }
+        });
+        let shines = bulbs.is_some() && p.get(GIVES_LIGHT).is_some_and(Value::truthy);
         let texture = text(p, TEXTURE);
         let default = match texture {
             "" => DEFAULT_COLOUR,
@@ -109,6 +148,11 @@ impl Cable {
             colour: colour.map(|c| c.clamp(0.0, 1.0) as f32),
             texture: texture.into(),
             sway: number(SWAY, 0.0).clamp(0.0, 1.0),
+            bulbs,
+            light: match shines {
+                true => number(STRENGTH, 1.0).clamp(0.0, 10.0),
+                false => 0.0,
+            },
             flags: text(p, LOOK).eq_ignore_ascii_case(BUNTING).then(|| {
                 match text(p, FLAGS).eq_ignore_ascii_case(VINTAGE) {
                     true => Flags::Vintage,
@@ -407,6 +451,161 @@ pub fn banner(
     }
 }
 
+/// From one bulb of a festoon to the next along the cable, in units.
+const BULB_PITCH: f64 = 40.0;
+/// A bulb from its cable down: how far below it, how wide there. The first
+/// three are its socket's, which is the cable's colour.
+const SOCKET: [(f64, f64); 3] = [(-1.0, 1.3), (2.6, 1.5), (3.4, 1.2)];
+const BULB: [(f64, f64); 5] = [(3.0, 1.1), (4.8, 2.5), (6.9, 3.0), (9.0, 2.0), (10.2, 0.0)];
+const BULB_SIDES: usize = 6;
+
+/// Where the bulbs of a cable from `a` to `b` hang: as far from one to the
+/// next all the way, half as far from its ends.
+fn bulb_spots(a: DVec3, b: DVec3, deep: f64) -> Vec<DVec3> {
+    let line = line(a, b, deep);
+    let long: f64 = line.windows(2).map(|w| (w[1] - w[0]).length()).sum();
+    let n = (long / BULB_PITCH).round().clamp(1.0, 512.0) as usize;
+    let (mut out, mut far) = (Vec::with_capacity(n), 0.0);
+    for w in line.windows(2) {
+        let piece = (w[1] - w[0]).length();
+        while out.len() < n {
+            let want = (out.len() as f64 + 0.5) / n as f64 * long;
+            if want > far + piece {
+                break;
+            }
+            out.push(w[0] + (w[1] - w[0]) * ((want - far) / piece.max(1e-9)));
+        }
+        far += piece;
+    }
+    out
+}
+
+/// Append the bulbs that hang straight down from the cable to `verts` and
+/// `indices`: part of the cable's own mesh, so that a string of any length
+/// is drawn with it at once. `glass`: the layer of [`GLASS`]. Some seventy
+/// triangles each.
+pub fn bulbs(
+    (a, b): (DVec3, DVec3),
+    deep: f64,
+    c: &Cable,
+    glass: u32,
+    verts: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+) {
+    let Some(kind) = c.bulbs else { return };
+    let axes = crate::hd_material::pack_axes(None);
+    for (i, at) in bulb_spots(a, b, deep).into_iter().enumerate() {
+        let parts = [
+            (&SOCKET[..], c.colour, FACE_CABLE, 0),
+            (&BULB[..], kind.colour(i), FACE_FLAGS, glass),
+        ];
+        let top = at.y - c.thickness / 2.0;
+        for (rings, [red, green, blue], face, layer) in parts {
+            let first = verts.len() as u32;
+            for (k, &(down, wide)) in rings.iter().enumerate() {
+                let (up, below) = (rings[k.max(1) - 1], rings[(k + 1).min(rings.len() - 1)]);
+                let slope = DVec3::new(below.0 - up.0, below.1 - up.1, 0.0).normalize_or_zero();
+                for side in 0..=BULB_SIDES {
+                    let turn = std::f64::consts::TAU * side as f64 / BULB_SIDES as f64;
+                    let (s, co) = turn.sin_cos();
+                    let mut out = DVec3::new(slope.x * co, slope.y, slope.x * s);
+                    if wide == 0.0 {
+                        out = DVec3::new(0.0, -1.0, 0.0);
+                    }
+                    verts.push([
+                        (at.x + wide * co) as f32,
+                        (top - down) as f32,
+                        (at.z + wide * s) as f32,
+                        out.x as f32,
+                        out.y as f32,
+                        out.z as f32,
+                        red,
+                        green,
+                        blue,
+                        face,
+                        side as f32 / BULB_SIDES as f32,
+                        k as f32 / (rings.len() - 1) as f32,
+                        layer as f32,
+                        axes[0],
+                        axes[1],
+                        axes[2],
+                    ]);
+                }
+            }
+            let round = BULB_SIDES as u32 + 1;
+            for k in 0..rings.len() as u32 - 1 {
+                for side in 0..BULB_SIDES as u32 {
+                    let p = first + k * round + side;
+                    let (q, r, s) = (p + 1, p + round + 1, p + round);
+                    indices.extend([p, q, r]);
+                    // (At the tip they close to a point.)
+                    if rings[k as usize + 1].1 > 0.0 {
+                        indices.extend([p, r, s]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How far a string's light reaches to its sides and down; up, half as far.
+const REACH: f64 = 260.0;
+/// How much of a cable one light stands for.
+const LIT_AT_ONCE: f64 = 450.0;
+
+/// The light a string of festoon lights gives, each a row of the light table
+/// and its source's size: not a lamp a bulb, but one box of light for every
+/// [`LIT_AT_ONCE`] of the cable, as a wide screen's is
+/// (`aux_lights::shape`). They cast no shadows.
+pub fn light(hung: &Hung) -> Vec<(crate::scene::LightRow, f32)> {
+    let c = &hung.cable;
+    let Some(kind) = c.bulbs.filter(|_| c.light > 0.0 && !hung.parked) else {
+        return Vec::new();
+    };
+    let spots = bulb_spots(hung.from, hung.to, c.deep(hung.from, hung.to));
+    let boxes = (spots.len() as f64 * BULB_PITCH / LIT_AT_ONCE).ceil().clamp(1.0, 6.0) as usize;
+    let mut out = Vec::with_capacity(boxes);
+    for i in 0..boxes {
+        let (from, to) = (i * spots.len() / boxes, (i + 1) * spots.len() / boxes);
+        let mine = &spots[from..to];
+        let Some(&first) = mine.first() else { continue };
+        let (lo, hi) = mine.iter().fold((first, first), |(l, h), p| (l.min(*p), h.max(*p)));
+        let lo = lo - DVec3::new(REACH, REACH, REACH);
+        let hi = hi + DVec3::new(REACH, REACH / 2.0, REACH);
+        // Its source a little above the bulbs, so that it falls on a floor
+        // from above along all of it.
+        let (centre, half) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
+        let source = DVec3::new(centre.x, hi.y - REACH / 2.0 + 12.0, centre.z);
+        let n = (to - from).max(1) as f32;
+        let colour: [f32; 3] =
+            std::array::from_fn(|k| (from..to).map(|b| kind.colour(b)[k]).sum::<f32>() / n);
+        let top = colour.iter().copied().fold(1e-6, f32::max);
+        let far = (half.x.hypot(half.z)).hypot(half.y + (source.y - centre.y).abs()) + 1.0;
+        out.push((
+            [
+                source.x as f32,
+                source.y as f32,
+                source.z as f32,
+                c.light as f32,
+                colour[0] / top,
+                colour[1] / top,
+                colour[2] / top,
+                far as f32,
+                centre.x as f32,
+                centre.y as f32,
+                centre.z as f32,
+                0.0,
+                half.x as f32,
+                half.y as f32,
+                half.z as f32,
+                crate::aux_lights::FALLOFF_ROUND,
+            ],
+            4.0,
+        ));
+    }
+    out
+}
+
 /// What throws its shadow: its own triangles.
 pub fn shadow(verts: &[Vertex], indices: &[u32]) -> crate::shadow_maps::Caster {
     let at = |&i: &u32| {
@@ -606,6 +805,8 @@ mod tests {
                 colour: [0.1; 3],
                 texture: "".into(),
                 flags: None,
+                bulbs: None,
+                light: 0.0,
                 sway: 0.0,
             };
             let l = line(A, b, c.deep(A, b));
@@ -719,6 +920,60 @@ mod tests {
         );
     }
 
+    /// The bulbs of a festoon hang straight down from it, evenly, each closed
+    /// and turned outwards; and a long string has few lights, whose boxes
+    /// hold all of them.
+    #[test]
+    fn a_festoons_bulbs_hang_evenly_and_share_their_light() {
+        let of = |more: &str| {
+            let t = format!(r#"{{"next_node":"b","link":"cable","cable_look":"festoon"{more}}}"#);
+            Cable::of(fio_json::parse(&t).unwrap().as_object().unwrap()).unwrap()
+        };
+        let (glows, shines) = (of(""), of(r#","cable_light":true,"cable_festoon":"coloured""#));
+        assert_eq!((glows.bulbs, glows.light), (Some(Bulbs::Warm), 0.0));
+        assert_eq!((shines.bulbs, shines.light), (Some(Bulbs::Coloured), 1.0));
+        for (b, deep) in [
+            (DVec3::new(1000.0, 300.0, 0.0), 0.0),
+            (DVec3::new(700.0, 420.0, -500.0), 130.0),
+            (DVec3::new(60.0, 300.0, 0.0), 5.0),
+        ] {
+            let a = DVec3::new(0.0, 300.0, 0.0);
+            let spots = bulb_spots(a, b, deep);
+            let long = fio_geometry::cable::length(a, b, deep);
+            assert_eq!(spots.len(), (long / 40.0).round() as usize);
+            let gaps: Vec<f64> = spots.windows(2).map(|w| (w[1] - w[0]).length()).collect();
+            assert!(gaps.iter().all(|g| (g - long / spots.len() as f64).abs() < 1.0), "{gaps:?}");
+            let (mut v, mut i) = (Vec::new(), Vec::new());
+            bulbs((a, b), deep, &glows, 7, &mut v, &mut i);
+            assert!(i.len() / 3 <= 80 * spots.len());
+            let at = |k: u32, n: usize| DVec3::from_array([0, 1, 2].map(|j| f64::from(v[k as usize][n + j])));
+            for t in i.chunks(3) {
+                let [p, q, r] = [at(t[0], 0), at(t[1], 0), at(t[2], 0)];
+                let out = (q - p).cross(r - p);
+                assert!(out.dot(at(t[0], 3) + at(t[1], 3) + at(t[2], 3)) > 0.0, "turned in");
+            }
+            let hung = |cable: &Cable| Hung {
+                cable: cable.clone(),
+                from: a,
+                to: b,
+                ids: ["a".into(), "b".into()],
+                parked: false,
+            };
+            let mut taut = shines.clone();
+            taut.length = Some(long);
+            assert!(light(&hung(&glows)).is_empty());
+            let lights = light(&hung(&taut));
+            assert_eq!(lights.len(), (spots.len() as f64 * 40.0 / 450.0).ceil() as usize);
+            for p in &spots {
+                let inside = |(l, _): &(crate::scene::LightRow, f32)| {
+                    let p = p.to_array();
+                    (0..3).all(|k| (p[k] as f32 - l[8 + k]).abs() < l[12 + k])
+                };
+                assert!(lights.iter().any(inside));
+            }
+        }
+    }
+
     /// A loose cable swings slower and farther than a tight one, no two in
     /// step, its ends where they are; and one without sway not at all.
     #[test]
@@ -727,6 +982,8 @@ mod tests {
             cable: Cable {
                 tension,
                 length: None,
+                bulbs: None,
+                light: 0.0,
                 thickness: 5.0,
                 colour: [0.1; 3],
                 texture: "".into(),

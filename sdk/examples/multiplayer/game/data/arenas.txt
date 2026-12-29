@@ -4,7 +4,6 @@
 # picture is beside the map, by its name: maps/DM_Fan.jpg.
 DM_Retro   free    7  DM Retro: An office tower of 1976, two floors
 DM_Fan     free    7  DM Fan: A building site over a pit, a giant fan
-DM_Atrium  free    7  DM Atrium: Teuthida head office, five floors round a tree
 CTF_Tunnel flags   7  CTF Tunnel: A boring machine broke into a cave
 CTF_Causeway flags 7 CTF Causeway: Black basalt against pale, above the clouds
 crossfire  flags  5  Crossfire: Small, a flag at each end
