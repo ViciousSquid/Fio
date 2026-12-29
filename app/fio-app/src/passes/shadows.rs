@@ -151,10 +151,10 @@ pub struct Shadows {
     /// this card.
     most: usize,
     widest: u32,
-    /// Whether a model the sun's map holds moved since it was drawn (set by
-    /// the renderer), and whether the last `prepare` drew it again.
-    pub sun_models_moved: bool,
-    pub sun_redrawn: bool,
+    /// What the passes say of their casters in the sun's map (set by the
+    /// renderer), and how the last `prepare` made it again, if it did.
+    pub sun_others: super::sun_map::Others,
+    pub sun_redrawn: Option<super::sun_map::Again>,
 }
 
 /// The light group's shadow bindings (2: the slots and faces, 3: the
@@ -480,8 +480,8 @@ impl Shadows {
             most,
             widest: device.limits().max_texture_dimension_2d,
             sun_box_seen: None,
-            sun_models_moved: true,
-            sun_redrawn: false,
+            sun_others: Default::default(),
+            sun_redrawn: None,
         }
     }
 
@@ -550,12 +550,21 @@ impl Shadows {
         self.sun.as_ref().map_or(&self.no_sun, |s| &s.view)
     }
 
+    /// [`SunMap::compose`](super::sun_map::SunMap::compose) with the pool's
+    /// brushes: `textures` is the brush textures' group.
+    pub fn sun_compose(&mut self, pass: &mut wgpu::RenderPass<'_>, textures: &wgpu::BindGroup) {
+        if let Some(sun) = self.sun.as_mut() {
+            let bufs = [&self.pool_buf, &self.picture_buf];
+            sun.compose(pass, &self.pool, bufs, textures);
+        }
+    }
+
     /// The sun's map made, or let go.
     pub fn sun_map(&mut self, sun: Option<super::sun_map::SunMap>) {
         self.sun = sun;
         self.sun_box_seen = None;
-        self.sun_redrawn = false;
-        self.sun_models_moved = true;
+        self.sun_redrawn = None;
+        self.sun_others = Default::default();
     }
 
     /// Advanced's sun (`_env_sun_shadows`): its map while shadows are on
@@ -840,7 +849,7 @@ fn own_lamps() -> bool {
 
 /// `FIO_SHADOW_TELL=1`: says, for each lamp whose map something touched this
 /// frame, what it was and how much of the map is drawn again.
-fn tell() -> bool {
+pub(crate) fn tell() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("FIO_SHADOW_TELL").is_some())
 }
@@ -1033,9 +1042,9 @@ impl Shadows {
                 view.cam.pos, view.probe, self.eye
             );
         }
-        self.sun_redrawn = self.sun.as_mut().is_some_and(|sun| {
+        self.sun_redrawn = self.sun.as_mut().and_then(|sun| {
             let bufs = [&self.pool_buf, &self.picture_buf];
-            sun.prepare(enc, &self.pool, bufs, view.groups[1], self.sun_models_moved)
+            sun.prepare(enc, &self.pool, bufs, view.groups[1], self.sun_others)
         });
         let mut block = initial_block();
         block[EDGES_AT..EDGES_AT + 4].copy_from_slice(&self.edges.to_le_bytes());

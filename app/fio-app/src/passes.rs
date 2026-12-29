@@ -613,6 +613,16 @@ impl LampCaster {
     }
 }
 
+/// Which of a pass's casters go into the sun's map ([`ScenePass::draw_sun_casters`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SunCasters {
+    All,
+    /// Those of the standing map.
+    Standing,
+    /// Those that have moved, or came after the standing map was drawn.
+    Moving,
+}
+
 /// One feature of the 3D view.
 pub trait ScenePass: Send {
     /// For the profiler and logs.
@@ -679,7 +689,20 @@ pub trait ScenePass: Send {
     /// sun's shadow, vertex buffer 0 a model's vertices
     /// (`model_obj::ModelVertex`), 1 its instances (`models::ModelInstance`);
     /// the pipeline and group 0 are bound. Nothing, the default.
-    fn draw_sun_casters(&self, _pass: &mut wgpu::RenderPass<'_>, _texel: f32) {}
+    /// `which` of them: all, or those of the standing map, or the others
+    /// ([`ScenePass::sun_settle`]).
+    fn draw_sun_casters(&self, _pass: &mut wgpu::RenderPass<'_>, _texel: f32, _which: SunCasters) {}
+
+    /// Whether some of what `draw_sun_casters` draws has moved before (it is
+    /// in no standing map), and whether what it draws as standing is where
+    /// the standing map has it.
+    fn sun_restless(&self) -> (bool, bool) {
+        (false, true)
+    }
+
+    /// The sun's standing map is drawn again (`standing`): what has not
+    /// moved is of it from now on. Or the sun has no standing map: nothing is.
+    fn sun_settle(&mut self, _standing: bool) {}
 
     /// How many objects `draw_sun_casters` draws.
     fn sun_casters(&self) -> usize {

@@ -1219,3 +1219,29 @@ turn about, two runs each, ms:
 
 Stop and the tick are within the spread. Not measured: a frame's time on a graphics card, which is what the triangles were counted
 for; Play start; the `--path` route of ENGINE_CHANGES_2026-12-25.md.
+
+### The sun's standing map, and a tick in the arenas (2026-12-29)
+
+STATUS.md, "Shadows and Multiplayer audited", has what was done. Triangles drawn into the sun's map in a frame in which something moved
+(Medium, a walk of 240 frames in Play from the PlayerStart, `FIO_SHADOW_TELL=1`; `FIO_SUN_WHOLE=1` is before):
+
+| | Before | Now |
+|---|---|---|
+| The unfinished office, a frame | 1,200,927 in 284 draws, every frame | 18,206 in 44 draws (median of 218 frames) |
+| The same, the standing map drawn again | every frame | 22 of 240 frames, 15 of them as the world streams in |
+| The Atrium, a frame | 131,864, in 80 of 240 frames | 4,040 (median of 60 frames); 131,877 in the other 20 |
+
+The last picture of each walk is the same file to the byte. Not measured: a frame's time on a graphics card.
+
+A tick of a match of 60 seconds with 8 bots (`what_a_match_costs`; the release profile, ms):
+
+| Arena | Median before | now | 99th before | now |
+|---|---|---|---|---|
+| crossfire | 0.069 | 0.067 | 1.90 | 1.84 |
+| DM_Retro | 0.226 | 0.185 | 5.62 | 3.61 |
+| DM_Fan | 0.293 | 0.245 | 8.51 | 4.79 |
+| CTF_Tunnel | 0.162 | 0.139 | 27.38 | 4.44 |
+| CTF_Causeway | 0.480 | 0.370 | 15.69 | 6.65 |
+| CTF_Fortress | 0.608 | 0.530 | 11.42 | 5.83 |
+
+A build with more than one codegen unit is no measure of a tick: the same code was up to five times slower in one of 16.

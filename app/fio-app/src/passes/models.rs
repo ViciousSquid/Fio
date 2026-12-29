@@ -28,7 +28,7 @@
 //! smooth one is reflected by the resolve as Python's surface programs
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
-use super::{Both, Build, LampCaster, ScenePass, Sides, Stage, Sync, View};
+use super::{Both, Build, LampCaster, ScenePass, Sides, Stage, SunCasters, Sync, View};
 use fio_app::drawn::Draw as _;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -36,6 +36,7 @@ use std::sync::OnceLock;
 use fio_app::brush_shapes::Display;
 use fio_app::models::{GpuMaterial, Kind, ModelInstance, Run, EDITOR, FADING};
 use fio_world::change_log::ChangeLog;
+use fio_world::fasthash::{FastMap, FastSet};
 
 pub struct Models {
     by: Both<By>,
@@ -64,6 +65,18 @@ pub struct Models {
     lamps: ChangeLog<[u32; 4]>,
     /// How each instance is turned ([`turn_of`]).
     turns: Vec<u32>,
+    /// The sun's standing map (sun_map.rs): each instance's row and what it
+    /// is drawn as ([`drawn_as`]); the rows that map holds, each as what;
+    /// which instances those are now, and how many; and the rows that have
+    /// moved before, which no standing map holds, each with when it last
+    /// did (`sun_clock`, one more each [`ScenePass::sync`]).
+    sun_rows: Vec<u32>,
+    sun_as: Vec<u64>,
+    sun_still: FastMap<u32, u64>,
+    sun_stands: Vec<bool>,
+    sun_standing: usize,
+    sun_restless: FastMap<u32, u64>,
+    sun_clock: u64,
     /// `Models::kinds`.
     kinds: Vec<Kind>,
     /// The runs as last taken (a copy: the pass draws from it).
@@ -425,6 +438,13 @@ impl Models {
             sun: ChangeLog::default(),
             lamps: ChangeLog::default(),
             turns: Vec::new(),
+            sun_rows: Vec::new(),
+            sun_as: Vec::new(),
+            sun_still: FastMap::default(),
+            sun_stands: Vec::new(),
+            sun_standing: 0,
+            sun_restless: FastMap::default(),
+            sun_clock: 0,
             kinds: Vec::new(),
             runs: Vec::new(),
             seen_plan: None,
@@ -450,6 +470,29 @@ impl Models {
         }
     }
 
+    /// Whether the sun's map has `run`'s instances ([`ScenePass::draw_sun_casters`]).
+    fn casts_sun(&self, run: &Run) -> bool {
+        let mesh = self.meshes.get(run.model as usize);
+        run.class != FADING && !run.opaque.is_empty() && mesh.is_some_and(Option::is_some)
+    }
+
+    /// Which instances are of the sun's standing map as they are now: asked
+    /// again when the runs were laid out, for one may be gone that no
+    /// instance was written for.
+    fn sun_count(&mut self) {
+        let mut stands = std::mem::take(&mut self.sun_stands);
+        stands.fill(false);
+        let mut n = 0;
+        for run in self.runs.iter().filter(|r| self.casts_sun(r)) {
+            for i in run.instances.start as usize..run.instances.end as usize {
+                let held = self.sun_still.get(&self.sun_rows[i]) == Some(&self.sun_as[i]);
+                stands[i] = held;
+                n += usize::from(held);
+            }
+        }
+        (self.sun_stands, self.sun_standing) = (stands, n);
+    }
+
     /// Take instance `i` as `models` has it: its sphere, and where it was and
     /// is for the sun's map.
     fn place(&mut self, i: usize, models: &fio_app::models::Models) {
@@ -466,6 +509,18 @@ impl Models {
         for sphere in [was, now] {
             self.sun.note(sphere.map(f32::to_bits));
         }
+        // One that is drawn otherwise than it was has moved: it is restless
+        // from now on, and no longer as the sun's standing map has it.
+        let row = models.row_of(i);
+        let drawn = drawn_as(self.kinds[i].model, &models.instances[i].model);
+        let was_row = std::mem::replace(&mut self.sun_rows[i], row);
+        let was_drawn = std::mem::replace(&mut self.sun_as[i], drawn);
+        if was_row == row && was_drawn != drawn {
+            self.sun_restless.insert(row, self.sun_clock);
+        }
+        let stands = self.sun_still.get(&row) == Some(&drawn);
+        let stood = std::mem::replace(&mut self.sun_stands[i], stands);
+        self.sun_standing = (self.sun_standing + usize::from(stands)) - usize::from(stood);
         // A body that rests is never quite still: the lamps hear of it when
         // it has gone further than a shadow shows.
         let known = self.lamp_places[i];
@@ -640,7 +695,6 @@ fn far_of(
     ball: [f32; 4],
     cells: f32,
 ) -> (Vec<fio_app::model_obj::ModelVertex>, Vec<u32>) {
-    use fio_world::fasthash::{FastMap, FastSet};
     let size = (ball[3] / cells).max(1e-6);
     let cell = |p: [f32; 3]| p.map(|x| (x / size).floor() as i32);
     let mut first: FastMap<[i32; 3], [f32; 3]> = FastMap::default();
@@ -686,6 +740,7 @@ impl ScenePass for Models {
         let Some(models) = s.scene.models.as_mut() else {
             return;
         };
+        self.sun_clock += 1;
         // Models loaded since: uploaded once each. (Runs come with them.)
         let runs = if self.seen_plan == Some(models.plan_version)
             && self.seen_runs == models.runs_version
@@ -801,9 +856,17 @@ impl ScenePass for Models {
             self.lamp_places.resize(models.instances.len(), [0.0; 4]);
             self.turns.clear();
             self.turns.resize(models.instances.len(), 0);
+            self.sun_rows.clear();
+            self.sun_rows.resize(models.instances.len(), u32::MAX);
+            self.sun_as.clear();
+            self.sun_as.resize(models.instances.len(), 0);
+            self.sun_stands.clear();
+            self.sun_stands.resize(models.instances.len(), false);
+            self.sun_standing = 0;
             for i in 0..models.instances.len() {
                 self.place(i, models);
             }
+            self.sun_count();
             self.sun.all();
             self.lamps.all();
             let data: &[u8] = bytemuck::cast_slice(&models.instances);
@@ -817,13 +880,17 @@ impl ScenePass for Models {
             models.dirty.clear();
             self.key += 1;
         } else if self.seen_runs != models.runs_version || !models.dirty.is_empty() {
-            if self.seen_runs != models.runs_version {
+            let laid = self.seen_runs != models.runs_version;
+            if laid {
                 self.seen_runs = models.runs_version;
                 self.runs.clone_from(&models.runs);
                 self.kinds.resize(models.instances.len(), Kind::default());
                 self.places.resize(models.instances.len(), [0.0; 4]);
                 self.lamp_places.resize(models.instances.len(), [0.0; 4]);
                 self.turns.resize(models.instances.len(), 0);
+                self.sun_rows.resize(models.instances.len(), u32::MAX);
+                self.sun_as.resize(models.instances.len(), 0);
+                self.sun_stands.resize(models.instances.len(), false);
                 // (What left a run casts no more, and is in no list.)
                 self.sun.all();
                 self.lamps.all();
@@ -840,6 +907,10 @@ impl ScenePass for Models {
             dirty.dedup();
             for &k in &dirty {
                 self.place(k as usize, models);
+            }
+            // (One may be gone that no instance was written for.)
+            if laid {
+                self.sun_count();
             }
             let mut i = 0;
             while i < dirty.len() {
@@ -929,8 +1000,13 @@ impl ScenePass for Models {
     /// shape whose cells ([`FAR`]) are within a texel of the map, and none
     /// that is smaller than one. (Whole, a furnished office is 30 million
     /// triangles, for a chair of 20 texels.)
-    fn draw_sun_casters(&self, pass: &mut wgpu::RenderPass<'_>, texel: f32) {
+    fn draw_sun_casters(&self, pass: &mut wgpu::RenderPass<'_>, texel: f32, which: SunCasters) {
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
+        let wanted = |i: u32| match which {
+            SunCasters::All => true,
+            SunCasters::Standing => self.sun_stands[i as usize],
+            SunCasters::Moving => !self.sun_stands[i as usize],
+        };
         for run in self
             .runs
             .iter()
@@ -952,6 +1028,9 @@ impl ScenePass for Models {
             });
             // Which of them; past the last, the whole. (None: too small to show.)
             let level = |i: u32| {
+                if !wanted(i) {
+                    return None;
+                }
                 let Some(shapes) = &shapes else { return Some(0) };
                 let r = self.places[i as usize][3];
                 let fits = |s: &(f32, &FarMesh)| r < s.0 * texel;
@@ -989,6 +1068,48 @@ impl ScenePass for Models {
 
     fn sun_casters_key(&self) -> u64 {
         self.sun.version()
+    }
+
+    fn sun_restless(&self) -> (bool, bool) {
+        let stand = self.sun_standing == self.sun_still.len();
+        (!self.sun_restless.is_empty(), stand)
+    }
+
+    fn sun_settle(&mut self, standing: bool) {
+        let was = std::mem::take(&mut self.sun_still);
+        let mut still = FastMap::default();
+        if standing {
+            let mut restless = std::mem::take(&mut self.sun_restless);
+            let now = self.sun_clock;
+            for run in self.runs.iter().filter(|r| self.casts_sun(r)) {
+                for i in run.instances.start as usize..run.instances.end as usize {
+                    let row = self.sun_rows[i];
+                    // (Two of one row: neither can be told from the other.)
+                    if row != u32::MAX && still.insert(row, self.sun_as[i]).is_some() {
+                        restless.insert(row, now);
+                    }
+                }
+            }
+            // What the map held and is gone, or is otherwise now, has moved:
+            // a pickup taken. Much of it at once is another world, of which
+            // nothing is known.
+            let gone = |(row, drawn): &(&u32, &u64)| still.get(*row) != Some(*drawn);
+            let gone: Vec<u32> = was.iter().filter(gone).map(|(row, _)| *row).collect();
+            if gone.len() * 4 > was.len().max(SUN_MANY) {
+                restless.clear();
+            } else {
+                restless.extend(gone.into_iter().map(|row| (row, now)));
+            }
+            // Many are restless: those that have long lain still stand again
+            // (a crate that was knocked over once).
+            if restless.len() > SUN_MANY {
+                restless.retain(|_, at| now - *at <= SUN_IDLE);
+            }
+            still.retain(|row, _| !restless.contains_key(row));
+            self.sun_restless = restless;
+        }
+        self.sun_still = still;
+        self.sun_count();
     }
 
     fn sun_casters_moved(&self, since: u64, frame: &[f32; 16]) -> bool {
@@ -1131,6 +1252,19 @@ const STILL: f32 = 0.05;
 /// lamps' maps as it turns where it stands: a tape reel or a clock's hand
 /// would have six faces drawn again each frame for no change to be seen.
 const SMALL: f32 = 12.0;
+
+/// More rows than this that have moved before: those that have not for
+/// [`SUN_IDLE`] frames are let stand again when the standing map is drawn.
+const SUN_MANY: usize = 64;
+const SUN_IDLE: u64 = 600;
+
+/// What the sun's map draws of an instance, as one number: its model and
+/// where it is.
+fn drawn_as(model: u32, m: &[[f32; 4]; 4]) -> u64 {
+    m.iter().flatten().fold(u64::from(model) + 1, |h, v| {
+        (h.rotate_left(5) ^ u64::from(v.to_bits())).wrapping_mul(0x517C_C1B7_2722_0A95)
+    })
+}
 
 /// How a model is turned, as one number to tell it from another turn.
 fn turn_of(m: &[[f32; 4]; 4], radius: f32) -> u32 {

@@ -9,17 +9,29 @@
 //! (`ScenePass::draw_sun_casters`) both sides, pushed back more (2.5, 4),
 //! and so are the brushes that throw the shadow of a picture with holes
 //! (`Caster::picture`): what is seen through them is no closed solid.
-//! Python keeps the standing casters in a map of their own and draws the
-//! movers over a copy; here the one map is drawn again when a caster in it,
-//! the sun or the frame changes, which is the same depth. Idle frames draw
-//! nothing.
+//! Idle frames draw nothing. While nothing has ever moved the one map is
+//! drawn whole when the sun or the frame changes. Once a caster has moved
+//! (a fan, a door, a crate that was pushed) the map is made as Python makes
+//! it: the standing casters are in a map of their own ([`Still`]), and each
+//! time something moves that map is copied and only the casters that have
+//! moved are drawn over the copy, which is the same depth. So a thing that
+//! moves in a big world costs its own triangles, not the world's.
+//! `FIO_SUN_WHOLE=1` draws the one map whole every time, to compare.
 
 use super::shadows::{PICTURE_CORNERS, PICTURE_WGSL};
 use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::hd::SunFrame;
-use fio_app::shadow_maps::{CasterPool, Moved};
+use fio_app::shadow_maps::{CasterKey, CasterPool, Moved};
+use fio_world::fasthash::FastMap;
+use std::ops::Range;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// More restless brushes than this (a long sitting in the editor): those the
+/// map was made [`IDLE`] times since they last moved are let stand again
+/// when the standing map is drawn.
+const MANY: usize = 256;
+const IDLE: u64 = 600;
 
 /// What the sun's map is asked for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,6 +77,84 @@ pub struct SunMap {
     /// drawn is the second's ([`SunMap::for_view`]).
     other: Option<Box<Place>>,
     second: bool,
+    /// The brushes that have moved since the map was first drawn, each with
+    /// the `version` it last did at: they are in no standing map.
+    restless: FastMap<CasterKey, u64>,
+    /// The standing casters' map, while anything is restless.
+    still: Option<Still>,
+    copy_pipe: crate::later::RenderPipeline,
+    copy_layout: wgpu::BindGroupLayout,
+    /// `FIO_SUN_WHOLE=1`: no standing map, the one map whole every time.
+    pub whole: bool,
+    /// Triangles of brushes drawn into the map the last time it was made
+    /// again, the standing map's among them (tests, `FIO_SHADOW_TELL`).
+    pub last_brushes: u64,
+}
+
+/// The casters that stand, as the sun sees them: drawn when one of them
+/// moves (it is restless from then on) or the frame changes.
+struct Still {
+    #[allow(dead_code)]
+    tex: wgpu::Texture,
+    view: wgpu::TextureView,
+    /// For the copy: the map as a texture.
+    bind: wgpu::BindGroup,
+    size: u32,
+    /// The frame and size it was drawn with; `None`: to be drawn.
+    of: Option<([u32; 16], u32)>,
+}
+
+/// How the sun's map was made again ([`SunMap::prepare`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Again {
+    /// Every brush is in it: every model goes over them.
+    Whole,
+    /// The brushes that stand are in the standing map, which was drawn again
+    /// (`standing`) or is as it was: the models that stand go over them
+    /// there if it was, and [`SunMap::compose`] makes the map of it.
+    Parts { standing: bool },
+}
+
+/// What the passes say of their own casters ([`SunMap::prepare`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Others {
+    /// One of them moved in the map since it was drawn.
+    pub moved: bool,
+    /// Some of them have moved before, and are in no standing map.
+    pub restless: bool,
+    /// Those in the standing map are where it has them.
+    pub stand: bool,
+}
+
+impl Default for Others {
+    fn default() -> Others {
+        Others {
+            moved: true,
+            restless: false,
+            stand: true,
+        }
+    }
+}
+
+/// `0..end` without `gone` (in order, apart).
+fn but(end: u32, gone: &[Range<u32>]) -> Vec<Range<u32>> {
+    let mut out = Vec::with_capacity(gone.len() + 1);
+    let mut at = 0;
+    for g in gone {
+        if g.start > at {
+            out.push(at..g.start);
+        }
+        at = at.max(g.end);
+    }
+    if at < end {
+        out.push(at..end);
+    }
+    out
+}
+
+fn sun_whole() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("FIO_SUN_WHOLE").is_some())
 }
 
 /// What one view's map is: [`SunMap`]'s fields of the same names.
@@ -263,6 +353,7 @@ impl SunMap {
     /// No sun casts a shadow: its map's memory is given back.
     pub fn let_go(&mut self) {
         self.other = None;
+        self.still = None;
         if self.size > 1 {
             (self.tex, self.view) = depth_tex(&self.device, 1);
             self.size = 1;
@@ -395,6 +486,55 @@ impl SunMap {
             multiview_mask: None,
             cache: None,
         });
+        let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sun depth copy"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let copy_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sun depth copy"),
+            source: wgpu::ShaderSource::Wgsl(COPY_SHADER.into()),
+        });
+        let copy_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun depth copy"),
+            bind_group_layouts: &[Some(&copy_layout)],
+            immediate_size: 0,
+        });
+        let copy_pipe = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+            label: Some("sun depth copy"),
+            layout: Some(&copy_pl),
+            vertex: crate::later::VertexState {
+                module: &copy_module,
+                entry_point: Some("sun_copy_vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(crate::later::FragmentState {
+                module: &copy_module,
+                entry_point: Some("sun_copy_fs"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let (ubuf, bind) = matrix_of(device, &layout);
         let (tex, view) = depth_tex(device, 1);
         SunMap {
@@ -420,6 +560,12 @@ impl SunMap {
             version: 0,
             other: None,
             second: false,
+            restless: FastMap::default(),
+            still: None,
+            copy_pipe,
+            copy_layout,
+            whole: sun_whole(),
+            last_brushes: 0,
         }
     }
 
@@ -448,21 +594,23 @@ impl SunMap {
         }
     }
 
-    /// Draw the map's brushes when a caster it holds, the sun or its frame
-    /// changed (`models`: whether a model did), from the pool's `solids` and
-    /// `pictures` in `bufs`, those in the brush textures' group `textures`. Whether it was drawn again:
-    /// the models' meshes then go over it (`draw_sun_casters`).
+    /// Make the map again when a caster it holds, the sun or its frame
+    /// changed (`others`: what the passes say of their casters), from the
+    /// pool's `solids` and `pictures` in `bufs`, those in the brush textures'
+    /// group `textures`. How it was made, if it was ([`Again`]): the passes'
+    /// casters then go over the brushes drawn here.
     pub fn prepare(
         &mut self,
         enc: &mut wgpu::CommandEncoder,
         pool: &CasterPool,
         bufs: [&wgpu::Buffer; 2],
         textures: &wgpu::BindGroup,
-        models: bool,
-    ) -> bool {
+        others: Others,
+    ) -> Option<Again> {
         let (Some(want), Some(frame)) = (self.want, self.frame) else {
             self.drawn = None;
-            return false;
+            self.still = None;
+            return None;
         };
         if want.size != self.size {
             let (tex, view) = depth_tex(&self.device, want.size);
@@ -472,30 +620,102 @@ impl SunMap {
         }
         let key = (frame.matrix.map(f32::to_bits), want.size);
         let version = pool.changes.version();
-        if let Some((_, seen)) = self.drawn.as_mut().filter(|d| d.0 == key && !models) {
-            let holds = |m: &Moved| {
-                let centre = std::array::from_fn(|i| (m.lo[i] + m.hi[i]) * 0.5);
-                let half = std::array::from_fn(|i| (m.hi[i] - m.lo[i]) * 0.5);
-                reaches(&frame.matrix, centre, half)
-            };
-            if pool
-                .changes
-                .since(*seen)
-                .is_some_and(|moved| !moved.iter().any(holds))
-            {
-                *seen = version;
-                return false;
-            }
+        let holds = |m: &&Moved| {
+            let centre = std::array::from_fn(|i| (m.lo[i] + m.hi[i]) * 0.5);
+            let half = std::array::from_fn(|i| (m.hi[i] - m.lo[i]) * 0.5);
+            reaches(&frame.matrix, centre, half)
+        };
+        // The brushes that moved in the map since it was drawn, where that
+        // is known (the same frame, and the pool has not lost count).
+        let seen = self.drawn.as_ref().filter(|d| d.0 == key).map(|d| d.1);
+        let moved: Option<Vec<CasterKey>> = seen
+            .and_then(|seen| pool.changes.since(seen))
+            .map(|moved| moved.iter().filter(holds).map(|m| m.key).collect());
+        if moved.as_ref().is_some_and(Vec::is_empty) && !others.moved {
+            self.drawn = Some((key, version));
+            return None;
         }
+        let why = match (&self.drawn, &moved) {
+            (None, _) => "new",
+            (Some(d), _) if d.0 != key => "another frame",
+            (_, Some(m)) if !m.is_empty() => "a brush moved",
+            (_, None) => "brushes came or went",
+            _ => "a model moved",
+        };
+        // One that has moved is restless from now on, and in no standing map.
+        let mut stands = others.stand && self.still.as_ref().is_some_and(|s| s.of == Some(key));
+        match &moved {
+            Some(moved) => {
+                for k in moved {
+                    stands &= self.restless.insert(*k, self.version).is_some();
+                }
+            }
+            None => stands = false,
+        }
+        let parts = !self.whole
+            && self.other.is_none()
+            && !self.second
+            && (others.restless || !self.restless.is_empty());
         self.drawn = Some((key, version));
         self.version += 1;
         self.queue
             .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&frame.matrix));
+        self.last_brushes = 0;
+        let said = |what: &str, n: u64| {
+            if super::shadows::tell() {
+                eprintln!(
+                    "shadow tell: sun map {}: {why}; {what}: {n} triangles of brushes",
+                    want.size
+                );
+            }
+        };
+        if parts && stands {
+            said("the standing map is kept", 0);
+            return Some(Again::Parts { standing: false });
+        }
+        let ends = [pool.solids.data.len() as u32, pool.pictures.data.len() as u32];
+        // What of each array is drawn: all of it, or all but the restless.
+        let mut runs = [vec![0..ends[0]], vec![0..ends[1]]];
+        if parts {
+            // (Many: one that has not moved for long stands again.)
+            let (now, many) = (self.version, self.restless.len() > MANY);
+            self.restless
+                .retain(|k, at| pool.entries.contains_key(k) && !(many && now - *at > IDLE));
+            let keys: Vec<CasterKey> = self.restless.keys().copied().collect();
+            runs = [
+                but(ends[0], &pool.runs(&keys, false)),
+                but(ends[1], &pool.runs(&keys, true)),
+            ];
+        }
+        let still = match parts {
+            true => Some(match self.still.take().filter(|s| s.size == want.size) {
+                Some(s) => s,
+                None => {
+                    let (tex, view) = depth_tex(&self.device, want.size);
+                    let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("sun depth copy"),
+                        layout: &self.copy_layout,
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&view),
+                        }],
+                    });
+                    Still {
+                        tex,
+                        view,
+                        bind,
+                        size: want.size,
+                        of: None,
+                    }
+                }
+            }),
+            false => None,
+        };
         let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
             label: Some("sun shadow"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.view,
+                view: still.as_ref().map_or(&self.view, |s| &s.view),
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
                     store: wgpu::StoreOp::Store,
@@ -506,18 +726,85 @@ impl SunMap {
         });
         pass.set_bind_group(0, &self.bind, &[]);
         // (Every caster; the spans none has are triangles of no size.)
-        if !pool.solids.data.is_empty() {
+        if !runs[0].is_empty() {
             pass.set_vertex_buffer(0, bufs[0].slice(..));
             pass.set_pipeline(&self.brush_pipe);
-            pass.draw_list(0..pool.solids.data.len() as u32, 0..1);
+            for r in &runs[0] {
+                self.last_brushes += u64::from(r.end - r.start) / 3;
+                pass.draw_list(r.clone(), 0..1);
+            }
         }
-        if !pool.pictures.data.is_empty() {
+        if !runs[1].is_empty() {
             pass.set_vertex_buffer(0, bufs[1].slice(..));
             pass.set_pipeline(&self.picture_pipe);
             pass.set_bind_group(1, textures, &[]);
-            pass.draw_list(0..pool.pictures.data.len() as u32, 0..1);
+            for r in &runs[1] {
+                self.last_brushes += u64::from(r.end - r.start) / 3;
+                pass.draw_list(r.clone(), 0..1);
+            }
         }
-        true
+        drop(pass);
+        match still {
+            Some(mut s) => {
+                s.of = Some(key);
+                self.still = Some(s);
+                said("the standing map drawn again", self.last_brushes);
+                Some(Again::Parts { standing: true })
+            }
+            None => {
+                self.still = None;
+                said("drawn again", self.last_brushes);
+                Some(Again::Whole)
+            }
+        }
+    }
+
+    /// The standing map, for the models that stand to go over its brushes
+    /// ([`Again::Parts`] whose `standing` is true).
+    pub fn standing(&self) -> Option<&wgpu::TextureView> {
+        self.still.as_ref().map(|s| &s.view)
+    }
+
+    /// Into a pass that begins the map anew ([`Again::Parts`]): the standing
+    /// map, and over it the brushes that have moved, where they are now.
+    /// The models that have moved go over that.
+    pub fn compose(
+        &mut self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pool: &CasterPool,
+        bufs: [&wgpu::Buffer; 2],
+        textures: &wgpu::BindGroup,
+    ) {
+        let Some(still) = &self.still else { return };
+        pass.set_pipeline(&self.copy_pipe);
+        pass.set_bind_group(0, &still.bind, &[]);
+        pass.draw_list(0..3, 0..1);
+        pass.set_bind_group(0, &self.bind, &[]);
+        let keys: Vec<CasterKey> = self.restless.keys().copied().collect();
+        let mut drawn = 0;
+        let solids = pool.runs(&keys, false);
+        if !solids.is_empty() {
+            pass.set_vertex_buffer(0, bufs[0].slice(..));
+            pass.set_pipeline(&self.brush_pipe);
+            for r in solids {
+                drawn += u64::from(r.end - r.start) / 3;
+                pass.draw_list(r, 0..1);
+            }
+        }
+        let pictures = pool.runs(&keys, true);
+        if !pictures.is_empty() {
+            pass.set_vertex_buffer(0, bufs[1].slice(..));
+            pass.set_pipeline(&self.picture_pipe);
+            pass.set_bind_group(1, textures, &[]);
+            for r in pictures {
+                drawn += u64::from(r.end - r.start) / 3;
+                pass.draw_list(r, 0..1);
+            }
+        }
+        self.last_brushes += drawn;
+        if super::shadows::tell() {
+            eprintln!("shadow tell: sun map: over the standing map {drawn} triangles of brushes");
+        }
     }
 
     /// The shader's rows from `sun_dir` on: toward the sun, its radiance,
@@ -553,6 +840,19 @@ const SHADER: &str = r#"
 @vertex fn sun_mesh_vs(@location(0) p: vec3<f32>, @location(4) m0: vec4<f32>, @location(5) m1: vec4<f32>,
                        @location(6) m2: vec4<f32>, @location(7) m3: vec4<f32>) -> @builtin(position) vec4<f32> {
     return m * (mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0));
+}
+"#;
+
+/// The standing map into the map: each texel as it is.
+const COPY_SHADER: &str = r#"
+@group(0) @binding(0) var standing: texture_depth_2d;
+@vertex fn sun_copy_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let x = f32(i32(i & 1u) * 4 - 1);
+    let y = f32(i32(i >> 1u) * 4 - 1);
+    return vec4<f32>(x, y, 0.5, 1.0);
+}
+@fragment fn sun_copy_fs(@builtin(position) p: vec4<f32>) -> @builtin(frag_depth) f32 {
+    return textureLoad(standing, vec2<i32>(p.xy), 0);
 }
 "#;
 

@@ -608,6 +608,11 @@ pub struct Models {
 }
 
 impl Models {
+    /// The table row instance `i` is of (`u32::MAX`: of none).
+    pub fn row_of(&self, i: usize) -> u32 {
+        self.rows.get(i).copied().unwrap_or(u32::MAX)
+    }
+
     pub fn new(root: &std::path::Path) -> Models {
         Models {
             cache: ModelCache::new(root),

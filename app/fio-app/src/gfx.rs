@@ -5162,7 +5162,7 @@ impl Gfx {
                 // (One pass has such: the models'.)
                 let key = self.passes.iter().map(|p| p.sun_casters_key()).sum();
                 let (seen, frame) = (sun.models_seen.replace(key), sun.frame);
-                self.shadows.sun_models_moved = match (seen, frame) {
+                let moved = match (seen, frame) {
                     (Some(seen), Some(f)) => {
                         seen != key
                             && self
@@ -5172,33 +5172,89 @@ impl Gfx {
                     }
                     _ => true,
                 };
+                let of = self.passes.iter().map(|p| p.sun_restless());
+                let (restless, stand) = of.fold((false, true), |a, b| (a.0 | b.0, a.1 & b.1));
+                self.shadows.sun_others = crate::passes::sun_map::Others {
+                    moved,
+                    restless,
+                    stand,
+                };
             }
             self.shadows.draw_maps(enc, &view, &self.passes);
-            // The models' meshes over the sun's brushes, when it was drawn.
-            if let Some(sun) = self
-                .shadows
-                .sun
-                .as_ref()
-                .filter(|_| self.shadows.sun_redrawn)
-            {
-                let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
-                    label: Some("sun shadow models"),
-                    color_attachments: &[],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &sun.view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    ..Default::default()
-                });
-                pass.set_pipeline(&sun.mesh_pipe);
-                pass.set_bind_group(0, &sun.bind, &[]);
+            // The models' meshes over the sun's brushes, when it was drawn:
+            // all of them into the one map, or those that stand into the
+            // standing map, and those that have moved over a copy of it.
+            use crate::passes::sun_map::Again;
+            use crate::passes::SunCasters;
+            let again = self.shadows.sun_redrawn.filter(|_| self.shadows.sun.is_some());
+            if let Some(again) = again {
+                let standing = again == (Again::Parts { standing: true });
+                if again == Again::Whole || standing {
+                    for p in &mut self.passes {
+                        p.sun_settle(standing);
+                    }
+                }
+                let before = fio_app::drawn::now();
+                let sun = self.shadows.sun.as_ref().expect("a sun");
                 let texel = sun.frame.map_or(0.0, |f| f.texel as f32);
-                for p in &self.passes {
-                    p.draw_sun_casters(&mut pass, texel);
+                let models = |enc: &mut wgpu::CommandEncoder,
+                              view: &wgpu::TextureView,
+                              which: SunCasters| {
+                    let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
+                        label: Some("sun shadow models"),
+                        color_attachments: &[],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view,
+                            depth_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            }),
+                            stencil_ops: None,
+                        }),
+                        ..Default::default()
+                    });
+                    pass.set_pipeline(&sun.mesh_pipe);
+                    pass.set_bind_group(0, &sun.bind, &[]);
+                    for p in &self.passes {
+                        p.draw_sun_casters(&mut pass, texel, which);
+                    }
+                };
+                match again {
+                    Again::Whole => models(enc, &sun.view, SunCasters::All),
+                    Again::Parts { standing } => {
+                        if let Some(view) = sun.standing().filter(|_| standing) {
+                            models(enc, view, SunCasters::Standing);
+                        }
+                        let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
+                            label: Some("sun shadow"),
+                            color_attachments: &[],
+                            depth_stencil_attachment: Some(
+                                wgpu::RenderPassDepthStencilAttachment {
+                                    view: &sun.view,
+                                    depth_ops: Some(wgpu::Operations {
+                                        load: wgpu::LoadOp::Clear(1.0),
+                                        store: wgpu::StoreOp::Store,
+                                    }),
+                                    stencil_ops: None,
+                                },
+                            ),
+                            ..Default::default()
+                        });
+                        let (mesh_pipe, bind) = (sun.mesh_pipe.clone(), sun.bind.clone());
+                        self.shadows.sun_compose(&mut pass, &self.textures.bind);
+                        pass.set_pipeline(&mesh_pipe);
+                        pass.set_bind_group(0, &bind, &[]);
+                        for p in &self.passes {
+                            p.draw_sun_casters(&mut pass, texel, SunCasters::Moving);
+                        }
+                    }
+                }
+                if crate::passes::shadows::tell() {
+                    let d = fio_app::drawn::now().since(before);
+                    eprintln!(
+                        "shadow tell: sun map: {} triangles in {} draws after the brushes",
+                        d.tris, d.draws
+                    );
                 }
             }
         }

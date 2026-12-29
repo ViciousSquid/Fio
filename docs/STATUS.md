@@ -4202,3 +4202,91 @@ the world in Play), `unseen.rs` (whether a player sees a target), `fio-editor/sr
 - The looks' files are loaded ahead (`Scene::precache_swaps`), looked for by the scan for missing files and packed; Autocaulk takes what they can uncover.
 
 Tests: `fio-logic` `swap`, `fio-sim` `swaps`, `fio-editor` `swap_edit` and `autocaulk`, `swap_ui::tests`, `swap_guide::tests`.
+
+## Shadows and Multiplayer audited: the sun's standing map, a tick in the arenas (2026-12-29)
+
+Owner: an audit of speed and soundness after the renderer's changes and Multiplayer; then "shadowmaps hurt my M5 mac more than they
+should, and I am running on Low/Medium with big maps".
+
+**What the shadow maps drew** (`FIO_SHADOW_TELL=1`, a walk of 240 frames in Play on the software renderer here; it counts what is drawn, not
+what that costs on a chip):
+
+- **Low** has no sun map and one lamp of 256. In the office its map was touched in 18 of 480 views, some 270 triangles a view. That is
+  nothing.
+- **Medium** has the sun's map of 1,024. It was one map, cleared and drawn whole whenever anything in it moved. In the office, from the
+  PlayerStart, that was every one of 240 frames: 296,349 triangles of brushes and 904,578 of models in 284 draws, **1.2 million triangles
+  a frame** for one model that moved somewhere. By the owner's own measure on the Mac (a million triangles of a lamp's map are some 10 ms)
+  that is most of a frame. The Atrium: 80 of 240 frames, 131,864 each.
+- The lamps' maps in the arenas with a fan (CTF_Tunnel, DM_Fan): a part of a face every frame, 14,000 to 38,000 triangles and 20 to 33
+  models, because the fan's blades turn in the nearest lamp's light. Not mended: see below.
+
+**The sun's map is its standing map and what moves** (`passes/sun_map.rs`, `passes/models.rs`, `gfx.rs` `draw_3d`; Python's
+`_env_split_casters` kept the standing casters apart too, and PARITY.md listed the one map as a deviation):
+
+- What has never moved is drawn once into a map of its own (`Still`). A brush or a model that moves is *restless* from then on and is
+  left out of it. A frame in which something moved copies the standing map (one triangle, depth for depth) and draws the restless over
+  the copy. So a bot, a pickup that spins or a fan costs its own triangles.
+- The standing map is drawn again when something moves for the first time, when the sun or its frame moves, and when a standing thing
+  is gone (a pickup taken: its row is restless from then on, so that happens once).
+- It is told by what is drawn, not by the kind of thing: a model's row and a number made of its model and its matrix (`drawn_as`).
+- With more than 64 restless models (256 brushes), those that have lain still for 600 frames stand again the next time the standing map
+  is drawn anyway: a crate knocked over once, a brush dragged in the editor.
+- Not in split screen where each view has its own map (`SunMap::for_view`), which is drawn whole as before.
+- Memory: a second depth map of the sun's size while anything is restless (4 MB at 1,024, 64 MB at 4,096).
+- `FIO_SUN_WHOLE=1` draws the one map whole as before, to compare. `FIO_SHADOW_TELL=1` says which it did and how many triangles.
+
+The office, Medium, the same walk: 218 of 240 frames now draw **18,206 triangles** in 44 draws (the median; 21,615 at most) where each drew
+1,200,927 in 284; the other 22 are the standing map drawn again (15 while the world streams in at the start, 6 for a thing that moved for
+the first time). The walk's last picture is the same file to the byte, old program and new. The Atrium: 60 of its 80 frames draw 4,040,
+and its last picture is the same too.
+Not timed on the Mac. Test: `what_moves_is_drawn_over_the_suns_standing_map` (30 pictures the same to the byte with
+`FIO_SUN_WHOLE` and without, a fan that turns and a drum that falls).
+
+**A tick in the arenas** (`multiplayer_cost_tests.rs` `what_a_match_costs`, ignored: `FIO_COST_MAPS`, `FIO_COST_SECONDS`, `FIO_COST_BOTS`;
+a match of 60 seconds with 8 bots, the release profile, at `b3c72a77`; ms, a tick has 16.7):
+
+| Arena | Median before | now | 99th before | now |
+|---|---|---|---|---|
+| crossfire | 0.069 | 0.067 | 1.90 | 1.84 |
+| DM_Retro | 0.226 | 0.185 | 5.62 | 3.61 |
+| DM_Fan | 0.293 | 0.245 | 8.51 | 4.79 |
+| CTF_Tunnel | 0.162 | 0.139 | 27.38 | 4.44 |
+| CTF_Causeway | 0.480 | 0.370 | 15.69 | 6.65 |
+| CTF_Fortress | 0.608 | 0.530 | 11.42 | 5.83 |
+
+The same deaths in each arena before and after, and no recording changed. What was mended:
+
+- **What falls out of the world** (`fio-sim` `swallow.rs`): a rocket, a gib or a dropped weapon that fell into a pit had the whole world
+  filed again (`remove_objects`), CTF_Tunnel's 27 ms. What this Play made itself is now taken out alone (`only_of_this_play`,
+  `drop_own`). Test: `what_a_play_made_itself_goes_without_the_world_being_filed_again`.
+- **Where a bot can climb** (`fio-nav` `body.rs` `Block::climbs`, `Live::each`): only the sides that cut the bot's box are looked at, and a
+  shape's sides in the world are worked out once and kept with it (`fio-physics` `Shape::in_world`), no more for every bot every tick.
+  Test: `fio-nav/tests/climbs.rs`, against the old code kept there.
+- **Curves** (`fio-physics` `rigid/curves.rs`): each triangle's box is kept (`CurveRow::slab`), so one that is nowhere near is passed by
+  before its planes are made. It was over half of CTF_Fortress's tick in a profile.
+- `grid.rs` `furthest` stops at the first side that shuts the ray out.
+
+The worst tick of a match is 47 to 60 ms in every arena, once, as the match begins. Not looked into.
+
+**Networking: the friend code** (`fio-net` `stun.rs`): the server asked for this machine's address on the Internet was `127.0.0.1:34780`,
+a test's stand-in, so no code was ever found outside a test. It is `stun.l.google.com:19302`, as the wiki says; tests ask their own
+(`fio_net::ask_for_addresses`).
+
+**Found, not mended:**
+
+- *The lamps' maps and a fan.* A standing map for each lamp, as the sun now has, would take the fan arenas' 14,000 to 38,000 triangles a
+  frame down to the blades'. It doubles a lamp's memory and goes through all of `draw_maps`' parts; by the Mac's measure it is under half
+  a millisecond a frame, so it was left.
+- *Two players on one screen* (read, not run): each view sets `shadows.eye` and picks its own lamps, so with more lamps than slots the
+  two views may take each other's maps every frame (`gfx.rs`, `Picked::update_by`).
+- *The light grid* (1.18 MB) is made and sent again in every frame in which a light's reach changes (`gfx.rs`, `build_again`).
+- *Saves*: `Arms::shots` (which turn a weapon's pellets are at) and a monster's `leaps`, `leap_rest`, `lifting` and `blocks` are not in a
+  save, so a loaded game may go on a little otherwise. A bot can stay `lifting` for good.
+- *Networking*: too many wrong codes shut everybody out for ten seconds, whoever sent them, and that is asked before the code
+  (`party.rs` `admit`); a piece that comes early is kept at any length (`udp.rs`); UPnP waits on the network thread and is not renewed;
+  a hello does not prove the address it came from; the thread wakes every millisecond.
+- *Smaller*: `explosions.scorches`, `LightTable.changes` and `caster_changes` are never trimmed; an uncaptured graphics error in simple
+  lighting ends the program (`gfx.rs` `on_uncaptured_error`); the surface is set up again on every frame that could not be had; the
+  decals' table is made again every frame of a fade; a game's `remember` is written only when Play ends.
+
+Tests: `fio-app` `advanced_tests` (the sun's), `fio-sim` `swallow`, `fio-nav` `climbs`, `fio-net`.

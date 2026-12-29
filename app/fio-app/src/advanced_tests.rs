@@ -661,6 +661,80 @@ fn a_moving_sun_is_drawn_by_the_pictures() {
     assert!(at(200.0).1);
 }
 
+/// Once something has moved, the sun's map is its standing map with what
+/// moves drawn over a copy: the picture is the one of a map drawn whole, to
+/// the byte, and only what moves is drawn each time.
+#[test]
+fn what_moves_is_drawn_over_the_suns_standing_map() {
+    use fio_json::Value;
+    let made = |brushes: &mut Vec<Value>, things: &mut Vec<Value>| {
+        // No ceiling: the sun shines in, on a fan that turns, a post that
+        // stands, a drum that stands and a drum that falls.
+        let high = |b: &Value| match b.get("pos") {
+            Some(Value::Array(p)) => p.get(1).and_then(Value::as_f64),
+            _ => None,
+        };
+        brushes.retain(|b| high(b) != Some(280.0));
+        for b in [
+            r#"{"name":"fan","pos":[-64,-150,64],"size":[420,20,40],"is_mover":true,"start_on":true,"rotate":true,"rot_axis":[0,1,0],"speed":40.0,"distance":0.0}"#,
+            r#"{"name":"post","pos":[150,-200,300],"size":[40,208,40]}"#,
+        ] {
+            brushes.push(fio_json::parse(b).unwrap());
+        }
+        let drum = |name: &str, kind: &str, pos: &str, more: &str| {
+            let t = format!(
+                r#"{{"type":"{kind}","pos":{pos},"properties":{{"name":"{name}","id":"{name}","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","no_collision":false{more}}}}}"#
+            );
+            fio_json::parse(&t).unwrap()
+        };
+        things.push(drum("stands", "prop", "[-250,-304,250]", ""));
+        let falls = r#","physics_enabled":true,"gravity":true,"mass":190.0"#;
+        things.push(drum("falls", "prop_physics", "[150,100,-150]", falls));
+    };
+    // The pictures of 30 ticks, and the brushes' triangles drawn for each.
+    let run = |tag: &str, whole: bool| {
+        let mut a = played(tag, Lighting::Full, made)?;
+        let look = &mut a.scene.look;
+        (look.sky, look.shadow_strength) = (fio_app::hd::Sky::Panorama, 1.0);
+        look.sun = Some(fio_app::hd::Sun {
+            dir: fio_app::hd::sun_direction(120.0, 70.0),
+            rgb: [3.0, 2.8, 2.4],
+        });
+        a.scene.look_version += 1;
+        let view = crate::frame_camera(&a.scene).0;
+        frame(&mut a, &[ViewJob::D3(view)]);
+        a.gfx.as_mut().unwrap().shadows.sun.as_mut().unwrap().whole = whole;
+        let (mut pictures, mut drawn) = (Vec::new(), Vec::new());
+        for _ in 0..30 {
+            let s = a.session.as_mut().unwrap();
+            s.step(&mut a.ed.world, &Default::default());
+            let was = a.gfx.as_ref().unwrap().shadows.sun.as_ref().unwrap().version;
+            frame(&mut a, &[ViewJob::D3(view)]);
+            let g = a.gfx.as_ref().unwrap();
+            let sun = g.shadows.sun.as_ref().unwrap();
+            assert!(sun.version > was, "the fan turns: the map is made again");
+            pictures.push(g.read_target(0).unwrap().rgba);
+            drawn.push(sun.last_brushes);
+        }
+        Some((pictures, drawn))
+    };
+    let Some((parts, few)) = run("sun-parts", false) else {
+        return;
+    };
+    let (whole, all) = run("sun-whole", true).unwrap();
+    assert!(parts[4] != parts[24], "something moves in the picture");
+    for (i, (a, b)) in parts.iter().zip(&whole).enumerate() {
+        assert!(a == b, "the picture after {} ticks", i + 1);
+    }
+    // The fan's triangles, against every brush's each time.
+    assert!(all[29] >= 100 && all[29] == all[10], "{all:?}");
+    assert!(few[29] > 0 && few[29] * 4 <= all[29], "{few:?} of {all:?}");
+    // The standing map is drawn when the fan first turns, and when the drum
+    // first falls: not again while the same things move.
+    let again = few.iter().filter(|n| **n > few[29]).count();
+    assert!((1..=3).contains(&again), "{few:?}");
+}
+
 /// In a world too wide for one map each of two views has its own, and a sun
 /// that stands has neither drawn again; one view alone has one map.
 #[test]
