@@ -1,0 +1,20 @@
+CTF_Roof_1 flag_1 -1640,476,150,199,5 Orange's flag room, towards the flag
+CTF_Roof_1 back_1 -2420,476,-20,-12,3 From the flag to the stairs
+CTF_Roof_1 middle_1 330,-6,60,186,14 The middle, looking at Orange's side
+CTF_Roof_1 lane1_1 -1376,186,620,-90,8 Lane 1 on Orange's side, looking north
+CTF_Roof_1 togreen_1 -1130,90,-40,8,2 In Orange's half, looking to Green's
+CTF_Roof_1 air_1 900,1700,-2500,113,-33 From the air
+CTF_Roof_2 flag_2 -1640,476,150,199,5 Orange's flag room, towards the flag
+CTF_Roof_2 back_2 -2420,476,-20,-12,3 From the flag to the stairs
+CTF_Roof_2 middle_2 330,-6,60,186,14 The middle, looking at Orange's side
+CTF_Roof_2 lane1_2 -1376,186,620,-90,8 Lane 1 on Orange's side, looking north
+CTF_Roof_2 togreen_2 -1130,90,-40,8,2 In Orange's half, looking to Green's
+CTF_Roof_2 air_2 900,1700,-2500,113,-33 From the air
+ceno_open open_from_orange_cave -650,-102,880,82,6 Open to the sky: from the mouth of Orange's south cave
+ceno_open open_along_the_south -520,-110,1370,18,8 Open to the sky: along the south side, eastwards
+ceno_open open_out_of_the_round_end -120,-102,1000,121,8 Open to the sky: coming out of the round end
+ceno_open open_up_at_the_rim -60,-125,1400,125,34 Open to the sky: up at the edge
+ceno_closed closed_from_orange_cave -650,-102,880,82,6 Closed roof: from the mouth of Orange's south cave
+ceno_closed closed_along_the_south -520,-110,1370,18,8 Closed roof: along the south side, eastwards
+ceno_closed closed_out_of_the_round_end -120,-102,1000,121,8 Closed roof: coming out of the round end
+ceno_closed closed_up_at_the_rim -60,-125,1400,125,34 Closed roof: up at the edge
