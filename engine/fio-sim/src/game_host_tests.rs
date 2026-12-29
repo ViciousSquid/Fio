@@ -566,6 +566,54 @@ fn a_command_goes_by_the_maps_gate() {
     );
 }
 
+/// With a game's code the monsters go on about their business while the only
+/// player is dead, and leave the body alone; without, they wait.
+#[test]
+fn monsters_go_on_round_a_dead_player_in_a_game() {
+    let one = |id: &str, z: i32, more: &str| {
+        format!(
+            r#",{{"type":"monster","pos":[-300,96,{z}],"properties":{{"name":"{id}","id":"{id}","health":100,"wake_on_sight":false{more}}}}}"#
+        )
+    };
+    let more = one("m-errand", 600, r#","non_hostile":true,"walk_to":"-900 96 600""#)
+        + &one("m-hunter", 0, r#","damage":1"#);
+    let x = |w: &World, id: &str| {
+        let row = (0..w.things.len()).find(|&r| &*w.things.ids[r] == id).unwrap();
+        w.things.pos[row].to_array()[0]
+    };
+    for game in [true, false] {
+        let mut w = world(&more);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        if game {
+            s.game = Some(Box::new(script()));
+        }
+        s.players.vitals.health = 0.0;
+        s.players.vitals.dead = true;
+        run(&mut s, &mut w, 240);
+        assert_eq!(x(&w, "m-errand") < -500.0, game);
+        assert!((x(&w, "m-hunter") + 300.0).abs() < 1.0, "{}", x(&w, "m-hunter"));
+        assert!(s.players.vitals.dead && s.monsters.combat.projectiles.len() == 0);
+    }
+}
+
+/// Whether a dead player is in pieces is as it was saved, not as it is when
+/// the save is loaded.
+#[test]
+fn a_loaded_player_is_in_pieces_only_if_they_were() {
+    let mut w = world("");
+    let mut s = PlaySession::start(&mut w).unwrap();
+    run(&mut s, &mut w, 1);
+    let whole = save(&mut s, &w);
+    s.players.vitals.health = 0.0;
+    s.players.vitals.dead = true;
+    assert!(s.gib_player(&mut w, 0));
+    let pieces = save(&mut s, &w);
+    load(&mut s, &mut w, &whole);
+    assert!(!s.players.vitals.gibbed);
+    load(&mut s, &mut w, &pieces);
+    assert!(s.players.vitals.dead && s.players.vitals.gibbed);
+}
+
 #[test]
 fn a_fault_is_told_once_and_the_world_goes_on() {
     let mut w = world("");

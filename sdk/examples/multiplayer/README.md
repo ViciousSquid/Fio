@@ -145,6 +145,7 @@ FIO_TRAIN=train FIO_TRAIN_OUT=/tmp/brain.txt cargo test --release -p fio-app --b
 | `train` | Looks for better numbers and writes them to `FIO_TRAIN_OUT` after each generation |
 | `compare` | Plays the numbers in `FIO_TRAIN_WITH` against `brain.txt`, each match both ways round, and says by how much they are better in each arena, with how far that may be off |
 | `practice` | Has the bots play every arena and writes what they have learned to `FIO_TRAIN_OUT`: `practice.json` |
+| `still` | Tells of each time a bot stood still for 3 seconds with no enemy in view: where, and what it was at |
 
 | Setting | |
 |---|---|
@@ -157,6 +158,7 @@ FIO_TRAIN=train FIO_TRAIN_OUT=/tmp/brain.txt cargo test --release -p fio-app --b
 | `FIO_TRAIN_WHERE` | Other places to play in, a map and a mode each: `DM_Retro free, CTF_Fortress flying_flags` |
 | `FIO_TRAIN_ARENAS` | A folder with `maps` and `navigation` (and `assets`) of arenas that are not in the package |
 | `FIO_TRAIN_MORE` | Set to anything: `practice` goes on from what they know already, not from nothing |
+| `FIO_TRAIN_WATCH` | Set to anything: for `still`, the player only watches. Else they stand there and are killed now and then |
 | `FIO_TRAIN_PLAYERS` | Matches at once (4) |
 | `FIO_TRAIN_SECONDS` | How long a match is |
 

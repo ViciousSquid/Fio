@@ -3136,10 +3136,12 @@ impl PlaySession {
         let now = self.clock;
         let was_dead: [bool; MAX_PLAYERS] =
             std::array::from_fn(|i| self.players.get(i).is_none_or(|p| p.dead()));
+        let goes_on = self.game.as_ref().is_some_and(|g| g.running());
+        self.monsters.goes_on = goes_on;
         // `MonsterAI.update`: the monsters that stood in the player's way
         // at a portal's exit are knocked out of it (a dead player's AI
-        // does not run, and they wait).
-        if !self.players.all_dead() && !self.portals.monster_exit_pushes.is_empty() {
+        // does not run but for a game's code, and they wait).
+        if (goes_on || !self.players.all_dead()) && !self.portals.monster_exit_pushes.is_empty() {
             for (monster, [vx, _vy, vz], _portal) in self.portals.drain_monster_exit_pushes() {
                 let speed = fio_physics::num::py_hypot(vx, vz);
                 if speed > 0.0 {

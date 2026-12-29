@@ -859,6 +859,12 @@ impl Who<'_> {
     }
 }
 
+/// `far` on the way from `here` to `there`, or there.
+fn toward(here: Vec3, there: Vec3, far: f64) -> Vec3 {
+    let by = there - here;
+    here + by * (far as f32 / glen(by)).min(1.0)
+}
+
 /// A step's body among what there is now.
 struct Room<'a> {
     live: Live<'a>,
@@ -1316,6 +1322,21 @@ impl MonsterAi {
                     cx, nav, f.mesh, monster, flying, here, to, None, speed, delta,
                 ))
             }
+            // (What its feet are in, it does not know without the mesh.)
+            Going::AsEver if flying => {
+                let body = nav.bodies[f.mesh][1].clone();
+                let room = Room {
+                    live: live_of(cx),
+                    body: &body,
+                    on: None,
+                    half: who.half,
+                    up,
+                };
+                self.way_out(cx, &room, here).map(|out| {
+                    set_pos_v(cx.world, monster, toward(here, out, speed * delta));
+                    Went::Straight
+                })
+            }
             Going::AsEver => None,
             Going::Straight => Some(self.nav_step(
                 cx, nav, f.mesh, monster, flying, here, goal, None, speed, delta,
@@ -1659,6 +1680,28 @@ impl MonsterAi {
             };
         }
         Some(Went::Waiting)
+    }
+
+    /// Where one that flies gets out of what its feet are in: it was put
+    /// there, or a fight took it there, where only its upper half meets the
+    /// walls. Straight up, else to the side. `None`: it is in nothing, too.
+    fn way_out(&self, cx: &Cx, room: &Room, here: Vec3) -> Option<Vec3> {
+        if !room.body.flies() || room.free(self, cx, here, 8.0) {
+            return None;
+        }
+        let far = (1..=(room.half / 8.0) as i32 + 2).map(|n| f64::from(n) * 8.0);
+        let ways = [
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [-1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0],
+        ];
+        ways.into_iter().find_map(|way| {
+            let to = |far: f64| here + pos_of(turn::world(room.up, way.map(|k| k * far)));
+            let to = far.clone().map(to).find(|to| room.free(self, cx, *to, 8.0));
+            to.filter(|to| cx.grid.has_line_of_sight(here, *to, true))
+        })
     }
 
     /// A tick of waiting for a mover, riding it or getting off.
@@ -2045,6 +2088,12 @@ impl MonsterAi {
             .into_iter()
             .find(|w| room.free(self, cx, here, *w))
             .unwrap_or(8.0);
+        if wide == 8.0 {
+            if let Some(out) = self.way_out(cx, &room, here) {
+                set_pos_v(cx.world, monster, toward(here, out, speed * delta));
+                return Went::Straight;
+            }
+        }
         let hill = |to: Vec3| up == 0 && self.hill_stops(cx, monster, here, to);
         // (What it has walked into itself.)
         let bars = self.bars(monster, here, room.half);

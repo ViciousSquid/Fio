@@ -139,6 +139,27 @@ fn a_flyer_stays_below_a_ceiling() {
     assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
 }
 
+/// A flyer whose feet are in a block (put there, or taken there by a fight)
+/// comes up out of it and goes its way; under a low ceiling it gets out at the
+/// side.
+#[test]
+fn a_flyer_gets_out_of_what_it_stands_in() {
+    let mut nav = mesh(&[[-200.0, 16.0, 0.0], [400.0, 16.0, 0.0]], &[(0, 1, LinkKind::Walk, "")]);
+    nav.meshes[0].used_by = fio_nav::Users::Flying;
+    let more = r#","monster_type":"flying","sprite_width":160,"sprite_height":160,"non_hostile":true,"walk_to":"400 96 0""#;
+    for low in [false, true] {
+        let mut brushes = vec![brush("block", [-600.0, 0.0, -300.0], [-360.0, 64.0, 60.0], "")];
+        if low {
+            brushes.push(brush("ceiling", [-600.0, 112.0, -300.0], [-360.0, 128.0, 60.0], ""));
+        }
+        // (Its feet 44 down in the block.)
+        let mut w = world(FAR, &brushes, &[person("m", [-400.0, 4.0, 0.0], more)]);
+        let mut s = play(&mut w, Some(&nav));
+        run(&mut s, &mut w, 12.0);
+        assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0), "{low}: {:?}", feet(&w, "m"));
+    }
+}
+
 /// A route is something to stay near for one that strays: it goes ways of its
 /// own, gets there all the same, and round the wall too; and without a mesh
 /// it does as ever.

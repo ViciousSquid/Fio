@@ -81,10 +81,14 @@ Everything else gets a score. It does what has the highest one.
 | :--- | :--- |
 | Take | The enemy's flag is at home, or lies somewhere |
 | Carry | It has the flag: home with it |
-| Guard | It is one of the team's guards (every third bot), or a friend carries the flag. A guard goes to and fro between its flag and the pickups near it |
+| Guard | It is one of the team's guards (every third bot), or a friend carries the flag. A guard goes to and fro between its flag and the places near it, with a look round of a second or two at each |
 | Recover | Its own flag lies somewhere |
 | Chase | An enemy has its flag, and it is a guard |
 | Break | Both flags are carried. Nobody can win until one of the two falls, so the whole team goes after the thief |
+
+### It does not stand about
+
+The match goes on without you. While you are dead, the bots fight, fetch and guard as ever, and your camera follows the one that killed you. A bot stands still only for a moment: to look round at the end of its way, or to wait for a lift, a door or a pickup that is nearly back.
 
 ### It does not walk on rails
 
@@ -127,6 +131,7 @@ Everybody is a flying monster and begins with only the mouth. The bots think as 
 - **They learn how far to stay.** With only its mouth a flyer fights for 6 seconds from one of four distances: up close, or spitting from near (180 units), the middle (300) or far (450). Then it remembers whether it did more harm than it took, and next time prefers what went well. Against flyers and against those on foot it learns this apart. The Monster setting is **Keeps off**.
 - **They bite** whom they touch, by themselves, and go on spitting: 15 damage, once a second. It draws blood.
 - **They use the air.** They go by the arena's navigation mesh for flyers, look for enemies at different heights, and come down for weapons and health.
+- **They do not get stuck in the floor.** They come back at a flyer's height above it. One that a fight has pressed into a crate or a ledge rises out of it.
 - **They know the busy ways in the air**, apart from those on the ground.
 
 ## What they learn from playing

@@ -222,6 +222,9 @@ fn capture_haste(p: &crate::players::PlayerSlot, out: &mut Map) {
     if p.trail {
         out.insert("trail", Value::Bool(true));
     }
+    if p.vitals.gibbed {
+        out.insert("gibbed", Value::Bool(true));
+    }
     if !p.above.is_empty() {
         out.insert("above", Value::Str(p.above.clone()));
     }
@@ -248,6 +251,7 @@ fn restore_haste(
     let fires = number(data, "fires").unwrap_or(1.0);
     p.arms.fires = fires.clamp(fio_ai::props::LEAST_FIRE, fio_ai::props::MOST_SPEED);
     p.trail = truthy(data, "trail");
+    p.vitals.gibbed = truthy(data, "gibbed");
     let above = data.get("above").and_then(Value::as_str);
     p.above = above.unwrap_or_default().into();
     p.glow = data.get("glow").and_then(crate::entity_table::glow_of);

@@ -15,6 +15,7 @@ use fio_editor::Editor;
 use fio_json::Value;
 
 use crate::example_game_tests::{copy, example, folder, key, run, state};
+use crate::App;
 use winit::keyboard::KeyCode;
 
 const SECOND: usize = 60;
@@ -87,13 +88,8 @@ fn margin(mode: &str, score: Score) -> f64 {
     }
 }
 
-/// Plays in `dir/multiplayer`, a copy of the example, for so many seconds;
-/// the player of this computer only watches.
-fn played(
-    dir: &Path,
-    [map, mode, skill, seed]: [&str; 4],
-    seconds: usize,
-) -> (Score, Option<Value>) {
+/// A match in `dir/multiplayer`, a copy of the example, as it begins.
+fn begun(dir: &Path, [map, mode, skill, seed]: [&str; 4]) -> App {
     let project = dir.join("multiplayer");
     let rules = std::fs::read_to_string(project.join("game/data/match.txt")).unwrap();
     // (Those of the match before are after the empty line.)
@@ -115,8 +111,30 @@ fn played(
     let s = a.session.as_mut().unwrap();
     assert!(s.game.is_some(), "{}", a.ui.status);
     s.reseed(seed.parse().unwrap());
+    a.grabbed = true;
     run(&mut a, 1);
-    key(&mut a, KeyCode::KeyV, true);
+    a
+}
+
+/// The player of this computer only watches.
+fn watches(a: &mut App) {
+    key(a, KeyCode::KeyV, true);
+    let me = state(a);
+    let me = me
+        .lines()
+        .find(|l| l.starts_with("fighter\t!player\t"))
+        .unwrap();
+    assert_eq!(
+        me.split('\t').nth(7),
+        Some("1"),
+        "not out of the match: {me}"
+    );
+}
+
+/// Plays one for so many seconds.
+fn played(dir: &Path, of: [&str; 4], seconds: usize) -> (Score, Option<Value>) {
+    let mut a = begun(dir, of);
+    watches(&mut a);
     run(&mut a, seconds * SECOND);
     // (Without its code the world goes on, and nobody learns anything.)
     let game = a.session.as_ref().unwrap().game.as_ref();
@@ -178,6 +196,79 @@ fn practice(dir: &Path, seconds: usize, rounds: usize, seed: usize) -> String {
             .remove("aggro");
     }
     fio_json::dumps_indent(&knows, 1)
+}
+
+/// Who gets less far than this in so many seconds stands still.
+const STILL: f64 = 60.0;
+const STILL_SECONDS: usize = 3;
+
+/// One line for each time a bot stands still in the match, alive and with no
+/// enemy in view: where, and what it was at. And how many such stretches of
+/// time there were in all.
+fn stands(a: &mut App, [map, mode]: [&str; 2], seconds: usize) -> (usize, Vec<String>) {
+    let bots = |a: &mut App| -> Vec<(String, Vec<String>, bool)> {
+        let all = state(a);
+        let all = all.split("\nfighter\t").skip(1);
+        let one = |f: &str| {
+            let (first, mind) = f.split_once('\n').unwrap_or((f, ""));
+            let w: Vec<String> = first.split('\t').map(String::from).collect();
+            // (Not in the match, or dead.)
+            let calm = w[6] == "0" && w[7] == "-1" && !mind.contains("\nview\t");
+            (w[0].clone(), w, calm)
+        };
+        all.map(one).filter(|b| b.1[1] == "1").collect()
+    };
+    let place = |a: &App, id: &str| {
+        let t = &a.ed.world.things;
+        let row = (0..t.len()).find(|&r| *t.ids[r] == *id).unwrap();
+        (row, t.pos[row].to_array())
+    };
+    let (mut whole, mut lines) = (0, Vec::new());
+    for time in 0..seconds / STILL_SECONDS {
+        let begin = bots(a);
+        let from: Vec<[f64; 3]> = begin.iter().map(|b| place(a, &b.0).1).collect();
+        let mut calm: Vec<bool> = begin.iter().map(|b| b.2).collect();
+        for _ in 0..4 * STILL_SECONDS {
+            run(a, SECOND / 4);
+            for (i, b) in bots(a).iter().enumerate() {
+                let at = place(a, &b.0).1;
+                let far: f64 = (0..3).map(|k| (at[k] - from[i][k]).powi(2)).sum();
+                calm[i] &= b.2 && far.sqrt() < STILL;
+            }
+        }
+        whole += begin.iter().filter(|b| b.2).count();
+        let ways = a
+            .session
+            .as_ref()
+            .unwrap()
+            .monsters
+            .ai
+            .save_ways(&a.ed.world);
+        let ways = ways.get("ways").cloned();
+        for (b, _) in bots(a).iter().zip(&calm).filter(|b| *b.1) {
+            let (row, [x, y, z]) = place(a, &b.0);
+            let props = &a.ed.world.things.props[row];
+            let is = |k: &str| {
+                props
+                    .get(k)
+                    .map(fio_json::dumps_compact)
+                    .unwrap_or_default()
+            };
+            let way = ways.as_ref().and_then(|w| w.as_object()?.get(&b.0));
+            lines.push(format!(
+                "STILL {} {} {}\t{x:.0} {y:.0} {z:.0}\t{}\twants {}\tto {}\tcalm {}\t{}",
+                map,
+                mode,
+                time * STILL_SECONDS,
+                b.1.last().unwrap(),
+                b.1[11],
+                is("walk_to"),
+                is("non_hostile"),
+                way.map(fio_json::dumps_compact).unwrap_or_default(),
+            ));
+        }
+    }
+    (whole, lines)
 }
 
 /// Forget what was learned in the match before.
@@ -276,11 +367,9 @@ fn elsewhere() -> Option<Vec<(&'static str, &'static str)>> {
 }
 
 fn places() -> Vec<(&'static str, &'static str)> {
-    elsewhere().unwrap_or_else(|| {
-        match std::env::var("FIO_TRAIN_FLYING") {
-            Ok(_) => WHERE_FLYING.to_vec(),
-            Err(_) => WHERE.to_vec(),
-        }
+    elsewhere().unwrap_or_else(|| match std::env::var("FIO_TRAIN_FLYING") {
+        Ok(_) => WHERE_FLYING.to_vec(),
+        Err(_) => WHERE.to_vec(),
     })
 }
 
@@ -354,8 +443,31 @@ fn compare(players: &mut [Player], a: &[f64], b: &[f64], rounds: u64, seed: u64)
     mean(&pairs.iter().map(|p| p.1).collect::<Vec<_>>())
 }
 
+/// Bots keep moving, on foot and in the air, also while the player lies dead
+/// and watches their killer; one that flies gets off from every place it can
+/// come back at.
+#[test]
+fn bots_do_not_stand_about() {
+    let dir = folder("stands");
+    copy(&example("multiplayer"), &dir.join("multiplayer"));
+    let mut a = begun(&dir, ["CTF_Tunnel", "flying_flags", "mixed", "1000000"]);
+    run(&mut a, 2 * SECOND);
+    a.session.as_mut().unwrap().players.vitals.health = 0.0;
+    let (whole, lines) = stands(&mut a, ["CTF_Tunnel", "flying_flags"], 24);
+    assert!(
+        a.session.as_ref().unwrap().players.vitals.dead,
+        "the player is not dead"
+    );
+    assert!(
+        whole > 20 && lines.len() * 10 < whole,
+        "{whole}: {lines:#?}"
+    );
+    a.toggle_play();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// `FIO_TRAIN` is `train`, `compare` (brain.txt with the table in
-/// `FIO_TRAIN_WITH`) or `practice`; the rest is in the README.
+/// `FIO_TRAIN_WITH`), `practice` or `still`; the rest is in the README.
 #[test]
 #[ignore = "trains the bots of Multiplayer: takes an hour"]
 fn trains_the_bots() {
@@ -423,6 +535,28 @@ fn trains_the_bots() {
             seed as usize,
         );
         std::fs::write(&out, knows).unwrap();
+        return std::fs::remove_dir_all(dir).unwrap();
+    }
+    if var("FIO_TRAIN", "") == "still" {
+        let dir = folder("still");
+        copy(&example("multiplayer"), &dir.join("multiplayer"));
+        let seconds = number("FIO_TRAIN_SECONDS", "240");
+        for (map, mode) in places() {
+            for round in 0..rounds {
+                forget(&dir);
+                let seed = (seed + round).to_string();
+                let mut a = begun(&dir, [map, mode, "mixed", &*seed]);
+                // (Else they stand where they begin, are killed now and then
+                // and come back late.)
+                if std::env::var("FIO_TRAIN_WATCH").is_ok() {
+                    watches(&mut a);
+                }
+                let (whole, lines) = stands(&mut a, [map, mode], seconds);
+                a.toggle_play();
+                lines.iter().for_each(|l| println!("{l}"));
+                println!("OF {map} {mode} {seed}: {} still of {whole}", lines.len());
+            }
+        }
         return std::fs::remove_dir_all(dir).unwrap();
     }
     let mut players: Vec<Player> = (0..number("FIO_TRAIN_PLAYERS", "4"))

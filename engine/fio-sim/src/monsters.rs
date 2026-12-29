@@ -114,12 +114,23 @@ fn view_of(p: &PlayerSlot) -> PlayerView {
     }
 }
 
-/// All of them, when there are several.
-fn views_of(players: &Players) -> Vec<PlayerView> {
-    match players.len() {
+/// The one attended, and all of them when there are several. `goes_on`: once
+/// all of them are dead they are left alone, not waited for.
+fn views_of(players: &Players, goes_on: bool) -> (PlayerView, Vec<PlayerView>) {
+    let left = goes_on && players.all_dead();
+    let view = |p: &PlayerSlot| {
+        let view = view_of(p);
+        PlayerView {
+            dead: view.dead && !left,
+            notarget: view.notarget || left,
+            ..view
+        }
+    };
+    let all = match players.len() {
         1 => Vec::new(),
-        _ => players.iter().map(view_of).collect(),
-    }
+        _ => players.iter().map(view).collect(),
+    };
+    (view(players), all)
 }
 
 /// The AI's host for one step.
@@ -464,6 +475,9 @@ pub struct Monsters {
     /// The monsters the last step took through a portal pair: `(monster,
     /// entrance, exit)`, for `portal_monster_transit`.
     pub portal_transits: Vec<(Handle, Handle, Handle)>,
+    /// They do as ever while every player is dead: a game's code runs, whose
+    /// match goes on. (Else nobody moves until somebody is back.)
+    pub goes_on: bool,
     /// Room for the notes of a step.
     notes: Vec<Note>,
     /// Those a game's code has walked this tick.
@@ -502,6 +516,7 @@ impl Monsters {
             ai: MonsterAi::new(),
             combat: Combat::new(),
             portal_transits: Vec::new(),
+            goes_on: false,
             notes: Vec::new(),
             walked: Default::default(),
         };
@@ -617,8 +632,7 @@ impl Monsters {
             return;
         }
         self.note_writes(world);
-        let view = view_of(players);
-        let everyone = views_of(players);
+        let (view, everyone) = views_of(players, self.goes_on);
         let mut host = Host {
             combat: &mut self.combat,
             index,
@@ -669,8 +683,7 @@ impl Monsters {
         } = parts;
         self.refresh(world);
         self.note_writes(world);
-        let view = view_of(players);
-        let everyone = views_of(players);
+        let (view, everyone) = views_of(players, self.goes_on);
         let mut host = Host {
             combat: &mut self.combat,
             index,

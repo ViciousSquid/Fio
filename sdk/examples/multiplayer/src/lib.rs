@@ -167,6 +167,11 @@ const BARE: u32 = 8;
 const FEED: usize = 5;
 /// How far from its flag a guard goes about.
 const WATCHED: f32 = 640.0;
+/// Ticks it has for the way to its next place, and for looking about there,
+/// and how near is there.
+const ROUND: u32 = 480;
+const LOOKS: u32 = 90;
+const POST: f32 = 64.0;
 /// Of a team's bots each third guards the flag.
 const GUARDS: usize = 3;
 /// How long the way to another arena may take before it is given up.
@@ -427,6 +432,8 @@ struct Fighter {
     /// The weapons it has besides the pistol ([`brain::SHOTGUN`]).
     arms: u8,
     guard: bool,
+    /// The place a guard is at on its round, and the tick it goes on at.
+    round: (u32, u32),
     /// Ticks of Haste it has left.
     haste: u32,
     /// Ticks of Rage it has left, and which of [`SCREAMS`] it screams.
@@ -1289,7 +1296,7 @@ impl Multiplayer {
             self.put_flag(fio, flag);
         }
         for f in &mut self.fighters {
-            (f.frags, f.deaths, f.captures) = (0, 0, 0);
+            (f.frags, f.deaths, f.captures, f.round) = (0, 0, 0, (0, 0));
             // (Nobody is anywhere yet.)
             f.away = Some(0);
         }
@@ -1497,8 +1504,9 @@ impl Multiplayer {
         };
         f.at = spot.at;
         let to = match fio.name(*start) {
-            Some(start) if !self.guest || !f.bot => start,
-            // (A Player Start may be too low for a bot, which is taller.)
+            Some(start) if !f.bot || (!self.guest && !f.flies) => start,
+            // (A Player Start may be too low for a bot, which is taller: who
+            // walks is put on the floor, but one that flies would be in it.)
             _ => {
                 let up = f.up() - PLAYER_UP;
                 let [x, y, z] = lower(spot.at, -up);
@@ -2578,7 +2586,7 @@ impl Multiplayer {
         // A guard goes about near its flag: there, then to some supply not
         // far from it, and back.
         let watch = |home: [f64; 3]| {
-            let turn = (self.ticks / (8 * TICKS as u32)) as usize + i / 2;
+            let turn = f.round.0 as usize + i / 2;
             let all = self.spots.iter().map(|s| lower(s.2.at, PLAYER_UP));
             let near = all.filter(|at| turn % 2 == 1 && apart(*at, floor(home)) < WATCHED);
             let many = near.clone().count().max(1);
@@ -2612,6 +2620,23 @@ impl Multiplayer {
             At::Home if f.guard => (Task::Guard, watch(own.home)),
             _ => take(),
         }
+    }
+
+    /// Guard `i` does not stand about: a look round where it is, and on to the
+    /// next place of its round.
+    fn goes_round(&mut self, fio: &Fio, i: usize) {
+        let f = &self.fighters[i];
+        if !f.guard {
+            return;
+        }
+        let (now, (place, until)) = (self.ticks, f.round);
+        let (task, at) = self.task(fio, i);
+        let there = task == Task::Guard && apart(at, f.floor()) < POST;
+        self.fighters[i].round = match () {
+            _ if now >= until => (place.wrapping_add(1), now + ROUND),
+            _ if there => (place, until.min(now + LOOKS)),
+            _ => (place, until),
+        };
     }
 
     /// What the bots see and hear now: with no wall between, and to be seen
@@ -2767,6 +2792,9 @@ impl Multiplayer {
             .filter(|&i| self.fighters[i].bot)
             .collect();
         self.sense(fio, &bots, &here);
+        for &i in &bots {
+            self.goes_round(fio, i);
+        }
         let mut cases = Vec::new();
         for &i in &bots {
             let f = &self.fighters[i];
@@ -3207,6 +3235,9 @@ impl Multiplayer {
             if f.bare > 0 {
                 text += &format!("bare\t{}\n", f.bare);
             }
+            if f.guard {
+                text += &format!("round\t{}\t{}\n", f.round.0, f.round.1);
+            }
             if f.haste > 0 {
                 text += &format!("haste\t{}\n", f.haste);
             }
@@ -3301,6 +3332,7 @@ impl Multiplayer {
                     self.fighters.push(f);
                 }
                 "bare" => self.fighters.last_mut()?.bare = next!(),
+                "round" => self.fighters.last_mut()?.round = (next!(), next!()),
                 "haste" => self.fighters.last_mut()?.haste = next!(),
                 "rage" => {
                     let f = self.fighters.last_mut()?;

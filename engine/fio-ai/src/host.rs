@@ -31,7 +31,8 @@ pub struct PlayerView {
     pub camera_height: f64,
     /// The `notarget` cheat: monsters patrol and investigate, never target.
     pub notarget: bool,
-    /// `player_dead`: the AI does not run at all.
+    /// `player_dead`: the AI does not run at all. (Where a game's code runs, a
+    /// dead player is given as `notarget` instead.)
     pub dead: bool,
     /// `player.gravity_frame.up` (`None`: no frame, +y), as a gravity row's
     /// eye line and reach read it (`engine.monster_gravity`).
