@@ -43,7 +43,6 @@ pub(super) enum A {
     DebugTables,
     MonsterDebug,
     BotDebug,
-    BotBrains,
     Profiler,
     Visgroups,
     /// Tools > GUI Editor.
@@ -594,7 +593,6 @@ const DEBUG: &[Item] = &[
     act("Debug Tables", "", A::DebugTables, "Live RenderTable / EntityTable numerical instrument panel"),
     check("Monster Debug", "", A::MonsterDebug, "What every monster sees, hears and does, with sight lines in Play (F7 while playing)"),
     check("Bot Debug", "", A::BotDebug, "Each monster's decisions, and its last changes of mind"),
-    check("Bot Brains", "", A::BotBrains, "What the bots of a game have learned: experience, grudges, and what they know of each map. As charts or as JSON"),
     act("Profiler", "", A::Profiler, "Every thread's work on one timeline: the editor, Play, the renderer and the workers"),
 ];
 
@@ -886,7 +884,6 @@ impl App {
             | A::DebugTables
             | A::MonsterDebug
             | A::BotDebug
-            | A::BotBrains
             | A::Profiler
             | A::Keys
             | A::About
@@ -919,7 +916,6 @@ impl App {
             A::Networking => self.net.open,
             A::MonsterDebug => self.ai_debug.monsters,
             A::BotDebug => self.ai_debug.bots,
-            A::BotBrains => self.brains.open,
             A::DecalTool => self.ui.decal.active,
             A::OpaqueTriggers => self.ui.opaque_triggers,
             A::AssetBrowser => self
@@ -1028,7 +1024,6 @@ impl App {
             A::DebugTables => self.ui.show_tables = true,
             A::MonsterDebug if self.ai_debug.monsters => self.hide_monster_debug(),
             A::MonsterDebug => self.show_monster_debug(None),
-            A::BotBrains => self.toggle_bot_brains(),
             A::BotDebug => self.cmd_bot_debug(if self.ai_debug.bots { "off" } else { "on" }),
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),

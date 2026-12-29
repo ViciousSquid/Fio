@@ -679,6 +679,7 @@ pub const ACCEPTED: &[&str] = &[
     "ss",
     // The AI (`ai_debug_ui.rs`).
     "monsterdebug",
+    "botbrains",
     "botdebug",
     "nav_record",
     "nav_show",
@@ -773,6 +774,7 @@ pub const PYTHON_COMMANDS: &[&str] = &[
     "kill_monster",
     "monster_revive",
     "monster_revive_all",
+    "botbrains",
     "botdebug",
     "monsterdebug",
     "debugsounds",
@@ -964,6 +966,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["disconnect"], "<src> <out> <tgt> <in>"),
     ]),
     (Some("Monsters"), None, &[
+        (&["botbrains"], "- What the bots of a game have learned: opens or closes the window"),
         (&["botdebug"], "[on|off] - Floating live decisions: overview and one tab per bot"),
         (&["monsterdebug"], "[on|off] - Floating Monster Debug window: overview, inspector, perception, combat, patrol (F7 in play)"),
         (&["debugsounds"], "[on|off] - Play: draw each noise as a fading disc on the floor, as far as monsters can hear it and cut by walls; no argument switches it"),

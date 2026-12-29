@@ -346,6 +346,7 @@ impl App {
             "sg" => self.cmd_spatial_grid(),
             "hitboxes" => self.cmd_hitboxes(a),
             "monsterdebug" => self.cmd_monster_debug(a),
+            "botbrains" => self.toggle_bot_brains(),
             "botdebug" => self.cmd_bot_debug(a),
             "ss" => {
                 if self.require_play("ss") {

@@ -249,8 +249,8 @@ mod tests {
                     assert!(!middle || v.color == Color32::TRANSPARENT, "{:?}", v.pos);
                 }
             }
-            let corner = nets[1].1.vertices[0].color.r() as u32 + nets[2].1.vertices[0].color.r() as u32;
-            assert!(corner > 60, "{corner}");
+            let corner: u32 = nets[1..].iter().map(|n| u32::from(n.1.vertices[0].color.r())).sum();
+            assert!(corner > 150, "{corner}");
         }
     }
 }

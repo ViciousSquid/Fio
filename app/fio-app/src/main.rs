@@ -433,7 +433,7 @@ pub(crate) struct App {
     pub(crate) kiosk: kiosk::Kiosk,
     /// Monster Debug and Bot Debug (`ai_debug_ui.rs`).
     pub(crate) ai_debug: ai_debug_ui::AiDebug,
-    /// Debug > Bot Brains (`minds_ui.rs`).
+    /// Bot Brains, the console's `botbrains` (`minds_ui.rs`).
     pub(crate) brains: minds_ui::BotBrains,
     /// The Inspect windows (`inspect_ui.rs`).
     pub(crate) inspectors: inspect_ui::Inspectors,

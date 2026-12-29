@@ -100,7 +100,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Gravity in the Navigation bar** shows the nodes for one way at a time. Example: choose **Up** for those on the ceiling. [Gravity volumes](https://github.com/ViciousSquid/Fio/wiki/Navigation#gravity-volumes)
 - **A game's own menu on Escape.** Tick **Escape opens it** on a GUI that is on the player's screen. Shift+Escape always opens Fio's pause menu. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen)
 - **Fio's pause menu names the game.** While a game with a menu of its own is played, the pause menu has a button with its name that opens that menu. Example: **Multiplayer**.
-- **Bot Brains.** **Debug > Bot Brains** shows what a game's bots have learned, as charts, as a map of the arena and as JSON. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#look-inside-bot-brains)
+- **Bot Brains.** The console command `botbrains` shows what a game's bots have learned, as charts, as a map of the arena and as JSON. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#look-inside-bot-brains)
 - **NavMesh in the Scene Hierarchy.** Each navigation mesh of the map has a row there. Double click one to edit it. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
 - **Strays from its route**, a new Monster setting: how much it wanders off its navigation route. Example: 50 for a guard that should not walk like a train. Off (0) by default.
 - **A held prop goes with you to the next map.** It is the same object, with the same UUID, still in your hands. Example: carry a battery from one map to a machine in the next. The map you took it from has it only once, also when you bring it back.

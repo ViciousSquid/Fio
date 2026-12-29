@@ -4019,7 +4019,7 @@ says of what is learned together. Ideas from Quake III's bots only from a paper 
   the tick), and every five seconds what the inventory has is what it knows. The book is JSON, `{"about", "minds"}`.
 - What a team shares is in the LogicStates `Red knows` and `Blue knows` (`thief`, `friend`, `own`, `theirs`: `x y z tick`).
 - Practice: `before_hit` lets a share of the shots meet, and none before it has reacted; `pace` and `strays` do the rest.
-- **Debug > Bot Brains** (`minds.rs` reads, `minds_ui.rs` draws): any game whose `remember`ed text has `minds`. `persistence` keeps such a text.
+- **Bot Brains** (the console's `botbrains`; no longer in the menu since 2026-12-29, owner; `minds.rs` reads, `minds_ui.rs` draws): any game whose `remember`ed text has `minds`. `persistence` keeps such a text.
 - Measured, ten minutes an arena: 47 to 111 deaths against 110 to 199 before. They no longer know where everybody is, so they meet less.
   In ten minutes of Crossfire the side that had 100 hours of practice won 113 to 52.
 - Found on the way: a pickup's `OnCollected` named the pickup as activator when a player took it (PARITY.md, "Monsters and pickups").
