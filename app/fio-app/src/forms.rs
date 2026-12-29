@@ -2209,41 +2209,7 @@ const CABLE: &[Field] = &[
         label: "Appearance",
         items: LOOKS,
         default: cables::CABLE,
-        tip: "A cable, flags that hang from it, or a string of glowing bulbs.\nThey follow it however it sags.",
-    },
-    Field::When {
-        cond: Cond::Is(cables::LOOK, cables::FESTOON, cables::CABLE),
-        fields: &[
-            Field::Choice {
-                key: cables::BULBS,
-                label: "Bulbs",
-                items: BULBS,
-                default: "warm",
-                tip: "Warm white, or red, amber, green and blue in turn. They always glow.",
-            },
-            Field::Check {
-                key: cables::GIVES_LIGHT,
-                label: "Gives light",
-                default: false,
-                invert: false,
-                tip: "The bulbs light what is round them. One soft light stands for\nabout eleven bulbs, without shadows, so a long string costs little.",
-            },
-            Field::When {
-                cond: Cond::On(cables::GIVES_LIGHT, false),
-                fields: &[Field::Spin {
-                    key: cables::STRENGTH,
-                    label: "Strength",
-                    min: 0.0,
-                    max: 10.0,
-                    step: 0.1,
-                    decimals: 1,
-                    suffix: "",
-                    default: 1.0,
-                    store: Store::Float,
-                    tip: "How brightly it lights its surroundings",
-                }],
-            },
-        ],
+        tip: "A cable, or flags that hang from it and follow it however it sags.",
     },
     Field::When {
         cond: Cond::Is(cables::LOOK, cables::BUNTING, cables::CABLE),
@@ -2300,12 +2266,7 @@ const CABLE: &[Field] = &[
     },
 ];
 
-const LOOKS: &[(&str, &str)] = &[
-    ("Cable", cables::CABLE),
-    ("Bunting", cables::BUNTING),
-    ("Festoon", cables::FESTOON),
-];
-const BULBS: &[(&str, &str)] = &[("Warm white", "warm"), ("Coloured", cables::COLOURED)];
+const LOOKS: &[(&str, &str)] = &[("Cable", cables::CABLE), ("Bunting", cables::BUNTING)];
 const FLAGS: &[(&str, &str)] = &[
     ("Orange/Green", "orange_green"),
     ("Vintage", cables::VINTAGE),
@@ -6124,14 +6085,6 @@ mod tests {
         set(&mut b, cables::LOOK, s(cables::BUNTING)).unwrap();
         let flags = [cables::LINK, cables::TENSION, cables::SWAY, cables::LOOK, cables::FLAGS];
         assert_eq!(of(&b), flags);
-        // A festoon is a cable with bulbs, which may give light.
-        set(&mut b, cables::LOOK, s(cables::FESTOON)).unwrap();
-        let mut bulbs = all.to_vec();
-        bulbs.splice(4..4, [cables::BULBS, cables::GIVES_LIGHT]);
-        assert_eq!(of(&b), bulbs);
-        set(&mut b, cables::GIVES_LIGHT, Value::Bool(true)).unwrap();
-        bulbs.insert(6, cables::STRENGTH);
-        assert_eq!(of(&b), bulbs);
         set(&mut b, cables::LINK, s("path")).unwrap();
         assert_eq!(of(&b), [cables::LINK]);
     }
