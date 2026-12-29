@@ -735,6 +735,69 @@ fn what_moves_is_drawn_over_the_suns_standing_map() {
     assert!((1..=3).contains(&again), "{few:?}");
 }
 
+/// The same of a lamp: once a fan has turned in its light, the parts of its
+/// map the fan is in are the standing map's copy with the fan drawn over,
+/// and the picture is the one of all that shows there drawn afresh, to the
+/// byte (`FIO_SHADOW_SPLIT=0`).
+#[test]
+fn what_moves_is_drawn_over_a_lamps_standing_map() {
+    use fio_json::Value;
+    let made = |brushes: &mut Vec<Value>, things: &mut Vec<Value>| {
+        // (No ceiling, to see in from above.)
+        let high = |b: &Value| match b.get("pos") {
+            Some(Value::Array(p)) => p.get(1).and_then(Value::as_f64),
+            _ => None,
+        };
+        brushes.retain(|b| high(b) != Some(280.0));
+        for b in [
+            r#"{"name":"fan","pos":[-64,-150,64],"size":[420,20,40],"is_mover":true,"start_on":true,"rotate":true,"rot_axis":[0,1,0],"speed":40.0,"distance":0.0}"#,
+            r#"{"name":"post","pos":[150,-200,300],"size":[40,208,40]}"#,
+        ] {
+            brushes.push(fio_json::parse(b).unwrap());
+        }
+        let drum = |name: &str, kind: &str, pos: &str, more: &str| {
+            let t = format!(
+                r#"{{"type":"{kind}","pos":{pos},"properties":{{"name":"{name}","id":"{name}","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","no_collision":false{more}}}}}"#
+            );
+            fio_json::parse(&t).unwrap()
+        };
+        things.push(drum("stands", "prop", "[-250,-304,250]", ""));
+        let falls = r#","physics_enabled":true,"gravity":true,"mass":190.0"#;
+        things.push(drum("falls", "prop_physics", "[150,100,-150]", falls));
+    };
+    // The pictures of 40 ticks, and what was drawn into the lamps' maps for
+    // each: triangles of brushes, and models.
+    let run = |tag: &str, split: bool| {
+        let mut a = played(tag, Lighting::Full, made)?;
+        let view = crate::frame_camera(&a.scene).0;
+        a.gfx.as_mut().unwrap().shadows.split = split;
+        frame(&mut a, &[ViewJob::D3(view)]);
+        let (mut pictures, mut drawn) = (Vec::new(), Vec::new());
+        for _ in 0..40 {
+            let s = a.session.as_mut().unwrap();
+            s.step(&mut a.ed.world, &Default::default());
+            frame(&mut a, &[ViewJob::D3(view)]);
+            let g = a.gfx.as_ref().unwrap();
+            pictures.push(g.read_target(0).unwrap().rgba);
+            drawn.push(g.shadows.drawn_last);
+        }
+        Some((pictures, drawn))
+    };
+    let Some((parts, few)) = run("lamp-parts", true) else {
+        return;
+    };
+    let (whole, all) = run("lamp-whole", false).unwrap();
+    assert!(parts[4] != parts[34], "something moves in the picture");
+    for (i, (a, b)) in parts.iter().zip(&whole).enumerate() {
+        assert!(a == b, "the picture after {} ticks", i + 1);
+    }
+    // The fan's triangles in each part it is in, against those of every
+    // brush that shows there; and no model that stands.
+    let (few, all) = (few[39], all[39]);
+    assert!(all.0 >= 100 && all.1 >= 1, "{all:?}");
+    assert!(few.0 > 0 && few.0 * 3 <= all.0 && few.1 < all.1, "{few:?} of {all:?}");
+}
+
 /// What a frame costs on this card while things move under the sun: the
 /// standing map against the one map drawn whole, turn about. `cargo test
 /// --release -p fio-app --bin fio-app standing_map -- --include-ignored

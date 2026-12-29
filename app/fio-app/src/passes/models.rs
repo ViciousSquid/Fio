@@ -1153,6 +1153,9 @@ impl ScenePass for Models {
                         turn: self.turns[i as usize],
                         run: r as u32,
                         instance: i,
+                        restless: self
+                            .sun_restless
+                            .contains_key(&self.sun_rows[i as usize]),
                     });
                 }
             }

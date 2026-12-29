@@ -4225,7 +4225,7 @@ what that costs on a chip):
   a frame** for one model that moved somewhere. By the owner's own measure on the Mac (a million triangles of a lamp's map are some 10 ms)
   that is most of a frame. The Atrium: 80 of 240 frames, 131,864 each.
 - The lamps' maps in the arenas with a fan (CTF_Tunnel, DM_Fan): a part of a face every frame, 14,000 to 38,000 triangles and 20 to 33
-  models, because the fan's blades turn in the nearest lamp's light. Not mended: see below.
+  models, because the fan's blades turn in the nearest lamp's light. Mended after the sun's (owner: "this is now priority"): below.
 
 **The sun's map is its standing map and what moves** (`passes/sun_map.rs`, `passes/models.rs`, `gfx.rs` `draw_3d`; Python's
 `_env_split_casters` kept the standing casters apart too, and PARITY.md listed the one map as a deviation):
@@ -4248,6 +4248,39 @@ the first time). The walk's last picture is the same file to the byte, old progr
 and its last picture is the same too.
 Not timed on the Mac. Test: `what_moves_is_drawn_over_the_suns_standing_map` (30 pictures the same to the byte with
 `FIO_SUN_WHOLE` and without, a fan that turns and a drum that falls).
+
+**A lamp's map has a standing map too** (`passes/shadows.rs` `Still` and `Kind`, `shadow_maps.rs` `Drawn::follow_each`,
+`LampCaster::restless`; owner, of the fan arenas' 14,000 to 38,000 triangles a frame: "this is now priority"):
+
+- A part of a face was drawn again with *all* that shows there: the fan's blades, and every brush and model behind them. Now a lamp in
+  whose light something has moved has a standing map of its own, with all it holds but the restless. A part of a face is that map's copy
+  (the same triangle as the sun's, depth for depth) with the restless drawn over it: the fan costs its blades.
+- A lamp gets its standing map when something moves in its reach and its map holds something restless. It is made a face at a time,
+  when a part of that face is first drawn again, within the two whole faces a frame that lamps may draw. Until a face has its own, its
+  parts are drawn with all that shows, as before.
+- The standing map is drawn again, in parts, where a thing moves for the first time, comes or goes. A brush that has moved is restless
+  for good (the sun's map forgets after 600 frames; here one that rests costs its own triangles only when something else moves by it).
+  A model is restless as it is for the sun (`sun_restless`: it is kept with or without a sun).
+- Not for a lamp that follows the sun, nor one whose map is being made, nor a map wider than 2,048, nor with `FIO_SHADOW_WHOLE=1`.
+- Memory: six faces more for that lamp, as long as it has the slot: 1.6 MB at 256, 6 MB at 512, 25 MB at 1,024, 100 MB at 2,048. A lamp
+  in whose light nothing moves has none.
+- `FIO_SHADOW_SPLIT=0` draws as before, to compare. `FIO_SHADOW_TELL=1` says how many parts were of each kind.
+
+The same walks of 240 views, triangles and models drawn into the lamps' maps in a view that drew any (the median; `FIO_SHADOW_SPLIT=0` is
+before):
+
+| | Before | Now |
+|---|---|---|
+| CTF_Tunnel, Low | 19,175 and 28 models | 274 and none |
+| CTF_Tunnel, Medium | 20,030 and 33 models | 262 and none |
+| DM_Fan, Low | 38,667 and 24 models | 504 and none |
+| DM_Fan, Medium | 37,467 and 20 models | 504 and none |
+
+Over all 240 views, with the standing maps' own drawing counted in: CTF_Tunnel 14,067 a view to 549 (Low) and 19,922 to 653 (Medium),
+DM_Fan 38,670 to 831 (Low) and 37,484 to 816 (Medium). A standing map was drawn in 5 views of CTF_Tunnel's walk and 3 of DM_Fan's. The last picture of each walk
+is the same file to the byte, with the switch and without. The texels touched are as many as before (a copy where there was a wipe).
+Not timed on the Mac. Test: `what_moves_is_drawn_over_a_lamps_standing_map` (40 pictures the same to the byte with `FIO_SHADOW_SPLIT=0`
+and without, a fan that turns and a drum that falls; a third of the triangles at most).
 
 **A tick in the arenas** (`multiplayer_cost_tests.rs` `what_a_match_costs`, ignored: `FIO_COST_MAPS`, `FIO_COST_SECONDS`, `FIO_COST_BOTS`;
 a match of 60 seconds with 8 bots, the release profile, at `b3c72a77`; ms, a tick has 16.7):
@@ -4281,9 +4314,8 @@ a test's stand-in, so no code was ever found outside a test. It is `stun.l.googl
 
 **Found, not mended:**
 
-- *The lamps' maps and a fan.* A standing map for each lamp, as the sun now has, would take the fan arenas' 14,000 to 38,000 triangles a
-  frame down to the blades'. It doubles a lamp's memory and goes through all of `draw_maps`' parts; by the Mac's measure it is under half
-  a millisecond a frame, so it was left.
+- *The lamps' restless brushes are never forgotten* (`Shadows::restless`): a brush dragged once in the editor is drawn over the copy
+  whenever something else moves by it. Its own triangles; the list is emptied with the program.
 - *Two players on one screen* (read, not run): each view sets `shadows.eye` and picks its own lamps, so with more lamps than slots the
   two views may take each other's maps every frame (`gfx.rs`, `Picked::update_by`).
 - *The light grid* (1.18 MB) is made and sent again in every frame in which a light's reach changes (`gfx.rs`, `build_again`).

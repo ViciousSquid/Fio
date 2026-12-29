@@ -1090,6 +1090,9 @@ impl CasterPool {
     }
 }
 
+/// A box in the world: its low and high corner.
+pub type Box3 = ([f32; 3], [f32; 3]);
+
 /// What a light's map was drawn from: the light, its map size and its
 /// casters with their stamps and bounds (the bounds say which faces a
 /// change reaches).
@@ -1142,8 +1145,24 @@ impl Drawn {
         moved: &[Moved],
         l: &ShadowLight,
     ) -> Vec<([f32; 3], [f32; 3])> {
-        let at = l.pos.map(f64::from);
         let mut boxes = Vec::new();
+        self.follow_each(pool, moved, l, |_, was, now| {
+            boxes.extend(was);
+            boxes.extend(now);
+        });
+        boxes
+    }
+
+    /// [`Drawn::follow_boxes`], caster by caster: where each was (if the map
+    /// held it) and where it is (if it holds it now).
+    pub fn follow_each(
+        &mut self,
+        pool: &CasterPool,
+        moved: &[Moved],
+        l: &ShadowLight,
+        mut each: impl FnMut(CasterKey, Option<Box3>, Option<Box3>),
+    ) {
+        let at = l.pos.map(f64::from);
         pool.looked.set(pool.looked.get() + moved.len());
         for m in moved {
             let held = self.casters.binary_search_by_key(&m.key, |c| c.0);
@@ -1156,22 +1175,21 @@ impl Drawn {
             self.shadows += u32::from(now.is_some_and(|e| casts(e.lo, e.hi, l)));
             match (held, now) {
                 (Ok(i), Some(e)) if self.casters[i].1 != e.stamp => {
-                    boxes.push((self.casters[i].2, self.casters[i].3));
-                    boxes.push((e.lo, e.hi));
+                    let was = (self.casters[i].2, self.casters[i].3);
+                    each(m.key, Some(was), Some((e.lo, e.hi)));
                     self.casters[i] = (m.key, e.stamp, e.lo, e.hi);
                 }
                 (Ok(i), None) => {
                     let c = self.casters.remove(i);
-                    boxes.push((c.2, c.3));
+                    each(m.key, Some((c.2, c.3)), None);
                 }
                 (Err(i), Some(e)) => {
-                    boxes.push((e.lo, e.hi));
+                    each(m.key, None, Some((e.lo, e.hi)));
                     self.casters.insert(i, (m.key, e.stamp, e.lo, e.hi));
                 }
                 _ => {}
             }
         }
-        boxes
     }
 
     pub fn of(pool: &CasterPool, l: &ShadowLight, size: u32, keys: &[CasterKey]) -> Drawn {

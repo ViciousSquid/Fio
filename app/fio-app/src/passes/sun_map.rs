@@ -136,6 +136,64 @@ impl Default for Others {
     }
 }
 
+/// What copies a depth map into another of its size, depth for depth, where
+/// the scissor lets it: the pipeline, and the layout of its one group (the
+/// map copied from). The lamps' standing maps are copied by it too.
+pub(super) fn depth_copy(
+    device: &crate::later::Device,
+) -> (crate::later::RenderPipeline, wgpu::BindGroupLayout) {
+    let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("sun depth copy"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }],
+    });
+    let copy_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("sun depth copy"),
+        source: wgpu::ShaderSource::Wgsl(COPY_SHADER.into()),
+    });
+    let copy_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("sun depth copy"),
+        bind_group_layouts: &[Some(&copy_layout)],
+        immediate_size: 0,
+    });
+    let copy_pipe = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+        label: Some("sun depth copy"),
+        layout: Some(&copy_pl),
+        vertex: crate::later::VertexState {
+            module: &copy_module,
+            entry_point: Some("sun_copy_vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(crate::later::FragmentState {
+            module: &copy_module,
+            entry_point: Some("sun_copy_fs"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    (copy_pipe, copy_layout)
+}
+
 /// `0..end` without `gone` (in order, apart).
 fn but(end: u32, gone: &[Range<u32>]) -> Vec<Range<u32>> {
     let mut out = Vec::with_capacity(gone.len() + 1);
@@ -486,55 +544,7 @@ impl SunMap {
             multiview_mask: None,
             cache: None,
         });
-        let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("sun depth copy"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
-        let copy_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("sun depth copy"),
-            source: wgpu::ShaderSource::Wgsl(COPY_SHADER.into()),
-        });
-        let copy_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sun depth copy"),
-            bind_group_layouts: &[Some(&copy_layout)],
-            immediate_size: 0,
-        });
-        let copy_pipe = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-            label: Some("sun depth copy"),
-            layout: Some(&copy_pl),
-            vertex: crate::later::VertexState {
-                module: &copy_module,
-                entry_point: Some("sun_copy_vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(crate::later::FragmentState {
-                module: &copy_module,
-                entry_point: Some("sun_copy_fs"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let (copy_pipe, copy_layout) = depth_copy(device);
         let (ubuf, bind) = matrix_of(device, &layout);
         let (tex, view) = depth_tex(device, 1);
         SunMap {
