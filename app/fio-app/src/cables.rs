@@ -36,8 +36,8 @@ pub const COLOURED: &str = "coloured";
 /// Whether they light what is round them ([`light`]), and how brightly.
 pub const GIVES_LIGHT: &str = "cable_light";
 pub const STRENGTH: &str = "cable_light_strength";
-/// What makes them glow: its material map is all emission. The glass is
-/// white; a bulb's colour is its corners'.
+/// Their glass, a column for each of [`GLASSES`]. It glows: its material map
+/// is all emission.
 pub const GLASS: &str = "festoon_glass.png";
 
 pub const DEFAULT_THICKNESS: f64 = 2.0;
@@ -77,13 +77,22 @@ pub enum Bulbs {
 }
 
 impl Bulbs {
-    fn colour(self, i: usize) -> [f32; 3] {
+    /// Which of [`GLASSES`] the `i`th is.
+    fn glass(self, i: usize) -> usize {
         match self {
-            Bulbs::Warm => [1.0, 0.72, 0.36],
-            Bulbs::Coloured => [[1.0, 0.16, 0.1], [1.0, 0.66, 0.1], [0.2, 0.95, 0.25], [0.2, 0.42, 1.0]][i % 4],
+            Bulbs::Warm => 0,
+            Bulbs::Coloured => 1 + i % 4,
         }
     }
+
+    fn colour(self, i: usize) -> [f32; 3] {
+        GLASSES[self.glass(i)]
+    }
 }
+
+/// Warm white, red, amber, green, blue: the columns of [`GLASS`].
+const GLASSES: [[f32; 3]; 5] =
+    [[1.0, 0.72, 0.36], [1.0, 0.16, 0.1], [1.0, 0.66, 0.1], [0.2, 0.95, 0.25], [0.2, 0.42, 1.0]];
 
 /// What a PathNode says of its cable.
 #[derive(Clone, Debug, PartialEq)]
@@ -497,9 +506,11 @@ pub fn bulbs(
     for (i, at) in bulb_spots(a, b, deep).into_iter().enumerate() {
         let parts = [
             (&SOCKET[..], c.colour, FACE_CABLE, 0),
-            (&BULB[..], kind.colour(i), FACE_FLAGS, glass),
+            // (A mesh has one colour and white: theirs is in the picture.)
+            (&BULB[..], [1.0; 3], FACE_FLAGS, glass),
         ];
         let top = at.y - c.thickness / 2.0;
+        let column = (kind.glass(i) as f32 + 0.5) / GLASSES.len() as f32;
         for (rings, [red, green, blue], face, layer) in parts {
             let first = verts.len() as u32;
             for (k, &(down, wide)) in rings.iter().enumerate() {
@@ -523,7 +534,7 @@ pub fn bulbs(
                         green,
                         blue,
                         face,
-                        side as f32 / BULB_SIDES as f32,
+                        column,
                         k as f32 / (rings.len() - 1) as f32,
                         layer as f32,
                         axes[0],
@@ -946,6 +957,7 @@ mod tests {
             let (mut v, mut i) = (Vec::new(), Vec::new());
             bulbs((a, b), deep, &glows, 7, &mut v, &mut i);
             assert!(i.len() / 3 <= 80 * spots.len());
+            crate::mesh_table::Mesh::new(&v, &i); // (One colour and white.)
             let at = |k: u32, n: usize| DVec3::from_array([0, 1, 2].map(|j| f64::from(v[k as usize][n + j])));
             for t in i.chunks(3) {
                 let [p, q, r] = [at(t[0], 0), at(t[1], 0), at(t[2], 0)];
@@ -959,10 +971,9 @@ mod tests {
                 ids: ["a".into(), "b".into()],
                 parked: false,
             };
-            let mut taut = shines.clone();
-            taut.length = Some(long);
             assert!(light(&hung(&glows)).is_empty());
-            let lights = light(&hung(&taut));
+            let lights = light(&hung(&shines));
+            let spots = bulb_spots(a, b, shines.deep(a, b));
             assert_eq!(lights.len(), (spots.len() as f64 * 40.0 / 450.0).ceil() as usize);
             for p in &spots {
                 let inside = |(l, _): &(crate::scene::LightRow, f32)| {

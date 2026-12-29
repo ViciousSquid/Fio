@@ -2862,7 +2862,7 @@ fed8c4cb assets/textures/elevator_door_steel.png
 5a54eb8a assets/textures/elevator_door_steel_m.webp
 465043b5 assets/textures/elevator_door_steel_n.webp
 c275428f assets/textures/festoon_glass.mat.json
-c79c0b2e assets/textures/festoon_glass.png
+e5df77ca assets/textures/festoon_glass.png
 a265c1c2 assets/textures/festoon_glass_m.webp
 19bad3b6 assets/textures/festoon_glass_n.webp
 a975c9ca assets/textures/foundry/boiler.mat.json
