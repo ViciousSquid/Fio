@@ -143,7 +143,7 @@ Med health is the Health of before: it has only a new name, and old maps need no
 
 Over the maximum you lose 1 health a second until you are back at it. That begins 1 second after the last Sml health you took. Example: you have 98 and take two Sml health: 108, and 8 seconds later 100. Damage counts as always.
 
-**Put several Sml health near each other and they do a Mexican wave.** They find each other when play starts: 160 units from one to the next is near enough. Each rises in turn, from the farthest to the nearest as you see them, every 2 seconds. Taking one does not put the others out of time. One that lies alone keeps still. Only the picture rises: they are picked up where they lie.
+**Put several Sml health near each other and they do a Mexican wave.** They find each other when play starts: 160 units from one to the next is near enough. Each rises in turn, from the farthest to the nearest as you see them, every 2 seconds. Taking one does not put the others out of time. One that lies alone bobs up and down gently. Only the picture rises: they are picked up where they lie.
 
 Both come back in the same way: tick **Respawns**, 20 seconds unless you say otherwise. A Monster that **Collects health** takes Sml health it walks over also when it is whole, up to 1.2 times what it began with. It goes looking only for Med health.
 

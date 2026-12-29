@@ -14,7 +14,7 @@ overtaken since: PARITY.md has where each part stands.**
 and is what it was. 5 health, up to 1.2 times the maximum (`players::OVER_MAX`), and over the maximum 1 a second goes, from 1 s
 after the last (`Vitals::run_down`; of monsters `Pickups::over`, those that collect health). Saved: `over_left` of each player,
 `over_health` of monsters. It is no hit: no damage number. Those within 160 of each other do a Mexican wave towards
-the viewer (`fio-app/src/health_wave.rs`, `PickupRow::waves`): the picture only. Med health is left while one is over the maximum. Multiplayer's bots
+the viewer (`fio-app/src/health_wave.rs`, `PickupRow::waves`), one alone bobs: the picture only. Med health is left while one is over the maximum. Multiplayer's bots
 take it in passing (`Kind::Small`). Tests: `engine/fio-sim/tests/sml_health.rs`. No map has any yet.
 
 **The folders were moved (2026-12-24).** What was in `fio-rs/` is at the top of the repository now: `fio-rs/crates/*` in

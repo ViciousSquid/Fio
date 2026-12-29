@@ -1,6 +1,6 @@
 //! The Mexican wave of Sml health (owner, 2026-12-29): those lying near each
 //! other find each other as play starts, and rise one after the other, from the
-//! farthest to the nearest as the player sees them. One alone lies still.
+//! farthest to the nearest as the player sees them. One alone bobs gently.
 //! Only the picture rises; what is picked up stays where it is.
 
 use std::collections::BTreeMap;
@@ -13,6 +13,9 @@ const HIGH: f64 = 16.0;
 const RISES: f64 = 0.55;
 const AFTER: f64 = 0.14;
 const EVERY: f64 = 2.0;
+/// One alone: how high it bobs and how long that takes.
+const BOBS: f64 = 7.0;
+const BOB: f64 = 2.6;
 /// So far to the side of a group's middle its wave has turned round whole.
 const TURNS: f64 = 96.0;
 
@@ -123,7 +126,9 @@ impl Waves {
             return 0.0;
         };
         let Some(along) = p.along else {
-            return 0.0;
+            // (Two far from each other not at the same time.)
+            let t = clock / BOB + (p.at[0] + p.at[2]) / 700.0;
+            return BOBS * (0.5 - 0.5 * (std::f64::consts::TAU * t).cos());
         };
         let length = dot(along, along).sqrt();
         // Which end the player is at: 1 the far one of the line, -1 the near.
@@ -191,14 +196,19 @@ mod tests {
     }
 
     /// Taking one changes nothing for the others, nor does its coming back;
-    /// one alone lies still, and two groups do not mind each other.
+    /// one alone bobs, softly and all the time.
     #[test]
     fn who_is_left_keeps_time() {
         let eye = [900.0, 60.0, 0.0];
         let mut w = row_of(5);
         assert!(w.put(9, [5000.0, 20.0, 0.0]));
         w.find();
-        assert!((0..120).all(|i| w.rise(9, f64::from(i) / 60.0, eye) == 0.0));
+        let bob: Vec<f64> = (0..160)
+            .map(|i| w.rise(9, f64::from(i) / 60.0, eye))
+            .collect();
+        assert!(bob.windows(2).all(|w| (w[1] - w[0]).abs() < 0.2));
+        assert!(bob.iter().all(|&up| (0.0..=BOBS).contains(&up)));
+        assert!(bob.iter().any(|&up| up > 0.99 * BOBS) && bob.iter().any(|&up| up < 0.1));
         let was = tops(&w, &[0, 1, 3, 4], eye);
         assert!(!w.put(2, [120.0, 20.0, 0.0]));
         w.forget(2);
