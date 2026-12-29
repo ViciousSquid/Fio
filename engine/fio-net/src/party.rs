@@ -522,9 +522,8 @@ impl Party {
         self.shown.code_is = CodeIs::Finding;
         let (tell, turn) = (self.words.0.clone(), self.turn);
         std::thread::spawn(move || {
-            let (host, port) = stun::SERVER
-                .split_once(':')
-                .unwrap_or((stun::SERVER, "3478"));
+            let server = stun::server();
+            let (host, port) = server.split_once(':').unwrap_or((&server, "3478"));
             let _ = tell.send(Word::Server(
                 turn,
                 find(host, port.parse().unwrap_or(3478)).ok(),

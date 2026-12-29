@@ -4,8 +4,23 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 
 const COOKIE: u32 = 0x2112_A442;
 pub type Asked = [u8; 12];
-/// Whom to ask if the settings name nobody else.
-pub const SERVER: &str = "127.0.0.1:34780";
+/// Whom to ask: a public server that says nothing but the address it was
+/// asked from (wiki, Networking).
+pub const SERVER: &str = "stun.l.google.com:19302";
+
+static ASKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Ask `server` from now on, and not [`SERVER`]: a test asks nobody on the
+/// Internet.
+pub fn ask(server: &str) {
+    *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(server.to_string());
+}
+
+/// Whom this program asks.
+pub fn server() -> String {
+    let asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    asked.clone().unwrap_or_else(|| SERVER.to_string())
+}
 
 pub fn question(id: Asked) -> Vec<u8> {
     let mut out = vec![0, 1, 0, 0];

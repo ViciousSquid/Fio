@@ -7,6 +7,9 @@ mod udp;
 mod upnp;
 
 pub use party::{CodeIs, Do, Event, Found, Machine, Mine, Played, Same, Shown, Stage, Thing, MOST};
+/// Whom this program asks for its address on the Internet from now on, in
+/// place of the public server: for tests, which ask nobody out there.
+pub use stun::ask as ask_for_addresses;
 
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};

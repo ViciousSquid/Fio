@@ -2526,6 +2526,8 @@ pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
 /// in `root`. No renderer: what is drawn is not looked at.
 #[cfg(test)]
 pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
+    // (No test asks a server on the Internet for this machine's address.)
+    fio_net::ask_for_addresses("127.0.0.1:34780");
     let scene = Scene::new();
     let settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
     let cam = Camera {
