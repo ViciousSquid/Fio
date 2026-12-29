@@ -8,8 +8,3 @@ CTF_Crystal_B B_southeast -560,-6,420,191,22 southeast
 CTF_Crystal_B B_out -2000,185,600,170,-8 out
 CTF_Crystal_B B_balcony 1940,474,380,75,-14 balcony
 CTF_Crystal_B B_air -1900,1500,3300,-62,-24 air
-CTF_Crystal_C C_middle 330,-6,60,186,14 middle
-CTF_Crystal_C C_southeast -560,-6,420,191,22 southeast
-CTF_Crystal_C C_out -2000,185,600,170,-8 out
-CTF_Crystal_C C_balcony 1940,474,380,75,-14 balcony
-CTF_Crystal_C C_air -1900,1500,3300,-62,-24 air
