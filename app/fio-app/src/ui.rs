@@ -932,6 +932,7 @@ impl App {
 
     pub(crate) fn after_load(&mut self) {
         self.grey.hurry(std::time::Instant::now());
+        self.net.same.opened();
         self.ui.generated = None;
         self.game_code.made_by = None;
         self.stores = Default::default();

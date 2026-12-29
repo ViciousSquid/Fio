@@ -183,6 +183,7 @@ mod nav_watch;
 mod nav_watch_tests;
 #[cfg(test)]
 mod nav_ui_tests;
+mod net_same;
 mod net_ui;
 mod no_window;
 #[cfg(test)]
@@ -1068,6 +1069,7 @@ impl App {
             self.freelook = false;
             self.rmb_look = false;
             self.keep_work_from_code();
+            self.net_play_begins();
             // Every file the world and the engine name, looked for now: some
             // are asked for only later (a weapon-switch sound).
             self.scan_missing_files();

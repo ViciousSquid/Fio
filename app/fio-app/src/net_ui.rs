@@ -59,6 +59,8 @@ pub(crate) struct NetWin {
     always: bool,
     /// The package allowed for this run of Fio.
     allowed: Option<std::path::PathBuf>,
+    /// Whether all have the same map (`net_same.rs`).
+    pub same: crate::net_same::NetSame,
 }
 
 fn field(ui: &mut Ui, text: &mut String, hint: &str, wide: f32) -> egui::Response {
@@ -207,7 +209,7 @@ impl App {
         self.save_net("internet", if on { "True" } else { "False" });
     }
 
-    fn net_act(&mut self, what: Do) {
+    pub(crate) fn net_act(&mut self, what: Do) {
         let version = fio_app::user_paths::version();
         let version = version.trim_start_matches("version ");
         self.net.net.get_or_insert_with(|| Net::new(version)).act(what);
@@ -242,7 +244,7 @@ impl App {
     }
 
     /// What it is at now, not a frame ago.
-    fn net_stage(&self) -> Stage {
+    pub(crate) fn net_stage(&self) -> Stage {
         self.net.net.as_ref().map_or(Stage::Off, |n| n.shown().stage)
     }
 
@@ -364,15 +366,24 @@ impl App {
                 Event::Came(id) => format!("{} is here", name(&self.net.shown, id)),
                 Event::Went(id) => format!("{} has left", name(&was, id)),
                 Event::In(_) => "Connected with the host".into(),
-                Event::Over(why) => why,
+                Event::Over(why) | Event::Refused(why) => why,
                 Event::Message(..) => continue,
+                Event::Wanted => {
+                    self.net_wanted();
+                    continue;
+                }
+                Event::Asked(n, this) => {
+                    self.net_asked(n, this);
+                    continue;
+                }
+                Event::All(same) => {
+                    self.net_all(same);
+                    continue;
+                }
             };
-            self.log("Info", format!("Networking: {line}"));
-            match self.playing() {
-                true => self.play_toast(line),
-                false => self.ui.status = line,
-            }
+            self.net_line(line);
         }
+        self.net_same_frame();
         if self.net.shown.stage != Stage::Off {
             // (Somebody may come while nothing else moves.)
             self.egui_ctx.request_repaint_after(std::time::Duration::from_millis(200));

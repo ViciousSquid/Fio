@@ -15,7 +15,7 @@ What holds in every match, with the numbers. The wiki has the same with how to p
 | The announcer counts | 4 seconds | |
 | Between two matches | 12 seconds | |
 
-Nothing hurts anybody before a match begins or after it ends.
+Nothing hurts anybody before a match begins or after it ends. On connected machines everybody must have the same version of the map and of Multiplayer.
 
 ### How it begins and ends
 

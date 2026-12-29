@@ -1,7 +1,7 @@
 //! Who plays together. One machine hosts: the others are connected with it
 //! and not with each other. The host lets in whoever types its friend code,
 //! whoever is of its own network, and whom it lets in by hand; only machines
-//! with the same Fio.
+//! with the same Fio, and the same of what it plays ([`Played`]).
 
 use crate::code::{self, at_home, Way};
 use crate::udp::{Endpoint, Heard, PeerId};
@@ -23,13 +23,56 @@ const NO_INTERNET_AFTER: f64 = 6.0;
 const LET_IN_FOR: f64 = 180.0;
 /// Until one who came must have said what it wants.
 const SAY_BY: f64 = 5.0;
+/// Until a machine must have said which map it has: that is read first.
+const ANSWER_BY: f64 = 20.0;
 const TELL_EVERY: f64 = 1.0;
 /// So many wrong codes in ten seconds, and none is looked at for a while.
 const WRONG: usize = 5;
 const NAME: usize = 24;
+/// The characters of a mark.
+const MARK: usize = 64;
+/// A map's or a game's name, and why somebody is not in.
+const LONG_NAME: usize = 120;
+const WHY: usize = 300;
 
 const CONTROL: u8 = b'c';
 const GAME: u8 = b'g';
+
+/// A map or a game package: its name, and the mark of what is in it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Thing {
+    pub name: String,
+    pub mark: String,
+}
+
+/// What a machine plays: a map, a game package, or a map in a game.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Played {
+    pub package: Option<Thing>,
+    pub map: Option<Thing>,
+}
+
+/// The marks of a machine's own of a [`Played`]; None: it has none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mine {
+    pub package: Option<String>,
+    pub map: Option<String>,
+}
+
+/// What somebody who comes must have the same of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Same {
+    /// Nothing is played that another could have.
+    #[default]
+    Nothing,
+    /// It is not marked yet: whoever comes waits, and [`Event::Wanted`] says
+    /// so.
+    Soon,
+    Known(Played),
+    /// It cannot be marked, and nobody is let in: why, for who comes; and
+    /// what the host has to do about it.
+    Cannot(String, String),
+}
 
 /// What the user, or the game, wants.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +98,13 @@ pub enum Do {
     Name(String),
     /// What is played here, for the others' lists.
     Playing(String),
+    /// What it is, for whoever comes from now on.
+    Same(Same),
+    /// That is to be played now: do all who are in have the same?
+    /// ([`Event::All`])
+    Ask(Played),
+    /// The answer to an [`Event::Asked`], with its number.
+    Answer(u32, Mine),
     /// To the host (from one who joined), or to one or all who joined.
     Send(Option<u8>, Vec<u8>),
 }
@@ -67,6 +117,15 @@ pub enum Event {
     /// This machine is in, as this one.
     In(u8),
     Over(String),
+    /// Somebody waits at the door for [`Do::Same`].
+    Wanted,
+    /// The host asks what this machine has of this.
+    Asked(u32, Played),
+    /// The answer to [`Do::Ask`].
+    All(bool),
+    /// Somebody has not the same as the host, in words for who reads them
+    /// here: the host, or that somebody, who is in all the same.
+    Refused(String),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -137,6 +196,77 @@ struct Member {
     peer: PeerId,
     id: u8,
     name: String,
+    /// What it had the same of when it was asked last.
+    has: Option<Played>,
+}
+
+/// One who came and is not in.
+struct Caller {
+    peer: PeerId,
+    /// It goes then.
+    until: f64,
+    /// It may come in, if it has the same: this is its name.
+    name: Option<String>,
+    /// It was told why not.
+    refused: bool,
+}
+
+/// All who are in are asked: those who have not answered, until when, and
+/// whether all others have the same.
+struct Asking {
+    left: Vec<PeerId>,
+    until: f64,
+    same: bool,
+}
+
+/// Why who said `mine` is not to play `this` with the host: for them, and
+/// for the host, who knows them as `who`.
+fn unlike(this: &Played, mine: &Mine, who: &str) -> Option<(String, String)> {
+    let all = [(&this.package, &mine.package), (&this.map, &mine.map)];
+    let (thing, own) = all
+        .into_iter()
+        .filter_map(|(t, own)| Some((t.as_ref()?, own)))
+        .find(|(t, own)| own.as_deref() != Some(&t.mark))?;
+    let name = &thing.name;
+    Some(match own {
+        Some(_) => (
+            format!("Your copy of '{name}' differs from the Host's and was refused"),
+            format!("{who}'s copy of '{name}' differs from yours and was refused"),
+        ),
+        None => (
+            format!("You do not have '{name}', which the Host is playing"),
+            format!("{who} does not have '{name}', which you are playing, and was refused"),
+        ),
+    })
+}
+
+/// The same for who has not answered.
+fn silent(this: &Played, who: &str) -> (String, String) {
+    let thing = this.map.as_ref().or(this.package.as_ref());
+    let name = thing.map_or("", |t| &t.name);
+    (
+        format!("Your machine did not say in time which '{name}' it has, and was refused"),
+        format!("{who}'s machine did not say in time which '{name}' it has, and was refused"),
+    )
+}
+
+fn thing_said(t: &Thing) -> Value {
+    object([("name", s(&t.name)), ("mark", s(&t.mark))])
+}
+
+fn thing_heard(v: Option<&Value>) -> Option<Thing> {
+    let Some(Value::Object(m)) = v else {
+        return None;
+    };
+    Some(Thing {
+        name: line(m.get("name"), LONG_NAME),
+        mark: line(m.get("mark"), MARK),
+    })
+}
+
+/// A mark as somebody says it: it is compared, and nothing else.
+fn mark_heard(v: Option<&Value>) -> Option<String> {
+    matches!(v, Some(Value::Str(_))).then(|| line(v, MARK))
 }
 
 /// What a helper thread found.
@@ -166,8 +296,15 @@ pub struct Party {
     told: f64,
     found: Vec<(f64, Found)>,
     members: Vec<Member>,
-    /// Came, and has not said what it wants; or is told why not, and goes.
-    door: Vec<(PeerId, f64)>,
+    /// Came, and has not said what it wants, or which map it has; or is told
+    /// why not, and goes.
+    door: Vec<Caller>,
+    /// What is played, and how often that was asked about.
+    same: Same,
+    question: u32,
+    asking: Option<Asking>,
+    /// What there is to tell besides.
+    news: Vec<Event>,
     let_in: Vec<(SocketAddrV4, f64)>,
     wrong: Vec<f64>,
     /// One who joins: the host, and the invitation of its code.
@@ -180,8 +317,14 @@ pub struct Party {
 }
 
 fn text(v: Option<&Value>) -> String {
+    line(v, NAME)
+}
+
+/// A text from another machine as it may be shown: of one line, and of
+/// `most` characters.
+fn line(v: Option<&Value>, most: usize) -> String {
     match v {
-        Some(Value::Str(s)) => named(s),
+        Some(Value::Str(s)) => short(s, most),
         _ => String::new(),
     }
 }
@@ -195,11 +338,12 @@ fn int(v: Option<&Value>) -> i64 {
 
 /// A name as it may be shown: of one line, and short.
 fn named(text: &str) -> String {
-    let clean: String = text
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(NAME)
-        .collect();
+    short(text, NAME)
+}
+
+fn short(text: &str, most: usize) -> String {
+    let clean = text.chars().filter(|c| !c.is_control());
+    let clean: String = clean.take(most).collect();
     clean.trim().to_string()
 }
 
@@ -275,6 +419,10 @@ impl Party {
             found: Vec::new(),
             members: Vec::new(),
             door: Vec::new(),
+            same: Same::Nothing,
+            question: 0,
+            asking: None,
+            news: Vec::new(),
             let_in: Vec::new(),
             wrong: Vec::new(),
             host: None,
@@ -308,7 +456,7 @@ impl Party {
                 .members
                 .iter()
                 .map(|m| m.peer)
-                .chain(self.door.iter().map(|d| d.0));
+                .chain(self.door.iter().map(|d| d.peer));
             let all: Vec<_> = all.chain(self.host.map(|h| h.0)).collect();
             all.into_iter().for_each(|p| e.drop(p));
         }
@@ -321,6 +469,8 @@ impl Party {
         self.found.clear();
         self.members.clear();
         self.door.clear();
+        self.asking = None;
+        self.news.clear();
         self.let_in.clear();
         self.shown = Shown::default();
     }
@@ -389,6 +539,24 @@ impl Party {
             Do::Playing(game) => {
                 self.playing = named(&game);
                 self.told = f64::MIN;
+            }
+            Do::Same(same) => self.plays(same, now),
+            Do::Ask(this) => {
+                self.plays(Same::Known(this.clone()), now);
+                self.ask_all(this, now);
+            }
+            Do::Answer(n, mine) => {
+                let mut said = object([("n", Value::Int(n.into()))]);
+                if let Value::Object(m) = &mut said {
+                    let all = [("package", mine.package), ("map", mine.map)];
+                    for (key, mark) in all {
+                        mark.map(|mark| m.insert(key, Value::Str(mark)));
+                    }
+                }
+                let said = control(&object([("mine", said)]));
+                if let (Some(e), Some(h)) = (self.endpoint.as_mut(), self.host) {
+                    e.send(h.0, &said);
+                }
             }
             Do::Look { code } => {
                 if self.shown.stage != Stage::Looking && !self.open(false, None, now) {
@@ -493,8 +661,142 @@ impl Party {
         if let Some(e) = self.endpoint.as_mut() {
             e.send(peer, &control(&object([("no", s(why))])));
         }
-        self.door.retain(|d| d.0 != peer);
-        self.door.push((peer, now + 1.0));
+        self.door.retain(|d| d.peer != peer);
+        self.door.push(Caller {
+            peer,
+            until: now + 1.0,
+            name: None,
+            refused: true,
+        });
+    }
+
+    /// What is played from now on: whoever waits at the door is asked about
+    /// that.
+    fn plays(&mut self, same: Same, now: f64) {
+        if self.same == same {
+            return;
+        }
+        self.same = same;
+        self.question = self.question.wrapping_add(1);
+        self.asking = None;
+        let waits = self.door.iter().filter(|d| d.name.is_some());
+        let waits: Vec<_> = waits.map(|d| d.peer).collect();
+        waits.into_iter().for_each(|p| self.at_door(p, now));
+    }
+
+    fn ask(&mut self, peer: PeerId, this: &Played) {
+        let mut q = object([("n", Value::Int(self.question.into()))]);
+        if let Value::Object(m) = &mut q {
+            for (key, t) in [("package", &this.package), ("map", &this.map)] {
+                t.iter().for_each(|t| drop(m.insert(key, thing_said(t))));
+            }
+        }
+        if let Some(e) = self.endpoint.as_mut() {
+            e.send(peer, &control(&object([("same", q)])));
+        }
+    }
+
+    /// All who are in and were not found to have `this` are asked.
+    fn ask_all(&mut self, this: Played, now: f64) {
+        let left = self.members.iter();
+        let left: Vec<_> = left
+            .filter(|m| m.has.as_ref() != Some(&this))
+            .map(|m| m.peer)
+            .collect();
+        left.iter().for_each(|&p| self.ask(p, &this));
+        self.asking = Some(Asking {
+            left,
+            until: now + ANSWER_BY,
+            same: true,
+        });
+        self.all_asked();
+    }
+
+    fn all_asked(&mut self) {
+        if let Some(a) = self.asking.take_if(|a| a.left.is_empty()) {
+            self.news.push(Event::All(a.same));
+        }
+    }
+
+    /// `peer` may come in if it has the same.
+    fn at_door(&mut self, peer: PeerId, now: f64) {
+        let Some(d) = self.door.iter_mut().find(|d| d.peer == peer) else {
+            return;
+        };
+        d.until = now + ANSWER_BY;
+        let name = d.name.clone().unwrap_or_default();
+        match self.same.clone() {
+            Same::Nothing => self.come_in(peer, None, now),
+            Same::Soon => self.news.push(Event::Wanted),
+            Same::Known(this) => self.ask(peer, &this),
+            Same::Cannot(why, ours) => {
+                self.refuse(peer, &why, now);
+                let told = format!("{name} was refused: {ours}");
+                self.tell(told);
+            }
+        }
+    }
+
+    /// `peer` says what it has.
+    fn answered(&mut self, peer: PeerId, mine: &Map, now: f64) {
+        let Same::Known(this) = self.same.clone() else {
+            return;
+        };
+        if int(mine.get("n")) != self.question as i64 {
+            return;
+        }
+        let mine = Mine {
+            package: mark_heard(mine.get("package")),
+            map: mark_heard(mine.get("map")),
+        };
+        let caller = self.door.iter().find(|d| d.peer == peer);
+        if let Some(name) = caller.and_then(|d| d.name.clone()) {
+            match unlike(&this, &mine, &name) {
+                None => self.come_in(peer, Some(this), now),
+                Some(no) => self.turn_away(peer, no, now),
+            }
+        } else if self.asking.as_ref().is_some_and(|a| a.left.contains(&peer)) {
+            let Some(m) = self.members.iter_mut().find(|m| m.peer == peer) else {
+                return;
+            };
+            let no = unlike(&this, &mine, &m.name);
+            m.has = no.is_none().then_some(this);
+            self.one_asked(peer, no);
+        }
+    }
+
+    fn tell(&mut self, why: String) {
+        self.shown.trouble = why.clone();
+        self.news.push(Event::Refused(why));
+    }
+
+    fn turn_away(&mut self, peer: PeerId, (theirs, ours): (String, String), now: f64) {
+        self.refuse(peer, &theirs, now);
+        self.tell(ours);
+    }
+
+    /// One of those who are in has answered; or has not, in time.
+    fn one_asked(&mut self, peer: PeerId, no: Option<(String, String)>) {
+        let Some(a) = self.asking.as_mut() else {
+            return;
+        };
+        a.left.retain(|p| *p != peer);
+        if let Some((theirs, ours)) = no {
+            a.same = false;
+            if let Some(e) = self.endpoint.as_mut() {
+                e.send(peer, &control(&object([("unlike", s(&theirs))])));
+            }
+            self.tell(ours);
+        }
+        self.all_asked();
+    }
+
+    fn went(&mut self, peer: PeerId) -> Option<Event> {
+        let i = self.members.iter().position(|m| m.peer == peer)?;
+        self.told = f64::MIN;
+        let gone = self.members.remove(i).id;
+        self.one_asked(peer, None);
+        Some(Event::Went(gone))
     }
 
     fn home(&self, at: SocketAddrV4) -> bool {
@@ -505,8 +807,9 @@ impl Party {
         at_home((*at.ip()).into())
     }
 
-    /// Somebody at the door says who they are: in, or why not.
-    fn admit(&mut self, peer: PeerId, hello: &Map, now: f64) -> Option<Event> {
+    /// Somebody at the door says who they are: whether they may come in, if
+    /// they have the same.
+    fn admit(&mut self, peer: PeerId, hello: &Map, now: f64) -> Option<()> {
         let at = self.endpoint.as_ref()?.address(peer)?;
         let version = text(hello.get("version"));
         let invited = int(hello.get("invitation"));
@@ -518,7 +821,7 @@ impl Party {
                 self.version
             )
         } else if self.members.len() + 1 >= MOST {
-            format!("The party is full: {MOST} machines.")
+            full()
         } else if !self.home(at) && !asked && self.wrong.len() >= WRONG {
             "Too many wrong codes were tried. Wait ten seconds.".into()
         } else if !self.home(at) && !asked && invited != self.invitation as i64 {
@@ -531,24 +834,45 @@ impl Party {
             self.refuse(peer, &no, now);
             return None;
         }
-        let id = (1..MOST as u8).find(|i| self.members.iter().all(|m| m.id != *i))?;
-        let name = match text(hello.get("name")) {
+        let caller = self.door.iter_mut().find(|d| d.peer == peer)?;
+        caller.name = Some(match text(hello.get("name")) {
             n if n.is_empty() => "Player".into(),
             n => n,
+        });
+        self.at_door(peer, now);
+        Some(())
+    }
+
+    /// `peer`, who waits at the door, is in.
+    fn come_in(&mut self, peer: PeerId, has: Option<Played>, now: f64) {
+        let id = (1..MOST as u8).find(|i| self.members.iter().all(|m| m.id != *i));
+        let Some(id) = id else {
+            return self.refuse(peer, &full(), now);
         };
-        self.door.retain(|d| d.0 != peer);
+        let Some(at) = self.endpoint.as_ref().and_then(|e| e.address(peer)) else {
+            return;
+        };
+        let Some(i) = self.door.iter().position(|d| d.peer == peer) else {
+            return;
+        };
+        let name = self.door.remove(i).name.unwrap_or_default();
         self.let_in.retain(|l| l.0.ip() != at.ip());
-        self.members.push(Member { peer, id, name });
+        self.members.push(Member {
+            peer,
+            id,
+            name,
+            has,
+        });
         let welcome = object([
             ("you", Value::Int(id.into())),
             ("host", s(&self.my_name())),
             ("roll", Value::Int(self.shown.roll.into())),
         ]);
-        self.endpoint
-            .as_mut()?
-            .send(peer, &control(&object([("welcome", welcome)])));
+        if let Some(e) = self.endpoint.as_mut() {
+            e.send(peer, &control(&object([("welcome", welcome)])));
+        }
         self.told = f64::MIN;
-        Some(Event::Came(id))
+        self.news.push(Event::Came(id));
     }
 
     fn take(&mut self, peer: PeerId, message: Vec<u8>, now: f64) -> Option<Event> {
@@ -567,17 +891,30 @@ impl Party {
             return None;
         };
         if hosts {
-            let waits = self.door.iter().any(|d| d.0 == peer);
-            return match m.get("hello") {
-                Some(Value::Object(hello)) if member.is_none() && waits => {
-                    self.admit(peer, hello, now)
-                }
-                _ => None,
-            };
+            let mut door = self.door.iter();
+            let new = door.any(|d| d.peer == peer && d.name.is_none() && !d.refused);
+            if let (Some(Value::Object(hello)), true) = (m.get("hello"), new) {
+                self.admit(peer, hello, now);
+            } else if let Some(Value::Object(mine)) = m.get("mine") {
+                self.answered(peer, mine, now);
+            }
+            return None;
         }
         if let Some(Value::Str(why)) = m.get("no") {
-            let why: String = why.chars().filter(|c| !c.is_control()).take(200).collect();
+            let why = short(why, WHY);
             return Some(self.over(&why));
+        }
+        if let Some(Value::Str(why)) = m.get("unlike") {
+            self.tell(short(why, WHY));
+            return None;
+        }
+        if let Some(Value::Object(q)) = m.get("same") {
+            let n = u32::try_from(int(q.get("n"))).ok()?;
+            let this = Played {
+                package: thing_heard(q.get("package")),
+                map: thing_heard(q.get("map")),
+            };
+            return Some(Event::Asked(n, this));
         }
         if let Some(Value::Object(w)) = m.get("welcome") {
             self.shown.stage = Stage::Joined;
@@ -743,7 +1080,12 @@ impl Party {
         for heard in e.poll(now) {
             match heard {
                 Heard::Connected(peer) if self.shown.stage == Stage::Host => {
-                    self.door.push((peer, now + SAY_BY))
+                    self.door.push(Caller {
+                        peer,
+                        until: now + SAY_BY,
+                        name: None,
+                        refused: false,
+                    })
                 }
                 Heard::Connected(peer) => {
                     let invitation = self.host.map_or(0, |h| h.1);
@@ -758,10 +1100,9 @@ impl Party {
                 }
                 Heard::Message(peer, m) => out.extend(self.take(peer, m, now)),
                 Heard::Gone(peer, why) => {
-                    self.door.retain(|d| d.0 != peer);
-                    if let Some(i) = self.members.iter().position(|m| m.peer == peer) {
-                        out.push(Event::Went(self.members.remove(i).id));
-                        self.told = f64::MIN;
+                    self.door.retain(|d| d.peer != peer);
+                    if let Some(went) = self.went(peer) {
+                        out.push(went);
                     } else if self.host.is_some_and(|h| h.0 == peer) {
                         let why = if why.is_empty() {
                             "The host has ended it.".into()
@@ -805,11 +1146,13 @@ impl Party {
                     self.found.push((now, found));
                 }
             }
+            out.append(&mut self.news);
             if self.endpoint.is_none() {
                 return out;
             }
         }
         self.keep(now, &mut out);
+        out.append(&mut self.news);
         out
     }
 
@@ -832,21 +1175,41 @@ impl Party {
                 self.shown.code_is = CodeIs::NoInternet;
             }
         }
-        let sent = |e: &Endpoint, d: &(PeerId, f64)| e.address(d.0).is_none() || now >= d.1;
-        let gone: Vec<_> = self
-            .door
-            .iter()
-            .filter(|d| sent(e, d))
-            .map(|d| d.0)
-            .collect();
-        for peer in gone {
-            e.drop(peer);
-            self.door.retain(|d| d.0 != peer);
-            if let Some(i) = self.members.iter().position(|m| m.peer == peer) {
-                out.push(Event::Went(self.members.remove(i).id));
-                self.told = f64::MIN;
+        let gone = |e: &Endpoint, d: &&Caller| e.address(d.peer).is_none() || now >= d.until;
+        let gone = self.door.iter().filter(|d| gone(e, d));
+        let gone: Vec<_> = gone.map(|d| (d.peer, d.name.clone())).collect();
+        for (peer, name) in gone {
+            // (Who is told why goes when that has got there, or soon.)
+            match (name, self.same.clone()) {
+                (Some(name), Same::Known(this)) => {
+                    self.turn_away(peer, silent(&this, &name), now);
+                }
+                (Some(_), _) => {
+                    let why = "The Host's machine did not say in time what is played";
+                    self.refuse(peer, why, now);
+                }
+                (None, _) => {
+                    self.door.retain(|d| d.peer != peer);
+                    self.endpoint.iter_mut().for_each(|e| e.drop(peer));
+                    out.extend(self.went(peer));
+                }
             }
         }
+        if let (Some(a), Same::Known(this)) = (&self.asking, self.same.clone()) {
+            let late = if now >= a.until {
+                a.left.clone()
+            } else {
+                vec![]
+            };
+            for peer in late {
+                let member = self.members.iter().find(|m| m.peer == peer);
+                let no = member.map(|m| silent(&this, &m.name));
+                self.one_asked(peer, no);
+            }
+        }
+        let Some(e) = self.endpoint.as_mut() else {
+            return;
+        };
         match self.shown.stage {
             Stage::Looking => {
                 if now - self.looked >= LOOK_EVERY {
@@ -872,6 +1235,10 @@ impl Drop for Party {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+fn full() -> String {
+    format!("The party is full: {MOST} machines.")
 }
 
 fn millis(trip: f64) -> u32 {
@@ -1077,6 +1444,263 @@ mod tests {
                 .collect::<Vec<_>>(),
             [false, false]
         );
+    }
+
+    fn played(package: Option<&str>, map: Option<&str>) -> Played {
+        let thing = |name: &str, mark: &str| Thing {
+            name: name.into(),
+            mark: mark.into(),
+        };
+        Played {
+            package: package.map(|m| thing("Multiplayer", m)),
+            map: map.map(|m| thing("DM_Overgrown", m)),
+        }
+    }
+
+    /// Each guest's machine has these marks of what it is asked about.
+    struct Marks(Vec<Option<Mine>>);
+
+    impl Marks {
+        fn of(all: &[Option<(Option<&str>, Option<&str>)>]) -> Marks {
+            let text = |m: &Option<&str>| m.map(String::from);
+            let mine = |(p, m): &(Option<&str>, Option<&str>)| Mine {
+                package: text(p),
+                map: text(m),
+            };
+            Marks(all.iter().map(|a| a.as_ref().map(mine)).collect())
+        }
+
+        /// `seconds` go by, and all who are asked answer.
+        fn run(&self, t: &mut Table, seconds: f64) {
+            for _ in 0..(seconds / 0.1) as usize {
+                t.run(0.1);
+                for (i, mine) in self.0.iter().enumerate() {
+                    let mut asked = Vec::new();
+                    t.events[i + 1].retain(|e| match e {
+                        Event::Asked(n, _) => {
+                            asked.push(*n);
+                            false
+                        }
+                        _ => true,
+                    });
+                    let now = t.now;
+                    if let Some(mine) = mine {
+                        for n in asked {
+                            t.all[i + 1].act(Do::Answer(n, mine.clone()), now);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn who_has_another_map_or_none_or_says_nothing_is_refused() {
+        let mut t = Table::new(&["4"; 7]);
+        let code = t.code();
+        let this = played(Some("p"), Some("m"));
+        t.all[0].act(Do::Same(Same::Known(this)), 0.0);
+        let marks = Marks::of(&[
+            Some((Some("p"), Some("m"))),
+            Some((Some("p"), Some("other"))),
+            Some((Some("p"), None)),
+            Some((Some("old"), Some("m"))),
+            Some((None, None)),
+            None,
+        ]);
+        for i in 1..7 {
+            t.join(i, &code);
+            // (Nobody is in before they have answered.)
+            assert_eq!(t.all[i].shown.stage, Stage::Knocking);
+            marks.run(&mut t, 0.5);
+        }
+        let no = |t: &Table, i: usize| t.all[i].shown.trouble.clone();
+        assert_eq!(
+            (t.events[1].as_slice(), no(&t, 1)),
+            (&[Event::In(1)][..], String::new())
+        );
+        assert_eq!(
+            no(&t, 2),
+            "Your copy of 'DM_Overgrown' differs from the Host's and was refused"
+        );
+        assert_eq!(
+            no(&t, 3),
+            "You do not have 'DM_Overgrown', which the Host is playing"
+        );
+        assert_eq!(
+            no(&t, 4),
+            "Your copy of 'Multiplayer' differs from the Host's and was refused"
+        );
+        assert_eq!(
+            no(&t, 5),
+            "You do not have 'Multiplayer', which the Host is playing"
+        );
+        assert_eq!(
+            t.all[6].shown.stage,
+            Stage::Knocking,
+            "there is time to read the map"
+        );
+        t.run(ANSWER_BY);
+        assert!(no(&t, 6).contains("did not say in time"), "{}", no(&t, 6));
+        let told: Vec<_> = t.events[0]
+            .iter()
+            .map(|e| match e {
+                Event::Refused(why) => why.as_str(),
+                Event::Came(1) => "came",
+                e => panic!("{e:?}"),
+            })
+            .collect();
+        assert_eq!(
+            told[..3],
+            [
+                "came",
+                "N2's copy of 'DM_Overgrown' differs from yours and was refused",
+                "N3 does not have 'DM_Overgrown', which you are playing, and was refused",
+            ]
+        );
+        assert!(told.len() == 6 && told[5].starts_with("N6's machine did not say in time"));
+        assert_eq!(t.all[0].members.len(), 1);
+    }
+
+    /// Who comes before the host's map is marked waits for that; what is
+    /// asked about anew while somebody waits is what counts.
+    #[test]
+    fn who_comes_waits_until_the_host_knows_its_map() {
+        let mut t = Table::new(&["4", "4", "4"]);
+        let code = t.code();
+        t.all[0].act(Do::Same(Same::Soon), 0.0);
+        t.join(1, &code);
+        assert_eq!(t.events[0], [Event::Wanted]);
+        let now = t.now;
+        t.all[0].act(Do::Same(Same::Known(played(None, Some("old")))), now);
+        t.run(0.2);
+        t.all[0].act(Do::Same(Same::Known(played(None, Some("new")))), now);
+        t.run(0.2);
+        let asked: Vec<u32> = t.events[1]
+            .iter()
+            .map(|e| match e {
+                Event::Asked(n, this) => {
+                    assert_eq!(this.map.as_ref().unwrap().name, "DM_Overgrown");
+                    *n
+                }
+                e => panic!("{e:?}"),
+            })
+            .collect();
+        assert_eq!(asked.len(), 2);
+        let mine = |m: &str| Mine {
+            package: None,
+            map: Some(m.into()),
+        };
+        // (The answer to the first comes late, and is not one to the second.)
+        let now = t.now;
+        t.all[1].act(Do::Answer(asked[0], mine("old")), now);
+        t.run(0.3);
+        assert_eq!(t.all[1].shown.stage, Stage::Knocking);
+        t.all[1].act(Do::Answer(asked[1], mine("new")), now);
+        t.run(0.3);
+        assert_eq!(t.all[1].shown.stage, Stage::Joined);
+        // One whose map cannot be marked lets nobody in, and says why.
+        let now = t.now;
+        t.all[0].act(
+            Do::Same(Same::Cannot("Not now".into(), "later".into())),
+            now,
+        );
+        t.join(2, &code);
+        assert_eq!(t.all[2].shown.trouble, "Not now");
+        assert_eq!(t.all[0].shown.trouble, "N2 was refused: later");
+    }
+
+    /// Before the host plays another map all who are in are asked: who has
+    /// not the same is told, and stays in; whoever was found to have it is
+    /// not asked again.
+    #[test]
+    fn all_are_asked_before_another_map_is_played() {
+        let mut t = Table::new(&["4"; 4]);
+        let code = t.code();
+        let first = played(None, Some("one"));
+        t.all[0].act(Do::Same(Same::Known(first.clone())), 0.0);
+        let have = |m: &'static str| Some((None, Some(m)));
+        let all_one = Marks::of(&[have("one"), have("one"), have("one")]);
+        for i in 1..4 {
+            t.join(i, &code);
+            all_one.run(&mut t, 0.3);
+        }
+        assert_eq!(t.all[0].members.len(), 3);
+        t.events.iter_mut().for_each(Vec::clear);
+        let ask = |t: &mut Table, this: &Played| {
+            t.events[0].clear();
+            let now = t.now;
+            t.all[0].act(Do::Ask(this.clone()), now);
+        };
+        ask(&mut t, &first);
+        t.run(0.1);
+        assert_eq!(t.events[0], [Event::All(true)]);
+        assert!(t.events[1].is_empty());
+
+        let second = played(None, Some("two"));
+        ask(&mut t, &second);
+        Marks::of(&[have("two"), have("one"), None]).run(&mut t, 1.0);
+        let ben = "N2's copy of 'DM_Overgrown' differs from yours and was refused";
+        assert_eq!(t.events[0], [Event::Refused(ben.into())]);
+        let theirs = "Your copy of 'DM_Overgrown' differs from the Host's and was refused";
+        assert_eq!(t.events[2], [Event::Refused(theirs.into())]);
+        t.run(ANSWER_BY);
+        assert_eq!(t.events[0].len(), 3);
+        assert_eq!(t.events[0][2], Event::All(false));
+        assert_eq!(t.all[0].members.len(), 3, "they stay");
+
+        // The second got it meanwhile; the third goes before it has answered.
+        ask(&mut t, &second);
+        Marks::of(&[None, have("two"), None]).run(&mut t, 1.0);
+        assert_eq!(t.events[0], []);
+        let now = t.now;
+        t.all[3].act(Do::Leave, now);
+        t.run(1.0);
+        assert_eq!(t.events[0], [Event::Went(3), Event::All(true)]);
+    }
+
+    /// Whatever somebody sends for a mark or a name is compared or shown, and
+    /// nothing goes wrong by it.
+    #[test]
+    fn nonsense_for_a_mark_lets_nobody_in() {
+        let mut t = Table::new(&["4", "4"]);
+        let code = t.code();
+        let this = played(None, Some("m"));
+        t.all[0].act(Do::Same(Same::Known(this)), 0.0);
+        t.join(1, &code);
+        let n = t.all[0].question;
+        let send = |t: &mut Table, what: &str| {
+            let peer = t.all[1].host.unwrap().0;
+            let mut m = vec![CONTROL];
+            m.extend(what.as_bytes());
+            t.all[1].endpoint.as_mut().unwrap().send(peer, &m);
+            t.run(0.1);
+        };
+        // Not an answer: of another number, of another kind, no object.
+        for what in [
+            "{\"mine\": {\"n\": 999999999999, \"map\": \"m\"}}",
+            "{\"mine\": {\"n\": \"1\", \"map\": \"m\"}}",
+            "{\"mine\": [1, 2]}",
+            "{\"mine\": null}",
+            "{\"hello\": {\"version\": \"4\"}}",
+            "{{{{",
+        ] {
+            send(&mut t, what);
+            assert_eq!(t.all[1].shown.stage, Stage::Knocking, "{what}");
+        }
+        let long = "m".repeat(100_000);
+        send(
+            &mut t,
+            &format!("{{\"mine\": {{\"n\": {n}, \"map\": \"{long}\"}}}}"),
+        );
+        assert!(t.all[1].shown.trouble.contains("differs from the Host's"));
+        assert_eq!(t.all[0].members.len(), 0);
+        // And what a host may say is short, and of one line.
+        let said = object([("name", s(&"x\ny".repeat(9999))), ("mark", Value::Int(4))]);
+        let heard = thing_heard(Some(&said)).unwrap();
+        assert_eq!((heard.name.len(), heard.mark.as_str()), (LONG_NAME, ""));
+        assert!(!heard.name.contains('\n'));
+        assert_eq!(thing_heard(Some(&s("DM_Overgrown"))), None);
     }
 
     #[test]

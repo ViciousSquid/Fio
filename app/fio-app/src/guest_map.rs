@@ -257,6 +257,18 @@ impl App {
         self.maps_folders().iter().find_map(|f| in_folder(f, &file)).map(Source::File)
     }
 
+    /// The files of this machine's maps called `name` (which another machine
+    /// may have said), without `.json`: of the maps folders, and the open one.
+    pub(crate) fn maps_called(&self, name: &str) -> Vec<PathBuf> {
+        if name.contains(['/', '\\']) || !user_files::inside(name) || matches!(name, "" | "." | "..") {
+            return Vec::new();
+        }
+        let file = format!("{name}.json");
+        let open = self.own_match.editor().map_or(&self.ed, |e| e.0).path.clone();
+        let open = open.filter(|p| p.file_name().is_some_and(|n| n == file.as_str()));
+        self.maps_folders().iter().filter_map(|f| in_folder(f, &file)).chain(open).collect()
+    }
+
     /// The world of `game` a save calls `name`.
     pub(crate) fn world_of(&self, game: &Game, name: &str) -> Option<Source> {
         let guest = || self.guest(name).and_then(Result::ok);

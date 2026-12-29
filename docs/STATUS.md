@@ -28,6 +28,16 @@ another world of the package (`stop_to_go_to`) it stays aside. What is chosen is
 the map's navigation in a match is not put into the document. Multiplayer's menu knows such maps by the same names, not by what a map file
 says: it is not read for that. Tests: `play_with_tests.rs`.
 
+**Everybody has the same map (owner, 2026-12-29), Rust only:** `fio-app/src/net_same.rs` marks what the host plays, `fio-net`'s party asks for
+the same (`Same`, `Played`, `Do::Ask`, `Event::Asked`; `ANSWER_BY` 20 s). The mark of a map is the SHA-256 of its level as the
+editor holds it once it was read, keys in order, numbers by value, ids by which object they are (a map without ids gets others at
+each opening), without `created`, `visgroups`, `cordon`, `logic_graph`. A package's is that of its file, and its own maps are marked by it.
+Marks are worked out on a thread (`fio-mark`) and kept: of a file by its size and time, of the editor's map by document and revision.
+`App::net_lets(Go)` is before every start of Play and `App::load` for Play: with nobody in it does nothing; else what was wanted waits
+for the answers. A map name from another machine is looked for by `App::maps_called` only. Not covered: navigation files (bots walk by the
+host's or their own), and textures. A client that says it has the mark it was told is believed: this keeps friends from playing
+different maps, not cheats out. Tests: `party::tests`, `net_same_tests.rs`.
+
 **The folders were moved (2026-12-24).** What was in `fio-rs/` is at the top of the repository now: `fio-rs/crates/*` in
 `engine/`, `editor/`, `app/` and `tests/`, `fio-rs/diff` and `fio-rs/bench` in `tests/`, these documents in `docs/`.
 Files deleted before that (`diff/python/`, `tools/`, `bench/run.py`) are named as they were: look for them under `fio-rs/`

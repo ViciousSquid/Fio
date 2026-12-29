@@ -6,7 +6,7 @@ mod stun;
 mod udp;
 mod upnp;
 
-pub use party::{CodeIs, Do, Event, Found, Machine, Shown, Stage, MOST};
+pub use party::{CodeIs, Do, Event, Found, Machine, Mine, Played, Same, Shown, Stage, Thing, MOST};
 
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};

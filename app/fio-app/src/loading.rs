@@ -17,6 +17,7 @@ use fio_editor::Editor;
 use fio_format::package_session::PackageSession;
 
 use crate::guest_map::Guest;
+use crate::net_same::Go;
 use crate::savegame_ui::ReadSave;
 use crate::App;
 
@@ -285,6 +286,14 @@ impl App {
     pub(crate) fn load(&mut self, source: Source, then: Then) -> bool {
         if self.loading.is_some() {
             return false;
+        }
+        let (mut source, mut then) = (source, then);
+        if !matches!(then, Then::Open | Then::Match) {
+            // (Who is in must have the same map. It goes on when they have.)
+            match self.net_lets(Go::Load(source, then)) {
+                Some(Go::Load(s, t)) => (source, then) = (s, t),
+                _ => return true,
+            }
         }
         self.sim_home();
         let code = self.code_to_prepare(&source, &then);

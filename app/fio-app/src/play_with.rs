@@ -32,6 +32,7 @@ use fio_nav::Navigation;
 
 use crate::guest_map::Guest;
 use crate::loading::{Source, Then};
+use crate::net_same::Go;
 use crate::App;
 
 /// The data file a package offers this with.
@@ -220,19 +221,7 @@ impl Offer {
 
     /// What it is called in the setting.
     pub fn title(&self) -> String {
-        let p = &self.package;
-        // (One without a title is called as its file is.)
-        let file = || {
-            p.path
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
-        };
-        match p.title.trim() {
-            "" | "Untitled" => call(&file()),
-            title => call(title),
-        }
+        title_of(&self.package)
     }
 
     /// What is usual for a map whose name begins as this one knows: the
@@ -265,6 +254,14 @@ impl Offer {
             values: self.choices.iter().map(value).collect(),
             offer: self.clone(),
         }
+    }
+}
+
+/// What a package is called: one without a title, as its file is.
+pub(crate) fn title_of(p: &PackageSession) -> String {
+    match p.title.trim() {
+        "" | "Untitled" => call(&p.path.file_stem().unwrap_or_default().to_string_lossy()),
+        title => call(title),
     }
 }
 
@@ -345,7 +342,7 @@ pub(crate) enum With {
 }
 
 impl With {
-    fn game(self) -> Option<Match> {
+    pub fn game(self) -> Option<Match> {
         match self {
             With::Automatic(m) => m,
             With::Game(m) => Some(m),
@@ -399,6 +396,8 @@ type Stamp = (u64, Option<SystemTime>);
 /// The editor's map while a match is played on it, and how the editor was.
 pub(crate) struct Parked {
     ed: Editor,
+    /// Which document that is (`net_same.rs`).
+    doc: u64,
     /// Its file's name, and where that is (its name again, if it has none).
     file: String,
     map: PathBuf,
@@ -437,6 +436,14 @@ pub(crate) struct OwnMatch {
     pub shown: Option<Match>,
 }
 
+impl OwnMatch {
+    /// The editor's map while a match is played on it, and which document it
+    /// is.
+    pub fn editor(&self) -> Option<(&Editor, u64)> {
+        self.parked.as_ref().map(|p| (&p.ed, p.doc))
+    }
+}
+
 /// Where packages are: Fio's folder, and the person's. (A test looks at
 /// nobody's.)
 fn folders(root: &Path) -> Vec<PathBuf> {
@@ -445,6 +452,22 @@ fn folders(root: &Path) -> Vec<PathBuf> {
         all.push(fio_app::user_paths::user_data_dir().join("packages"));
     }
     all
+}
+
+/// The files of the packages there are.
+pub(crate) fn packages(root: &Path) -> Vec<PathBuf> {
+    let is = |p: &PathBuf| {
+        p.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("fiopak"))
+    };
+    let mut files = Vec::new();
+    for folder in folders(root) {
+        let all = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        let mut all: Vec<PathBuf> = all.map(|e| e.path()).filter(is).collect();
+        all.sort();
+        files.extend(all);
+    }
+    files
 }
 
 /// What the package at `path` offers, if anything.
@@ -469,24 +492,8 @@ impl App {
     fn offers(&mut self, now: bool) {
         let m = &mut self.own_match;
         if now || m.looked.is_none_or(|at| at.elapsed() >= LOOK_AGAIN) {
-            let mut files = Vec::new();
-            for folder in folders(&self.root) {
-                let all = std::fs::read_dir(folder)
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .map(|e| e.path());
-                let mut all: Vec<PathBuf> = all
-                    .filter(|p| {
-                        p.extension()
-                            .is_some_and(|e| e.eq_ignore_ascii_case("fiopak"))
-                    })
-                    .collect();
-                all.sort();
-                files.extend(all);
-            }
             let mut before = std::mem::take(&mut m.seen);
-            for path in files {
+            for path in packages(&self.root) {
                 let Ok(is) = std::fs::metadata(&path) else {
                     continue;
                 };
@@ -578,6 +585,9 @@ impl App {
     /// The Play button, F5 and Debug > PLAY on an open map: with what it is
     /// played with, or by itself.
     pub(crate) fn play_own(&mut self) {
+        if self.net_lets(Go::Own).is_none() {
+            return;
+        }
         match self.played_with(true) {
             With::Game(m) | With::Automatic(Some(m)) => self.begin_own_match(m),
             With::Missing(title) => {
@@ -593,7 +603,7 @@ impl App {
 
     /// Play the open map by itself.
     pub(crate) fn play_alone(&mut self) {
-        if !self.playing() && !self.wait_for_code() {
+        if !self.playing() && self.net_lets(Go::Alone).is_some() && !self.wait_for_code() {
             self.toggle_play();
         }
     }
@@ -635,6 +645,7 @@ impl App {
         let ui = &mut self.ui;
         let parked = Parked {
             ed: std::mem::replace(&mut self.ed, ed),
+            doc: self.net.same.doc,
             file: g.name().into(),
             map: g.map.clone(),
             the_match,
@@ -696,6 +707,7 @@ impl App {
         self.set_package(None);
         self.ed = p.ed;
         self.after_load();
+        self.net.same.doc = p.doc;
         if let Some(nav) = p.nav {
             self.ed.navigation = nav;
             self.ui.nav.filed = p.nav_filed;

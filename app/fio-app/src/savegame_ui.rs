@@ -1064,10 +1064,14 @@ impl App {
 
     /// The unsaved changes are settled: open `map` and play `save` on it. A
     /// map already open as it is on disk is not read again.
-    pub(crate) fn load_onto_map(&mut self, map: Source, save: ReadSave) {
+    pub(crate) fn load_onto_map(&mut self, map: Source, mut save: ReadSave) {
         self.sim_home();
         let open = !self.ed.is_modified() && self.is_open_world(&map);
         if open {
+            let Some(crate::net_same::Go::Save(_, this)) = self.net_lets(crate::net_same::Go::Save(map, save)) else {
+                return;
+            };
+            save = this;
             if self.playing() {
                 self.toggle_play();
             }

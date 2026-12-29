@@ -99,6 +99,9 @@ impl App {
             To::Read(source) => return self.load(source, Then::Level { spawn: spawn.into(), from_game }),
             To::Generated(params) => params,
         };
+        if self.net_refuses_made() {
+            return false;
+        }
         let seed = procedural::new_seed();
         match self.editor_of(self.generate(&params, seed)) {
             Ok(next) => self.go_to_level(next, None, format!("a new world (seed {seed})"), spawn, from_game),

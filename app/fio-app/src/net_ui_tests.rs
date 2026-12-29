@@ -74,11 +74,17 @@ impl Desk {
     }
 
     fn until(&mut self, what: &str, done: impl Fn(&Desk) -> bool) {
+        self.until_with(None, what, done);
+    }
+
+    /// `other` goes on meanwhile: the two have to talk.
+    fn until_with(&mut self, mut other: Option<&mut Desk>, what: &str, done: impl Fn(&Desk) -> bool) {
         let end = Instant::now() + Duration::from_secs(10);
         while !done(self) {
             assert!(Instant::now() < end, "{what}: {:?}", self.texts);
             std::thread::sleep(Duration::from_millis(5));
             self.frame(vec![]);
+            other.iter_mut().for_each(|d| d.frame(vec![]));
         }
     }
 }
@@ -99,7 +105,7 @@ fn a_friend_joins_is_listed_and_is_sent_away() {
     guest.app.open_networking(false);
     guest.app.net.join = format!("127.0.0.1:{port}");
     guest.click("Join");
-    guest.until("it is in", |d| d.at("Connected with Ada: hall").is_some());
+    guest.until_with(Some(&mut host), "it is in", |d| d.at("Connected with Ada: hall").is_some());
     host.until("the host sees it", |d| d.at("127.0.0.1").is_some());
     assert!(guest.at("Remove").is_none(), "only the host sends away");
     // Closed, the connection stays.

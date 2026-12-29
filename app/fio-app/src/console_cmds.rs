@@ -189,7 +189,7 @@ impl App {
             "play" => {
                 if self.playing() {
                     self.log("Info", "Already playing ('stop' returns to the editor)");
-                } else {
+                } else if self.net_lets(crate::net_same::Go::Alone).is_some() {
                     self.toggle_play();
                 }
             }
