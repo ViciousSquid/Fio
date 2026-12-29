@@ -18,8 +18,8 @@ const GOES: f32 = 2.0;
 const NET: [usize; 2] = [64, 36];
 /// How strong it is, and how far in it begins (0 in the middle, 1 at the
 /// edges).
-const MUCH: f32 = 1.4;
-const INNER: f32 = 0.73;
+const MUCH: f32 = 2.0;
+const INNER: f32 = 0.69;
 
 /// One screen's.
 #[derive(Default)]
