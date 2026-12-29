@@ -388,8 +388,8 @@ e5b046a1 assets/models/catwalk_straight_160.obj
 1d908a5c assets/models/catwalk_straight_320.obj
 a2d2e9d1 assets/models/catwalk_straight_stairs_320.obj
 f5a1508d assets/models/catwalks.mtl
-14cbb441 assets/models/cel/DM_Overgrown_Cel.mtl
-1a2d5f9c assets/models/cel/DM_Overgrown_Cel_0_0_0.obj
+14cbb441 assets/models/cel/DM_Overgrown.mtl
+0b2948f0 assets/models/cel/DM_Overgrown_0_0_0.obj
 37671da0 assets/models/conference.mtl
 ad68de74 assets/models/gib_1.obj
 04bc7892 assets/models/gib_2.obj
