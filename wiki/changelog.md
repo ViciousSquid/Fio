@@ -11,7 +11,6 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Fog no longer covers who stands before it.** Monsters, players, pickups and spit in front of a fog volume, or in it, get only the fog that is between you and them
 - **Blood and spit turn and travel with what they are on**: a fan's blade, a door, a lift. They stayed where they had landed
 - **Multiplayer:** you hear it when somebody takes Haste: the sound comes from them and goes along with them
-- **Blood on the camera lens** looks as the water on it does: the same drops, in wine red
 - **Rage on your screen:** in Multiplayer embers writhe round the edges of your screen as long as you have Rage. They come in 1 second and go in 2. Any game can do it with the new console command `overlay`
 - **Health is not wasted on the healthy:** Med health is left lying while you have all your health. If you need any, you take it, and what is too much is lost
 - **Sml health** has a small round shadow, which shrinks as it rises
@@ -31,7 +30,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **The scores are in columns** in Multiplayer, with the teams' colours and your own line marked. Both teams' captures and flags are beside the clock
 - **Everybody has a soft round shadow under them**: players, bots and monsters. It is fainter and larger the higher they are above the floor
 - **Bots cry out when they are hurt and when they die** in Multiplayer, with the same sounds as players
-- **Blood hits the camera's lens** when somebody is blown to pieces close to it: the closer, the more. It runs down and is gone in 5 seconds
+- **Blood hits the camera's lens** when somebody is blown to pieces close to it: the closer, the more. It looks and runs as water on the lens does, in wine red, and is gone in 6 seconds
 - **New map: CTF_Causeway.** Capture the Flag on a causeway of basalt hexagons above the clouds: black wet stone for Orange, pale stone for Avocado, stairs of hexagons, and a cave on each side that comes up in the flag rooms
 - **DM_Fan has the sound of a wind tunnel**, everywhere in the map
 - **Whoever is blown to pieces swells up and bursts**, with a new sound. Everybody else who dies sinks down into a body, as before
