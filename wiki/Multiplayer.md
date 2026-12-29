@@ -134,11 +134,13 @@ You are a flyer when you choose a flying character, or play one of the two flyin
 
 There is a number over the place of whatever was taken: the seconds until it is back.
 
+**Whoever takes something can be heard**, up to 768 units away, through walls too. A weapon sounds different from the rest, and so does Haste. Bots listen for it as you can. What comes back is heard as well.
+
 ## Haste
 
 - **In most arenas there is one.** It lasts **10 seconds**, and ends when you die.
 - **Twice as fast:** running, flying and every attack, the bite too.
-- **Everybody can see it:** a trail behind you and the seconds left above your head. Its icon is on your HUD.
+- **Everybody can see it:** a trail behind you and the seconds left above your head. Its icon is on your HUD. Those near you hear you take it.
 
 Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from shot to shot, and a flyer bites twice a second.
 

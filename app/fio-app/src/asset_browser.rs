@@ -73,7 +73,9 @@ pub const BUNTING_TEXTURES: [&str; 4] = [
 pub const ENGINE_ONLY_MODELS: [&str; 2] = ["assets/models/barrel_shard.obj", "assets/models/menu_stand.obj"];
 /// `gameplay_sounds()` (each `sound_key`): the sounds the engine plays by
 /// itself, which the Audio tab leaves out.
-pub const GAMEPLAY_SOUNDS: [&str; 17] = [
+pub const GAMEPLAY_SOUNDS: [&str; 20] = [
+    "assets/sounds/collect.ogg",
+    "assets/sounds/collect_weapon.ogg",
     "assets/sounds/death.mp3",
     "assets/sounds/door_slide.wav",
     "assets/sounds/door_swing_open.wav",
@@ -82,6 +84,7 @@ pub const GAMEPLAY_SOUNDS: [&str; 17] = [
     "assets/sounds/explode.mp3",
     "assets/sounds/gui_beep.wav",
     "assets/sounds/hit.mp3",
+    "assets/sounds/itemspawn.ogg",
     "assets/sounds/pain01.mp3",
     "assets/sounds/pain02.mp3",
     "assets/sounds/pain03.mp3",

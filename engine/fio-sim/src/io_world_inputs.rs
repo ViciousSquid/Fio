@@ -758,6 +758,8 @@ impl Host<'_> {
             self.state.things_touched = true;
             // Indexed before the outputs run: one may look it up by name.
             self.index.added(self.world, added);
+            let heard = crate::sounds::spawned([pos.x, pos.y, pos.z]);
+            self.state.sounds.push(heard);
             spawn_count += 1;
             self.edit_object(ObjectRef::Thing(h), |p| {
                 p.insert("_spawn_count", Value::Int(spawn_count));

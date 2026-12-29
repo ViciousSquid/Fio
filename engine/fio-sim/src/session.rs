@@ -2239,6 +2239,10 @@ impl PlaySession {
             self.pickups.tick(&mut cx, TICK_DT);
             self.pickups.monsters_take(&mut cx, &mut self.monsters);
         }
+        for at in self.pickups.taken_at.drain(..) {
+            let noise = &mut self.monsters.combat.noise;
+            noise.emit(at, "pickup", crate::sounds::COLLECT_LOUDNESS, self.clock);
+        }
         for (who, n) in self.pickups.ran_down.drain(..) {
             self.hurt_numbers.no_hit(who, n);
         }
@@ -2856,6 +2860,10 @@ impl PlaySession {
         if let Some(angle) = angle {
             (p.body.angle, p.body.pitch) = (angle, 0.0);
         }
+        // (Who only looks on through a camera is not heard.)
+        if seen.is_none() {
+            self.gameplay.state.sounds.push(crate::sounds::spawned(pos));
+        }
         if let Some(seen) = seen {
             (p.body.angle, p.body.pitch) = (seen.angle, seen.pitch);
             let up = fio_math::DVec3::from(eye_of(&p.body).pos) - p.body.pos.as_dvec3();
@@ -2880,6 +2888,7 @@ impl PlaySession {
         let began = || self.write_log.authored_pos(world, h).map(|p| p.to_array());
         let Some(at) = at.or_else(began) else { return };
         self.monsters.ai.states.remove(&h);
+        self.gameplay.state.sounds.push(crate::sounds::spawned(at));
         if let Some(row) = self
             .props
             .row_of(h)

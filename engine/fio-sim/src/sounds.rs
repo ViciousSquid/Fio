@@ -41,6 +41,17 @@ pub const PAIN_RADIUS: f64 = 512.0;
 pub const HIT_SOUND: &str = "hit.mp3";
 /// The player switching weapons, once as each switch starts.
 pub const WEAPON_SWITCH_SOUND: &str = "weaponswitch.mp3";
+/// Something is there anew: a pickup or a barrel that comes back, a player or
+/// a monster that does, what a LogicSpawner makes. (Rust only.)
+pub const SPAWN_SOUND: &str = "itemspawn.ogg";
+/// Whoever collects something sounds so, and is heard by monsters as far as
+/// the splash of water is. (Rust only.)
+pub const COLLECT_SOUND: &str = "collect.ogg";
+/// Of a weapon.
+pub const COLLECT_WEAPON_SOUND: &str = "collect_weapon.ogg";
+/// How far players hear it.
+pub const COLLECT_RADIUS: f64 = 768.0;
+pub const COLLECT_LOUDNESS: f64 = WATER_LOUDNESS;
 /// The beep as the cursor comes onto a usable GUI button, and its volume.
 pub const GUI_BEEP_SOUND: &str = "gui_beep.wav";
 pub const GUI_BEEP_VOLUME: f64 = 0.5;
@@ -106,6 +117,11 @@ impl Play {
         self.owner = Some(owner);
         self
     }
+}
+
+/// [`SPAWN_SOUND`] from `at`.
+pub fn spawned(at: [f64; 3]) -> SoundRequest {
+    SoundRequest::Play(Play::new(SPAWN_SOUND, 1.0).at(at, None))
 }
 
 /// One `game_state.queue_sound(request)`.

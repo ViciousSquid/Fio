@@ -246,6 +246,7 @@ impl MonsterAi {
                     Some("water_enter" | "water_exit") => "a splash",
                     Some("portal") => "a portal",
                     Some("explosion") => "an explosion",
+                    Some("pickup") => "somebody take something",
                     _ => "a noise",
                 }
             };

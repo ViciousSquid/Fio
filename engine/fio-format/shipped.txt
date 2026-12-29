@@ -888,6 +888,8 @@ dce301dd assets/sounds/Ambient_Loop02.wav
 3d553c35 assets/sounds/RPG.mp3
 fa7439fb assets/sounds/activate.wav
 16cd4bd8 assets/sounds/bite.wav
+637e8bd6 assets/sounds/collect.ogg
+9dee7c87 assets/sounds/collect_weapon.ogg
 c4a8b338 assets/sounds/death.mp3
 25f138b3 assets/sounds/door_slide.wav
 e1d61751 assets/sounds/door_swing_open.wav
@@ -900,6 +902,7 @@ b76b69db assets/sounds/fireloop.mp3
 a6a8b8aa assets/sounds/gibs.wav
 9a542384 assets/sounds/gui_beep.wav
 54fb64cc assets/sounds/hit.mp3
+d52b0236 assets/sounds/itemspawn.ogg
 afdc6b9a assets/sounds/pain01.mp3
 4d01a1c8 assets/sounds/pain02.mp3
 4a184198 assets/sounds/pain03.mp3

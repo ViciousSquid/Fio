@@ -153,7 +153,7 @@ Both come back in the same way: tick **Respawns**, 20 seconds unless you say oth
 
 ## When will it be back?
 
-*New in 4.0.* While a pickup that comes back is away, its place counts down the seconds, slightly see-through. Example: somebody took the health pack, and you see that it is there again in 12. Untick **Show countdown** (`respawn_timer`) on a pickup that should come back unannounced, for example in a level where surprise is part of it. It is on for every pickup with **Respawns** ticked, in old maps as well.
+*New in 4.0.* Whoever collects something is heard, up to 768 units away, and a weapon has a sound of its own. The sound comes from them, so it gives away where they are. Monsters that hear go to look. A pickup that comes back is heard too, up to 512 units away. While it is away, its place counts down the seconds, slightly see-through. Example: somebody took the health pack, and you see that it is there again in 12. Untick **Show countdown** (`respawn_timer`) on a pickup that should come back unannounced, for example in a level where surprise is part of it. It is on for every pickup with **Respawns** ticked, in old maps as well.
 
 ## A pickup of your own
 

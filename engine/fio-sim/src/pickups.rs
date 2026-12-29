@@ -639,6 +639,9 @@ pub struct Pickups {
     over: Vec<(Handle, f64)>,
     /// Who has less health for it since this was last emptied, and how much.
     pub(crate) ran_down: Vec<(Whose, i64)>,
+    /// Where players have collected something since this was last emptied:
+    /// monsters hear it.
+    pub(crate) taken_at: Vec<[f64; 3]>,
     /// `respawn_fades`: Prop -> seconds remaining, in dict order.
     respawn_fades: Vec<(Handle, f64)>,
     /// `_falling`, in dict order.
@@ -1002,8 +1005,11 @@ impl Pickups {
             self.carry(cx, eye, forward, use_pressed, delta);
             return;
         }
+        // (Who only looks on, flying free and seen by no monster, does not.)
+        let me = &*cx.parts.players;
+        let looks_on = me.vitals.notarget && !me.body.physics_enabled;
         // Walk-over collection is passive: before any use-driven decision.
-        if self.collect_walk_over(cx, pos) {
+        if !looks_on && self.collect_walk_over(cx, pos) {
             return;
         }
         if use_pressed {
@@ -1178,8 +1184,9 @@ impl Pickups {
         // in Python it is the Prop itself).
         let by = cx.gameplay.state.start;
         let by = by.filter(|&h| cx.parts.world.things.row(h).is_some());
-        self.take_in(cx, h, Taker::Player(cx.parts.players.id));
-        self.taken(cx, h, item_respawn, by);
+        let who = Taker::Player(cx.parts.players.id);
+        self.take_in(cx, h, who);
+        self.taken(cx, h, item_respawn, by, who);
         true
     }
 
@@ -1200,12 +1207,33 @@ impl Pickups {
         h: Handle,
         item_respawn: Option<(bool, f64)>,
         by: Option<Handle>,
+        who: Taker,
     ) {
         cx.set(h, "collect_collected", Value::Bool(true));
         if !self.collected.contains(&h) {
             self.collected.push(h);
         }
         Self::set_kinematic(cx, h, true);
+        // From whoever took it, who is not always where it lay.
+        let from = match who {
+            Taker::Player(_) => Some(cx.parts.players.pos()),
+            Taker::Monster(m) => cx.pos(m),
+        };
+        if let Some(at) = from.or_else(|| cx.pos(h)) {
+            use crate::sounds::{Play, SoundRequest, COLLECT_RADIUS};
+            let arms = &cx.parts.players.arms;
+            let weapon = cx.props(h).is_some_and(|p| is_weapon(p, arms));
+            let file = match weapon {
+                true => crate::sounds::COLLECT_WEAPON_SOUND,
+                false => crate::sounds::COLLECT_SOUND,
+            };
+            let play = Play::new(file, 1.0).at(at, Some(COLLECT_RADIUS));
+            cx.gameplay.state.sounds.push(SoundRequest::Play(play));
+            // (Monsters do not go after one another's.)
+            if matches!(who, Taker::Player(_)) {
+                self.taken_at.push(at);
+            }
+        }
         cx.fire_by(h, "OnCollected", None, by);
 
         let (respawns, respawn_time) = match item_respawn {
@@ -1343,7 +1371,7 @@ impl Pickups {
                 cx.set(m, key, value);
             }
             self.take_in(cx, h, Taker::Monster(m));
-            self.taken(cx, h, again, Some(m));
+            self.taken(cx, h, again, Some(m), Taker::Monster(m));
             cx.fire_by(m, "OnPickup", Some(&told), None);
             // (What that set off may have hurt those after it.)
             count(&mut monsters.ai, cx);
@@ -1393,7 +1421,7 @@ impl Pickups {
                     self.over.push((m, RUNS_DOWN));
                 }
                 self.take_in(cx, h, Taker::Monster(m));
-                self.taken(cx, h, None, Some(m));
+                self.taken(cx, h, None, Some(m), Taker::Monster(m));
                 cx.fire_by(m, "OnPickup", Some(&now.to_string()), None);
                 break;
             }
@@ -1474,6 +1502,14 @@ impl Pickups {
     pub(crate) fn stands_again(&mut self, cx: &mut Cx<'_>, h: Handle) {
         self.back_home(cx, h);
         self.start_respawn_fade(h);
+        Self::sounds_back(cx, h);
+    }
+
+    /// It is heard that `h` is back.
+    fn sounds_back(cx: &mut Cx<'_>, h: Handle) {
+        if let Some(at) = cx.pos(h) {
+            cx.gameplay.state.sounds.push(crate::sounds::spawned(at));
+        }
     }
 
     /// `h` where it was placed, as it stood there, and still.
@@ -1554,12 +1590,13 @@ impl Pickups {
         self.respawn_timers.retain(|t| t.0 != h);
         let was_taken = self.collected.contains(&h);
         cx.set(h, "collect_collected", Value::Bool(false));
-        self.start_respawn_fade(h);
         self.collected.retain(|c| *c != h);
         forget_thing(cx.parts.players, h);
         if was_taken {
             self.back_to_place(cx, h);
+            Self::sounds_back(cx, h);
         }
+        self.start_respawn_fade(h);
         Self::set_kinematic(cx, h, false);
         cx.fire(h, "OnRespawn");
         true
@@ -1593,6 +1630,7 @@ impl Pickups {
             self.collected.retain(|c| *c != h);
             self.back_to_place(cx, h);
             self.start_respawn_fade(h);
+            Self::sounds_back(cx, h);
             Self::set_kinematic(cx, h, false);
             cx.fire(h, "OnRespawn");
         }
@@ -2432,6 +2470,12 @@ fn no_use_for(p: &Map, player: &PlayerSlot) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a pickup gives a weapon.
+fn is_weapon(p: &Map, arms: &Arms) -> bool {
+    p.get("collect_type").and_then(Value::as_str) == Some("item")
+        && item_of(p, arms).is_some_and(|i| i.weapon.is_some())
 }
 
 /// `collect_value`.

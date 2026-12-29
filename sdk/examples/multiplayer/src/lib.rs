@@ -52,6 +52,9 @@ const NOTICES: f64 = 800.0;
 const SIGHT: f64 = 1024.0;
 /// They hear somebody walk from here,
 const STEPS: f32 = 250.0;
+/// How near a bot hears somebody collect something, through walls too: as far
+/// as Fio has players hear it.
+const COLLECTS: f64 = 768.0;
 /// and see what is this far to either side of where they look (its cosine).
 const VIEW: f64 = 0.5;
 /// They are there.
@@ -76,6 +79,10 @@ const STROLLS: f64 = 0.65;
 const STROLL_ONCE_IN: f64 = 12.0;
 /// Its picture, which the HUD shows as it does a key, and its numbers.
 const HASTE_ICON: &str = "assets/sprites/multiplayer/haste.png";
+/// It sounds from whoever takes it and goes along with them: once, for its
+/// loop is silence, and is taken away after so many seconds.
+const HASTE_SOUND: &str = "assets/sounds/multiplayer/haste.wav";
+const HASTE_SOUNDS: u32 = 3;
 /// Rage: how long it lasts, in seconds, its picture, its numbers and the
 /// screams whoever has it screams all the while.
 const RAGE: u32 = 8;
@@ -1074,6 +1081,11 @@ impl Multiplayer {
         fio.command(&format!("trail {id} on"));
         // (A bot too: for who sees through its eyes.)
         fio.command(&format!("give {id} key {HASTE_ICON}"));
+        // (Rage's scream goes on: then it is heard where it was taken.)
+        fio.command(&match self.fighters[i].rage {
+            0 => format!("voice {id} {HASTE_SOUND}"),
+            _ => format!("sound {HASTE_SOUND} {id}"),
+        });
         self.wear(fio, i);
         self.pace(fio, i);
         self.show_status(fio);
@@ -1164,6 +1176,9 @@ impl Multiplayer {
         }
         let id = &self.fighters[i].id;
         fio.command(&format!("trail {id} off"));
+        if self.fighters[i].rage == 0 {
+            fio.command(&format!("voice {id}"));
+        }
         self.wear(fio, i);
         fio.command(&format!("take {id} key {HASTE_ICON}"));
         self.pace(fio, i);
@@ -1180,6 +1195,9 @@ impl Multiplayer {
                     f.haste = left - 1;
                     if f.haste % TICKS as u32 != 0 {
                         continue;
+                    }
+                    if f.haste == (HASTE - HASTE_SOUNDS) * TICKS as u32 && f.rage == 0 {
+                        fio.command(&format!("voice {}", f.id));
                     }
                     self.wear(fio, i);
                 }
@@ -1714,6 +1732,14 @@ impl Multiplayer {
         let mind = &mut self.fighters[by].mind;
         if let Some(back) = mind.back.get_mut(which) {
             *back = self.ticks + wait;
+        }
+        let (at, floor) = (self.fighters[by].at, self.fighters[by].floor());
+        for (i, f) in self.fighters.iter_mut().enumerate() {
+            let d = [0, 1, 2].map(|k| f.at[k] - at[k]);
+            let near = d.iter().map(|n| n * n).sum::<f64>() < COLLECTS * COLLECTS;
+            if i != by && f.bot && f.away.is_none() && near {
+                f.mind.notice(by, floor, self.ticks);
+            }
         }
         for i in 0..self.fighters.len() {
             let f = &self.fighters[i];
