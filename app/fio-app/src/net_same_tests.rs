@@ -355,6 +355,7 @@ fn a_match_needs_the_same_package_too() {
     until("courtyard", &mut [&mut ada, &mut ben], |d| {
         d[0].app.world_name() == "courtyard.json"
     });
+    std::fs::remove_dir_all(made.parent().unwrap()).unwrap();
     for d in [ada, ben] {
         std::fs::remove_dir_all(&d.root).unwrap();
     }
