@@ -65,7 +65,17 @@ fn a_parked_brush_has_its_bounds_and_2d_views_and_its_3d_part_when_it_comes() {
         w.unpark_all();
         s.sync(&mut w, &[]);
         assert_eq!(s.brushes_drawn(), whole.brushes_drawn(), "{name}");
-        assert!(triangles(&s) == triangles(&whole), "{name}");
+        let (now, all) = (triangles(&s), triangles(&whole));
+        let other = now.iter().zip(&all).find(|(a, b)| a != b).map(|(a, b)| {
+            let f = |t: &[u32]| t.iter().map(|v| f32::from_bits(*v)).collect::<Vec<_>>();
+            (f(a), f(b))
+        });
+        assert!(
+            now == all,
+            "{name}: {} of {}: {other:?}",
+            now.len(),
+            all.len()
+        );
         // Parked again, and again there, it is not made anew.
         for on in [true, false] {
             w.park_brushes((0..n).filter(|r| r % 2 == 1), on);

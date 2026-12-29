@@ -1693,6 +1693,13 @@ mod tests {
             &mut t,
             &format!("{{\"mine\": {{\"n\": {n}, \"map\": \"{long}\"}}}}"),
         );
+        // (It is a hundred packets: what the system drops of them comes again.)
+        for _ in 0..50 {
+            if !t.all[1].shown.trouble.is_empty() {
+                break;
+            }
+            t.run(0.1);
+        }
         assert!(t.all[1].shown.trouble.contains("differs from the Host's"));
         assert_eq!(t.all[0].members.len(), 0);
         // And what a host may say is short, and of one line.

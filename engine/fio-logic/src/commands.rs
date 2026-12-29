@@ -186,11 +186,13 @@ pub const MAP_MAY: &[&str] = &[
 /// `USER_ONLY_COMMANDS`: what only the user may: it writes a file or a
 /// setting, ends the program or the Play, waits for the user's hand, or takes
 /// away what the console has told them.
-pub const USER_ONLY: [&str; 19] = [
+pub const USER_ONLY: [&str; 20] = [
     // (What the player has is theirs.)
     "achievements",
     // (It records the navigation of the user's own map.)
     "nav_record",
+    // (It tries out what a powerup paints round the screen.)
+    "overlay",
     // (The picture is for whoever makes the map.)
     "nav_show",
     "bind",
