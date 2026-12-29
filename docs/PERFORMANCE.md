@@ -1233,6 +1233,18 @@ STATUS.md, "Shadows and Multiplayer audited", has what was done. Triangles drawn
 
 The last picture of each walk is the same file to the byte. Not measured: a frame's time on a graphics card.
 
+The lamps' maps in the arenas with a fan, the same kind of walk: triangles and models drawn into them in a view that drew any (the
+median; `FIO_SHADOW_SPLIT=0` is before). A lamp in whose light something moves has a standing map now, as the sun has:
+
+| | Before | Now |
+|---|---|---|
+| CTF_Tunnel, Low | 19,175 and 28 models | 274 and none |
+| CTF_Tunnel, Medium | 20,030 and 33 models | 262 and none |
+| DM_Fan, Low | 38,667 and 24 models | 504 and none |
+| DM_Fan, Medium | 37,467 and 20 models | 504 and none |
+
+The same pictures to the byte; as many texels touched as before; six faces more of memory for such a lamp (25 MB at 1,024).
+
 A tick of a match of 60 seconds with 8 bots (`what_a_match_costs`; the release profile, ms):
 
 | Arena | Median before | now | 99th before | now |

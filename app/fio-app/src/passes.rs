@@ -598,6 +598,8 @@ pub struct LampCaster {
     pub turn: u32,
     pub run: u32,
     pub instance: u32,
+    /// It has moved before: in no lamp's standing map (shadows.rs, `Still`).
+    pub restless: bool,
 }
 
 impl LampCaster {

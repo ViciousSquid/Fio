@@ -25,9 +25,10 @@
 use super::{LampCaster, ScenePass, Stage, Sync, View};
 use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::shadow_maps::{
-    self as sm, CasterPool, Drawn, Picked, PictureCorner, ShadowLight, SlotOwners, Spans,
-    SHADOW_SLOTS,
+    self as sm, CasterKey, CasterPool, Drawn, Picked, PictureCorner, ShadowLight, SlotOwners,
+    Spans, SHADOW_SLOTS,
 };
+use fio_world::fasthash::FastSet;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// One cube face's uniform (matrix, light), at the dynamic offset alignment.
@@ -97,6 +98,19 @@ pub struct Shadows {
     shapes: [Shapes; SHADOW_SLOTS],
     /// What of each slot's map is still to be drawn again ([`Stale`]).
     stale: [Stale; SHADOW_SLOTS],
+    /// The standing map of each slot that holds something restless
+    /// ([`Still`]), and the brushes that are in it.
+    still: [Option<Still>; SHADOW_SLOTS],
+    standing: [FastSet<CasterKey>; SHADOW_SLOTS],
+    /// The brushes that have moved in a lamp's reach: in no standing map.
+    restless: FastSet<CasterKey>,
+    copy_pipeline: crate::later::RenderPipeline,
+    copy_layout: wgpu::BindGroupLayout,
+    /// Lamps have standing maps (`FIO_SHADOW_SPLIT=0`: none, as before).
+    pub split: bool,
+    /// What [`Shadows::draw_maps`] last drew into the lamps' maps: triangles
+    /// of brushes, and models.
+    pub drawn_last: (u64, usize),
     /// How much smaller than it asks a lamp's map is, by its key, for how
     /// far off the lamp's light ends ([`smaller`]).
     smaller: fio_world::fasthash::FastMap<u32, u8>,
@@ -383,6 +397,7 @@ impl Shadows {
                 multiview_mask: None,
                 cache: None,
             });
+        let (copy_pipeline, copy_layout) = super::sun_map::depth_copy(device);
         let face_buf = buffer(
             device,
             "shadow faces",
@@ -448,6 +463,13 @@ impl Shadows {
             drawn: Default::default(),
             shapes: Default::default(),
             stale: Default::default(),
+            still: Default::default(),
+            standing: Default::default(),
+            restless: FastSet::default(),
+            copy_pipeline,
+            copy_layout,
+            split: split_maps(),
+            drawn_last: (0, 0),
             smaller: Default::default(),
             held: Default::default(),
             making: None,
@@ -536,6 +558,7 @@ impl Shadows {
         (self.array, self.layers, self.sample_view) = depth_array(&self.device, 1, 1);
         (self.array_size, self.array_slots) = (1, 1);
         self.drawn = Default::default();
+        self.still = Default::default();
         self.bind_version += 1;
         if !self.enabled {
             if let Some(sun) = &mut self.sun {
@@ -776,40 +799,54 @@ struct Shapes {
 
 impl Shapes {
     /// Hold what is in the reach of `l` now. Returns the bounds of what
-    /// came, went, moved or turned: where it was and where it is.
+    /// came, went, moved or turned: where it was and where it is; and the
+    /// same of those that stand alone, for a standing map ([`Still`]).
     fn follow(
         &mut self,
         passes: &[Box<dyn ScenePass>],
         l: &ShadowLight,
         texel: f32,
         size: u32,
-    ) -> Vec<([f32; 3], [f32; 3])> {
+    ) -> [Vec<Bounds>; 2] {
         let key = passes.iter().map(|p| p.lamp_casters_key()).sum();
         if let Some(seen) = self.seen.replace(key) {
             let moved = |p: &Box<dyn ScenePass>| p.lamp_casters_moved(seen, l.pos, l.far());
             if seen == key || !passes.iter().any(moved) {
-                return Vec::new();
+                return Default::default();
             }
         }
         let mut now = casters_of(passes, l, texel, size);
         now.sort_unstable();
         let was = std::mem::replace(&mut self.held, now);
-        let (mut a, mut b) = (was.iter().peekable(), self.held.iter().peekable());
-        let mut boxes = Vec::new();
-        loop {
-            let of = |c: Option<&&LampCaster>| c.map(|c| c.shape());
-            match (of(a.peek()), of(b.peek())) {
-                (None, None) => break,
-                (x, y) if x == y => {
-                    (a.next(), b.next());
+        // What is in one and not in the other, of all or of those that stand.
+        let apart = |standing: bool| {
+            let of = |c: &&LampCaster| !(standing && c.restless);
+            let mut a = was.iter().filter(of).peekable();
+            let mut b = self.held.iter().filter(of).peekable();
+            let mut boxes = Vec::new();
+            loop {
+                let of = |c: Option<&&LampCaster>| c.map(|c| c.shape());
+                match (of(a.peek()), of(b.peek())) {
+                    (None, None) => break,
+                    (x, y) if x == y => {
+                        (a.next(), b.next());
+                    }
+                    (Some(x), y) if y.is_none_or(|y| x < y) => {
+                        boxes.extend(a.next().map(LampCaster::bounds));
+                    }
+                    _ => boxes.extend(b.next().map(LampCaster::bounds)),
                 }
-                (Some(x), y) if y.is_none_or(|y| x < y) => {
-                    boxes.extend(a.next().map(LampCaster::bounds));
-                }
-                _ => boxes.extend(b.next().map(LampCaster::bounds)),
             }
-        }
-        boxes
+            boxes
+        };
+        [apart(false), apart(true)]
+    }
+
+    /// Whether the standing map has this one: it is held, and was not
+    /// restless when the maps were last told of the models.
+    fn stands(&self, c: &LampCaster) -> bool {
+        let at = self.held.binary_search_by(|h| h.shape().cmp(&c.shape()));
+        at.is_ok_and(|i| !self.held[i].restless)
     }
 }
 
@@ -1000,8 +1037,68 @@ fn smaller(out: f64, was: Option<u8>) -> u8 {
     }
 }
 
+/// The widest map that has a standing one beside it (100 MB).
+const WIDEST_STILL: u32 = 2048;
+
+/// `FIO_SHADOW_SPLIT=0`: no lamp has a standing map, and a part of a face is
+/// drawn again with all that shows there, as before. To compare.
+fn split_maps() -> bool {
+    !std::env::var("FIO_SHADOW_SPLIT").is_ok_and(|v| v.trim() == "0")
+}
+
+/// A slot's standing map: its six faces with all the slot holds but what has
+/// moved before (a fan's blades, a door, a bot). Where something moves, that
+/// part of the face is copied from here and only the restless are drawn over
+/// the copy, which is the same depth as all of them drawn afresh: a fan that
+/// turns in a lamp's light costs its blades, where it cost every brush and
+/// model behind them. Made a face at a time, when a part of that face is
+/// first drawn again.
+struct Still {
+    #[allow(dead_code)]
+    tex: wgpu::Texture,
+    layers: Vec<wgpu::TextureView>,
+    /// For the copy: each face as a texture.
+    binds: Vec<wgpu::BindGroup>,
+    /// What of it is to be drawn again (`unmade`: a face never drawn).
+    stale: Stale,
+}
+
+impl Still {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, size: u32) -> Still {
+        let (tex, layers, _) = depth_array(device, size, 1);
+        let bind = |view: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("shadow depth copy"),
+                layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                }],
+            })
+        };
+        Still {
+            binds: layers.iter().map(bind).collect(),
+            tex,
+            layers,
+            stale: Stale::all(),
+        }
+    }
+}
+
+/// What a part draws, and into which map.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// All that shows there, into the slot's map.
+    All,
+    /// What stands, into the standing map.
+    Standing,
+    /// The standing map's copy and the restless over it, into the slot's.
+    Over,
+}
+
 /// One part of a map to draw this frame.
 struct Part {
+    kind: Kind,
     face: usize,
     /// The part of the face (wiped first); `None`: all of it, cleared.
     rect: Option<Rect>,
@@ -1036,6 +1133,10 @@ impl Shadows {
         passes: &[Box<dyn ScenePass>],
     ) {
         self.faces_drawn_last = 0;
+        self.drawn_last = (0, 0);
+        if !self.split {
+            self.still = Default::default();
+        }
         if tell() {
             eprintln!(
                 "shadow tell: frame cam {:?} probe {} eye {:?}",
@@ -1067,6 +1168,7 @@ impl Shadows {
         if lights.is_empty() {
             self.owners.clear();
             self.drawn = Default::default();
+            self.still = Default::default();
             (self.making, self.turning) = (None, false);
             self.send_block(block);
             return;
@@ -1131,6 +1233,7 @@ impl Shadows {
         let (slots, fresh) = self.owners.assign(&keys);
         for s in fresh {
             self.drawn[s] = None;
+            self.still[s] = None;
         }
         let light_of = |key: u32| match making {
             Some(m) if key & MAKING != 0 => m,
@@ -1147,6 +1250,7 @@ impl Shadows {
         let count = count.max(now.len() as u32 + u32::from(spare));
         if self.ensure_array(size, count) || redraw_every_frame() {
             self.drawn = Default::default();
+            self.still = Default::default();
         }
         // (No wider than the maps came out: `fitting` makes them smaller where
         // there are many.)
@@ -1183,6 +1287,8 @@ impl Shadows {
                 false => 2.0 / size as f32,
             };
             let stale = &mut self.stale[s];
+            let (still, standing) = (&mut self.still[s], &mut self.standing[s]);
+            let mut moves = false;
             let mut why = String::new();
             if tell()
                 && self.drawn[s]
@@ -1196,27 +1302,76 @@ impl Shadows {
                     if *seen != version {
                         match self.pool.changes.since(*seen) {
                             Some(moved) => {
-                                let boxes = d.follow_boxes(&self.pool, moved, &l);
+                                // One that moves where it is held is restless
+                                // from now on; the standing map has what is
+                                // held and is not.
+                                let (mut boxes, mut stood) = (Vec::new(), Vec::new());
+                                let split = still.is_some();
+                                d.follow_each(&self.pool, moved, &l, |key, was, now| {
+                                    boxes.extend(was);
+                                    boxes.extend(now);
+                                    if was.is_some() && now.is_some() {
+                                        self.restless.insert(key);
+                                    }
+                                    if !split {
+                                        return;
+                                    }
+                                    if standing.remove(&key) {
+                                        stood.extend(was);
+                                    }
+                                    if now.is_some() && !self.restless.contains(&key) {
+                                        standing.insert(key);
+                                        stood.extend(now);
+                                    }
+                                });
                                 if tell() && !boxes.is_empty() {
                                     why += &format!(" brushes-moved({})", moved.len());
                                 }
-                                stale.add(boxes, &l)
+                                moves |= !boxes.is_empty();
+                                stale.add(boxes, &l);
+                                if let Some(still) = still.as_mut() {
+                                    still.stale.add(stood, &l);
+                                }
                             }
                             None => {
                                 let next = Drawn::now(&self.pool, &l, size);
                                 let faces = d.faces_to(&next, &l);
                                 (0..6).filter(|&f| faces[f]).for_each(|f| stale.all_of(f));
+                                if let Some(still) = still.as_mut() {
+                                    let faces = (0..6).filter(|&f| faces[f]);
+                                    faces.for_each(|f| still.stale.all_of(f));
+                                    let keys = next.casters.iter().map(|c| c.0);
+                                    *standing =
+                                        keys.filter(|k| !self.restless.contains(k)).collect();
+                                }
                                 *d = next;
                                 why += " brushes-lost-count";
                             }
                         }
                         *seen = version;
                     }
-                    let boxes = self.shapes[s].follow(passes, &l, texel, size);
+                    let [boxes, stood] = self.shapes[s].follow(passes, &l, texel, size);
                     if tell() && !boxes.is_empty() {
                         why += &format!(" models-moved({})", boxes.len());
                     }
+                    moves |= !boxes.is_empty();
                     stale.add(boxes, &l);
+                    if let Some(still) = still.as_mut() {
+                        still.stale.add(stood, &l);
+                    }
+                    // Something moved in a map that holds what is restless:
+                    // it has a standing map from now on, made face by face.
+                    let wide = size <= WIDEST_STILL && !whole_maps();
+                    if moves && still.is_none() && self.split && wide && !unseen && !l.follows {
+                        let of = |k: &CasterKey| self.restless.contains(k);
+                        let holds = d.casters.iter().any(|c| of(&c.0))
+                            || self.shapes[s].held.iter().any(|c| c.restless);
+                        if holds {
+                            *still = Some(Still::new(&self.device, &self.copy_layout, size));
+                            let keys = d.casters.iter().map(|c| c.0);
+                            *standing = keys.filter(|k| !of(k)).collect();
+                        }
+                    }
                 }
                 None => {
                     why += " new";
@@ -1224,6 +1379,8 @@ impl Shadows {
                     self.shapes[s] = Shapes::default();
                     self.shapes[s].follow(passes, &l, texel, size);
                     *stale = Stale::all();
+                    *still = None;
+                    standing.clear();
                 }
             }
             // What is drawn of it now: (face, its part or all of it). Of a
@@ -1312,11 +1469,84 @@ impl Shadows {
             if due.is_empty() {
                 continue;
             }
+            // Where the slot has a standing map, each face that is drawn
+            // has its own made up to date first (all of one never drawn, if
+            // whole faces are left this frame), and is then that map's copy
+            // with the restless over it. A face whose standing map must
+            // wait is drawn with all that shows there, as before.
+            let mut work: Vec<(Kind, usize, Option<Rect>, bool)> = Vec::new();
+            let mut ready = [false; 6];
+            if let Some(still) = self.still[s].as_mut() {
+                let mut asked = [false; 6];
+                for &(face, rect, _) in &due {
+                    if rect == Some([0; 4]) || std::mem::replace(&mut asked[face], true) {
+                        continue;
+                    }
+                    ready[face] = !still.stale.is_stale(face);
+                    if ready[face] {
+                        continue;
+                    }
+                    let all = match lit.as_ref().and_then(|r| r[face]) {
+                        Some(r) if r != [0, 0, size, size] => Some(r),
+                        _ => None,
+                    };
+                    let within = |r: Rect| match all {
+                        None => Some(r),
+                        Some(a) => {
+                            let r = [
+                                r[0].max(a[0]),
+                                r[1].max(a[1]),
+                                r[2].min(a[2]),
+                                r[3].min(a[3]),
+                            ];
+                            (r[0] < r[2] && r[1] < r[3]).then_some(r)
+                        }
+                    };
+                    let parts = match still.stale.unmade[face] {
+                        true => None,
+                        false => still.stale.parts(face, &l, size),
+                    };
+                    match parts {
+                        Some(rects) => {
+                            let rects = rects.into_iter().filter_map(within);
+                            work.extend(rects.map(|r| (Kind::Standing, face, Some(r), false)));
+                        }
+                        None if *left > 0 => {
+                            *left -= 1;
+                            work.push((Kind::Standing, face, all, false));
+                        }
+                        None => continue,
+                    }
+                    let stale = &mut still.stale;
+                    (stale.unmade[face], stale.whole[face]) = (false, false);
+                    stale.boxes[face].clear();
+                    ready[face] = true;
+                }
+            }
+            work.extend(due.into_iter().map(|(face, rect, clear)| {
+                let kind = match ready[face] && rect != Some([0; 4]) {
+                    true => Kind::Over,
+                    false => Kind::All,
+                };
+                (kind, face, rect, clear)
+            }));
             let held = &self.drawn[s].as_ref().expect("drawn").0.casters;
             let models = casters_of(passes, &l, texel, size);
             let (at, far) = (l.pos.map(f64::from), l.far() as f64);
-            let mut parts = Vec::with_capacity(due.len());
-            for (face, rect, clear) in due {
+            let (standing, shapes) = (&self.standing[s], &self.shapes[s]);
+            let mut parts = Vec::with_capacity(work.len());
+            for (kind, face, rect, clear) in work {
+                // Which of what shows there this part draws.
+                let brush = |key: &CasterKey| match kind {
+                    Kind::All => true,
+                    Kind::Standing => standing.contains(key),
+                    Kind::Over => !standing.contains(key),
+                };
+                let model = |c: &LampCaster| match kind {
+                    Kind::All => true,
+                    Kind::Standing => shapes.stands(c),
+                    Kind::Over => !shapes.stands(c),
+                };
                 // What shows in the part: all that the slot holds, for a face.
                 let shows = |b: &Bounds| match rect {
                     None => true,
@@ -1328,7 +1558,7 @@ impl Shadows {
                 };
                 let keys: Vec<_> = held
                     .iter()
-                    .filter(|c| shows(&(c.2, c.3)))
+                    .filter(|c| brush(&c.0) && shows(&(c.2, c.3)))
                     .map(|c| c.0)
                     .collect();
                 let mut draws = |pictured: bool| {
@@ -1347,9 +1577,12 @@ impl Shadows {
                 };
                 let mut models = models.clone();
                 models.retain(|c| {
-                    sm::faces_touched(&[c.bounds()], at, far)[face] && shows(&c.bounds())
+                    model(c)
+                        && sm::faces_touched(&[c.bounds()], at, far)[face]
+                        && shows(&c.bounds())
                 });
                 parts.push(Part {
+                    kind,
                     face,
                     rect,
                     clear,
@@ -1374,6 +1607,7 @@ impl Shadows {
                 self.owners.owner[is] = Some(m.key);
                 self.owners.owner[was] = None;
                 self.drawn[was] = None;
+                self.still[was] = None;
                 slots[old].1 = is;
                 self.held.entry(m.key).and_modify(|h| h.0 = m);
                 self.making = None;
@@ -1406,13 +1640,24 @@ impl Shadows {
         if jobs.is_empty() {
             return;
         }
+        let all_parts = || jobs.iter().flat_map(|j| j.parts.iter());
+        self.drawn_last = (
+            all_parts().map(|p| p.draws.2 + p.pictures.2).sum(),
+            all_parts().map(|p| p.models.len()).sum(),
+        );
         if tell() {
             let parts = || {
                 jobs.iter()
                     .flat_map(|j| j.parts.iter().map(move |p| (j.size, p)))
             };
-            let tris: u64 = parts().map(|(_, p)| p.draws.2 + p.pictures.2).sum();
-            let models: usize = parts().map(|(_, p)| p.models.len()).sum();
+            let (tris, models) = self.drawn_last;
+            let of = |kind: Kind| parts().filter(|(_, p)| p.kind == kind).count();
+            eprintln!(
+                "shadow tell: parts: {} with all that shows, {} of standing maps, {} copies of those",
+                of(Kind::All),
+                of(Kind::Standing),
+                of(Kind::Over)
+            );
             let texels: u64 = parts()
                 .map(|(size, p)| match p.rect {
                     None => u64::from(size) * u64::from(size),
@@ -1457,7 +1702,11 @@ impl Shadows {
                 let face = part.face;
                 // (A face counts once, in however many parts.)
                 let nothing = part.rect == Some([0; 4]);
-                self.faces_drawn_last += usize::from(!nothing && last.replace(face) != Some(face));
+                let counts = !nothing && part.kind != Kind::Standing;
+                self.faces_drawn_last += usize::from(counts && last.replace(face) != Some(face));
+                let still = self.still[job.slot]
+                    .as_ref()
+                    .filter(|_| part.kind != Kind::All);
                 let load = match part.rect.filter(|_| !part.clear) {
                     None => wgpu::LoadOp::Clear(1.0),
                     Some(_) => wgpu::LoadOp::Load,
@@ -1466,7 +1715,10 @@ impl Shadows {
                     label: Some("shadow face"),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &self.layers[job.slot * 6 + face],
+                        view: match still.filter(|_| part.kind == Kind::Standing) {
+                            Some(still) => &still.layers[face],
+                            None => &self.layers[job.slot * 6 + face],
+                        },
                         depth_ops: Some(wgpu::Operations {
                             load,
                             store: wgpu::StoreOp::Store,
@@ -1484,12 +1736,18 @@ impl Shadows {
                     None => pass.set_scissor_rect(0, 0, job.size, job.size),
                     Some([x0, y0, x1, y1]) => {
                         pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-                        if !part.clear {
+                        if !part.clear && part.kind != Kind::Over {
                             pass.set_pipeline(&self.wipe_pipeline);
                             pass.set_bind_group(0, &self.face_bind, &group);
                             pass.draw_list(0..3, 0..1);
                         }
                     }
+                }
+                // What stands there, as the standing map has it.
+                if let Some(still) = still.filter(|_| part.kind == Kind::Over) {
+                    pass.set_pipeline(&self.copy_pipeline);
+                    pass.set_bind_group(0, &still.binds[face], &[]);
+                    pass.draw_list(0..3, 0..1);
                 }
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &self.face_bind, &group);
