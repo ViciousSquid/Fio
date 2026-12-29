@@ -111,17 +111,18 @@ fn it_counts_down_to_the_maximum_a_second_after_the_last() {
     assert_eq!(s.player_health(), 60.0);
 }
 
-/// The other health stops at the maximum as ever: whole, one still takes it;
-/// over the maximum it is left, and lowers nothing.
+/// The other health stops at the maximum, and what is too much is lost; who
+/// has all their health leaves it (owner, 2026-12-29), and over the maximum
+/// it lowers nothing.
 #[test]
-fn med_health_is_as_it_was() {
+fn med_health_is_for_who_needs_it() {
     let med = |n: &str, x| pickup(n, x, "health", r#","collect_value":50"#);
     let row = [med("A", 400), med("B", 600), med("C", 800), med("D", 1000)];
     let (mut w, mut s) = play(&row);
     for (name, x, from, want, takes) in [
         ("A", 400.0, 20.0, 70.0, true),
-        ("B", 600.0, 80.0, 100.0, true),
-        ("C", 800.0, 100.0, 100.0, true),
+        ("B", 600.0, 99.0, 100.0, true),
+        ("C", 800.0, 100.0, 100.0, false),
         ("D", 1000.0, 113.0, 113.0, false),
     ] {
         put(&mut s, 0, x);
