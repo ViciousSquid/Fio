@@ -5186,7 +5186,10 @@ impl Gfx {
             // standing map, and those that have moved over a copy of it.
             use crate::passes::sun_map::Again;
             use crate::passes::SunCasters;
-            let again = self.shadows.sun_redrawn.filter(|_| self.shadows.sun.is_some());
+            let again = self
+                .shadows
+                .sun_redrawn
+                .filter(|_| self.shadows.sun.is_some());
             if let Some(again) = again {
                 let standing = again == (Again::Parts { standing: true });
                 if again == Again::Whole || standing {

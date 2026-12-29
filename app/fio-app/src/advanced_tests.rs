@@ -735,6 +735,77 @@ fn what_moves_is_drawn_over_the_suns_standing_map() {
     assert!((1..=3).contains(&again), "{few:?}");
 }
 
+/// What a frame costs on this card while things move under the sun: the
+/// standing map against the one map drawn whole, turn about. `cargo test
+/// --release -p fio-app --bin fio-app standing_map -- --include-ignored
+/// --nocapture --test-threads=1` (`SUN_MAP`: another map than the unfinished
+/// office; `SUN_QUALITY`: medium, high or ultra; `SUN_FRAMES`: 60).
+#[test]
+#[ignore = "a measurement"]
+fn the_suns_standing_map_timed() {
+    let Some(g) = open(None) else { return };
+    let ask = |key: &str| std::env::var(key).ok();
+    let map = ask("SUN_MAP").unwrap_or_else(|| "Office_1970s_unfinished".into());
+    let level = ask("SUN_QUALITY").and_then(|q| fio_app::quality::Quality::parse(&q));
+    let frames = ask("SUN_FRAMES").and_then(|n| n.parse().ok()).unwrap_or(60usize);
+    let mut a = app("sun-standing-timed", &map, g);
+    a.choose_quality(Some(level.unwrap_or(fio_app::quality::Quality::Medium)));
+    let g = a.gfx.as_mut().unwrap();
+    g.hd_set.wait = true;
+    g.set_lighting(Lighting::Full);
+    g.finish_advanced(true);
+    a.lighting = Lighting::Full;
+    let card = g.adapter_info.name.clone();
+    println!("on {card}, {map}, {}", a.quality_name());
+    a.toggle_play();
+    assert!(a.playing());
+    // A tick of the scripted walk, and the picture the player has of it:
+    // how long it took, and whether the sun's map was made again for it.
+    let mut tick = 0;
+    let mut frame = |a: &mut crate::App| {
+        let s = a.session.as_mut().unwrap();
+        s.step(&mut a.ed.world, &fio_sim::input::TickInput::trace_play(tick));
+        s.step_monster_ai(&mut a.ed.world);
+        tick += 1;
+        let cam = crate::play_camera_of(a.session.as_ref().unwrap(), 0);
+        a.sync_scene();
+        let g = a.gfx.as_mut().unwrap();
+        let was = g.shadows.sun.as_ref().map_or(0, |s| s.version);
+        let ms = g.bench_3d(&[cam], 1280, 800, false).0[0];
+        (ms, g.shadows.sun.as_ref().map_or(0, |s| s.version) > was)
+    };
+    // (The world comes in, and what falls has fallen.)
+    for _ in 0..2 * frames {
+        frame(&mut a);
+    }
+    a.scene.textures.as_mut().unwrap().wait();
+    let mut medians = [Vec::new(), Vec::new()];
+    for turn in 1..=3 {
+        for whole in [true, false] {
+            let sun = a.gfx.as_mut().unwrap().shadows.sun.as_mut();
+            sun.expect("a sun that casts shadows").whole = whole;
+            // (The first is another map: the standing one drawn.)
+            for _ in 0..4 {
+                frame(&mut a);
+            }
+            let of: Vec<(f64, bool)> = (0..frames).map(|_| frame(&mut a)).collect();
+            let mut ms: Vec<f64> = of.iter().map(|f| f.0).collect();
+            ms.sort_by(f64::total_cmp);
+            let made = of.iter().filter(|f| f.1).count();
+            let brushes = a.gfx.as_ref().unwrap().shadows.sun.as_ref().unwrap().last_brushes;
+            println!(
+                "turn {turn}, {}: a frame's median {:.2} ms, least {:.2}, most {:.2}; the sun's map made again in {made} of {frames} frames, {brushes} triangles of brushes the last time",
+                if whole { "the one map whole" } else { "the standing map  " },
+                ms[ms.len() / 2],
+                ms[0],
+                ms[ms.len() - 1],
+            );
+            medians[usize::from(!whole)].push(ms[ms.len() / 2]);
+        }
+    }
+    println!("medians, ms: the one map whole {:.2?}, the standing map {:.2?}", medians[0], medians[1]);
+}
+
 /// In a world too wide for one map each of two views has its own, and a sun
 /// that stands has neither drawn again; one view alone has one map.
 #[test]

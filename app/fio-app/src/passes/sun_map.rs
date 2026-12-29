@@ -673,7 +673,10 @@ impl SunMap {
             said("the standing map is kept", 0);
             return Some(Again::Parts { standing: false });
         }
-        let ends = [pool.solids.data.len() as u32, pool.pictures.data.len() as u32];
+        let ends = [
+            pool.solids.data.len() as u32,
+            pool.pictures.data.len() as u32,
+        ];
         // What of each array is drawn: all of it, or all but the restless.
         let mut runs = [vec![0..ends[0]], vec![0..ends[1]]];
         if parts {

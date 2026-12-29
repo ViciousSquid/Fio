@@ -40,7 +40,10 @@ fn mode_of(map: &str) -> &'static str {
 
 /// A map of `maps/` that the example has not, put in it.
 fn lend(project: &Path, map: &str) {
-    if example("multiplayer").join(format!("maps/{map}.json")).is_file() {
+    if example("multiplayer")
+        .join(format!("maps/{map}.json"))
+        .is_file()
+    {
         return;
     }
     let root = fio_sim::assets::default_project_root();
@@ -64,7 +67,11 @@ fn resident() -> f64 {
     let Ok(text) = std::fs::read_to_string("/proc/self/statm") else {
         return 0.0;
     };
-    let pages: f64 = text.split(' ').nth(1).and_then(|p| p.parse().ok()).unwrap_or(0.0);
+    let pages: f64 = text
+        .split(' ')
+        .nth(1)
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(0.0);
     pages * 4096.0 / (1024.0 * 1024.0)
 }
 
@@ -78,7 +85,17 @@ fn what_a_match_costs() {
     let maps = var("FIO_COST_MAPS", ARENAS);
     println!(
         "{:<14} {:<12} {:>9} {:>9} {:>9} {:>6} {:>10} {:>10} {:>9} {:>7} {:>7}",
-        "arena", "mode", "median ms", "p99 ms", "worst ms", ">1 ms", "cmds p50", "cmds worst", "start ms", "deaths", "MB +"
+        "arena",
+        "mode",
+        "median ms",
+        "p99 ms",
+        "worst ms",
+        ">1 ms",
+        "cmds p50",
+        "cmds worst",
+        "start ms",
+        "deaths",
+        "MB +"
     );
     for map in maps.split(',').map(str::trim).filter(|m| !m.is_empty()) {
         let mode = var("FIO_COST_MODE", mode_of(map));
@@ -125,7 +142,11 @@ fn what_a_match_costs() {
             start_ms,
             deaths,
             grew,
-            if running { "" } else { "  (the game's code stopped)" }
+            if running {
+                ""
+            } else {
+                "  (the game's code stopped)"
+            }
         );
         drop(a);
         std::fs::remove_dir_all(dir).unwrap();

@@ -103,14 +103,20 @@ fn solid(luck: &mut Luck, sides: usize, centre: [f64; 3], reach: f64) -> Vec<[f6
         }
     }
     while planes.len() < sides.max(6) {
-        let n = [luck.within(-1.0, 1.0), luck.within(-1.0, 1.0), luck.within(-1.0, 1.0)];
+        let n = [
+            luck.within(-1.0, 1.0),
+            luck.within(-1.0, 1.0),
+            luck.within(-1.0, 1.0),
+        ];
         let long = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
         if long < 0.2 {
             continue;
         }
         let by = if scaled { luck.within(0.05, 20.0) } else { 1.0 } / long;
         let n = n.map(|v| v * by);
-        let d = n[0] * centre[0] + n[1] * centre[1] + n[2] * centre[2]
+        let d = n[0] * centre[0]
+            + n[1] * centre[1]
+            + n[2] * centre[2]
             + reach * luck.within(0.5, 1.3) * by * long;
         planes.push([n[0], n[1], n[2], d]);
     }
@@ -123,7 +129,11 @@ fn climbs_says_what_all_the_sides_say() {
     let (mut asked, mut climbed) = (0, 0);
     for round in 0..600 {
         let sides = [6, 8, 12, 20, 40, 70][round % 6];
-        let centre = [luck.within(-200.0, 200.0), luck.within(-100.0, 100.0), luck.within(-200.0, 200.0)];
+        let centre = [
+            luck.within(-200.0, 200.0),
+            luck.within(-100.0, 100.0),
+            luck.within(-200.0, 200.0),
+        ];
         let reach = luck.within(8.0, 400.0);
         let planes = solid(&mut luck, sides, centre, reach);
         for _ in 0..12 {
@@ -131,7 +141,8 @@ fn climbs_says_what_all_the_sides_say() {
             // it, well away from it, or just touching one of its first sides.
             let wide = [4.0, 24.0, 32.0, 64.0, 160.0][(luck.next() * 5.0) as usize];
             let tall = luck.within(8.0, 200.0);
-            let mut feet: [f64; 3] = std::array::from_fn(|k| centre[k] + luck.within(-1.6, 1.6) * reach);
+            let mut feet: [f64; 3] =
+                std::array::from_fn(|k| centre[k] + luck.within(-1.6, 1.6) * reach);
             if luck.next() < 0.25 {
                 // (Whole numbers: sides that only just meet.)
                 feet = feet.map(f64::round);
@@ -155,7 +166,10 @@ fn climbs_says_what_all_the_sides_say() {
         }
     }
     // (Both answers come up often: it is no test of one of them alone.)
-    assert!(climbed * 10 > asked && (asked - climbed) * 10 > asked, "{climbed} of {asked}");
+    assert!(
+        climbed * 10 > asked && (asked - climbed) * 10 > asked,
+        "{climbed} of {asked}"
+    );
 }
 
 #[test]
@@ -163,7 +177,11 @@ fn furthest_says_what_every_line_followed_to_its_end_says() {
     let mut luck = Luck(0xf10_f10);
     for round in 0..400 {
         let sides = [6, 9, 14, 30][round % 4];
-        let centre = [luck.within(-50.0, 50.0), luck.within(-50.0, 50.0), luck.within(-50.0, 50.0)];
+        let centre = [
+            luck.within(-50.0, 50.0),
+            luck.within(-50.0, 50.0),
+            luck.within(-50.0, 50.0),
+        ];
         let reach = luck.within(4.0, 300.0);
         let mut planes = solid(&mut luck, sides, centre, reach);
         // (Now and then a side that leaves nothing.)
@@ -171,8 +189,19 @@ fn furthest_says_what_every_line_followed_to_its_end_says() {
             let p = planes[0];
             planes.push([-p[0], -p[1], -p[2], -p[3] - luck.within(-2.0, 50.0)]);
         }
-        let n = [luck.within(-1.0, 1.0), luck.within(-1.0, 1.0), luck.within(-1.0, 1.0)];
-        let (now, whole) = (fio_physics::grid::furthest(&planes, n), furthest_whole(&planes, n));
-        assert_eq!(now.map(f64::to_bits), whole.map(f64::to_bits), "round {round}");
+        let n = [
+            luck.within(-1.0, 1.0),
+            luck.within(-1.0, 1.0),
+            luck.within(-1.0, 1.0),
+        ];
+        let (now, whole) = (
+            fio_physics::grid::furthest(&planes, n),
+            furthest_whole(&planes, n),
+        );
+        assert_eq!(
+            now.map(f64::to_bits),
+            whole.map(f64::to_bits),
+            "round {round}"
+        );
     }
 }
