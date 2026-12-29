@@ -873,6 +873,10 @@ pub struct Sprites {
     pub look: PickupLook,
     /// The rows of icons that spin and those the world lights.
     spins: std::collections::BTreeSet<u32>,
+    /// The Sml health in play, and whether some of it is new.
+    waves: crate::health_wave::Waves,
+    waves_new: bool,
+    waves_eye: [f64; 3],
     /// (with where each is filed).
     lit: std::collections::BTreeMap<u32, [f64; 3]>,
     lit_cells: Cells<u32>,
@@ -1334,6 +1338,7 @@ impl Sprites {
         anew(&mut self.living, now);
         anew(&mut self.sinking, now);
         anew(&mut self.lying, now);
+        self.waves.renumber(now);
         for rows in [&mut self.sprite_rows, &mut self.arrived, &mut self.touched] {
             *rows = rows.iter().filter_map(|&row| now(row)).collect();
         }
@@ -1379,6 +1384,14 @@ impl Sprites {
         self.split(table, play);
         if let Some(f) = frame {
             self.light_pickups(table, f, play);
+        }
+        if std::mem::take(&mut self.waves_new) {
+            self.waves.find();
+        }
+        // It runs by the clock and towards the player, in mirrors as well.
+        if frame.is_some() {
+            self.waves_eye = eye;
+            self.touched.extend(self.waves.rows());
         }
         // The clock matters only while a pickup spins.
         let clock = match frame {
@@ -1793,8 +1806,12 @@ impl Sprites {
             let bright = table.class_bits(slot) & ENT_BRIGHT != 0;
             spin[3] = if bright { BRIGHT_BODY } else { BODY };
         }
+        let mut at = pos;
+        if let (Some(f), true) = (frame, pickup.is_some_and(|p| p.waves)) {
+            at[1] += self.waves.rise(row, f.clock, self.waves_eye);
+        }
         let sprite = SpriteInstance {
-            pos: pos.map(|v| v as f32),
+            pos: at.map(|v| v as f32),
             size,
             fixed_yaw: yaw,
             alpha: alpha + table.sprite_wound(slot),
@@ -2591,6 +2608,7 @@ impl Sprites {
         let Some(rows) = changes else {
             self.sprite_rows.clear();
             self.spins.clear();
+            self.waves.clear();
             self.lit.clear();
             self.lit_cells.clear();
             self.pickup_light.clear();
@@ -2619,6 +2637,7 @@ impl Sprites {
                 self.sinking.remove(&row);
                 self.lying.remove(&row);
                 self.pickup_light.remove(&row);
+                self.waves.forget(row);
             }
             match (self.sprite_rows.binary_search(&row), is) {
                 (Err(at), true) => {
@@ -2666,6 +2685,9 @@ impl Sprites {
             false => self.spins.remove(&row),
         };
         let at = table.pos(row as usize);
+        if self.split_for.is_some_and(|s| s.1) && pickup.is_some_and(|p| p.waves) {
+            self.waves_new |= self.waves.put(row, at);
+        }
         let was = match pickup.is_some_and(|p| p.lit) {
             true => self.lit.insert(row, at),
             false => self.lit.remove(&row),

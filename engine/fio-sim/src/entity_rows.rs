@@ -697,6 +697,8 @@ pub struct PickupRow {
     /// A game's own picture that turns as a coin (Rust only), and the colour
     /// of its edge: the property `coin`.
     pub coin: Option<[u8; 3]>,
+    /// Sml health: several near each other do a Mexican wave (Rust only).
+    pub waves: bool,
 }
 
 /// The property `coin`: `[r, g, b]`, 0 to 255.
@@ -707,12 +709,14 @@ fn coin_of(props: &Map) -> Option<[u8; 3]> {
 }
 
 impl PickupRow {
-    /// Of a Prop's properties: `None` when it has no icon and is not lit.
+    /// Of a Prop's properties: `None` when it has no icon, is not lit and
+    /// does not wave.
     pub fn of(props: &Map) -> Option<PickupRow> {
         let icon = icon_of(props).map(|i| i as u8);
         let lit = is_lit_pickup(props);
         let coin = coin_of(props);
-        (icon.is_some() || lit || coin.is_some()).then(|| {
+        let waves = fio_entities::prop::collect_kind(props) == fio_entities::prop::SML_HEALTH;
+        (icon.is_some() || lit || coin.is_some() || waves).then(|| {
             let id = match props.get("id") {
                 Some(v) if v.truthy() => fio_entities::pyval::py_str(v),
                 _ => String::new(),
@@ -722,6 +726,7 @@ impl PickupRow {
                 lit,
                 phase: spin_phase(&id),
                 coin,
+                waves,
             }
         })
     }

@@ -54,6 +54,7 @@ pub mod hd;
 pub mod hd_material;
 pub mod hd_noise;
 pub mod hd_sky_form;
+pub mod health_wave;
 pub mod hierarchy;
 pub mod hierarchy_menu;
 pub mod hierarchy_tree;
