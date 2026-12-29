@@ -84,10 +84,10 @@ use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::combat::Arms;
 use crate::gameplay::Gameplay;
+use crate::hurt_numbers::Whose;
 use crate::interact::Hint;
 use crate::io_host::Parts;
 use crate::items::{Effect, Item};
-use crate::hurt_numbers::Whose;
 use crate::players::{runs_down, PlayerSlot, Players, Vitals, OVER_MAX, RUNS_DOWN};
 use crate::props::PropPhysics;
 use crate::writes::WriteLog;
@@ -1363,7 +1363,11 @@ impl Pickups {
                 continue;
             };
             let Some([x, y, z]) = cx.pos(h) else { continue };
-            let near = ai.bodies_in(cx.parts.world, [x - REACH, z - REACH], [x + REACH, z + REACH]);
+            let near = ai.bodies_in(
+                cx.parts.world,
+                [x - REACH, z - REACH],
+                [x + REACH, z + REACH],
+            );
             for b in near {
                 let m = b.monster;
                 let stock = ai.stock(cx.parts.world, m);

@@ -771,7 +771,11 @@ impl AuxLights {
     /// The lights of the cable from the path node in `slot` are these now.
     pub fn string(&mut self, slot: u32, lights: Vec<(LightRow, f32)>) {
         let first = CABLE | slot << 3;
-        let had: Vec<_> = self.strung.range(first..first + 8).map(|(_, l)| *l).collect();
+        let had: Vec<_> = self
+            .strung
+            .range(first..first + 8)
+            .map(|(_, l)| *l)
+            .collect();
         if had == lights {
             return;
         }

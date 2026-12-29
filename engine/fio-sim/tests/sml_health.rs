@@ -61,7 +61,9 @@ fn gone(w: &World, name: &str) -> bool {
 }
 #[test]
 fn five_more_over_the_maximum_but_not_over_120() {
-    let row: Vec<String> = (0..6).map(|i| sml(&format!("S{i}"), 400 + 200 * i)).collect();
+    let row: Vec<String> = (0..6)
+        .map(|i| sml(&format!("S{i}"), 400 + 200 * i))
+        .collect();
     let (mut w, mut s) = play(&row);
     s.players.vitals.health = 50.0;
     let mut takes = |s: &mut PlaySession, i: usize, from: f64| {
@@ -178,14 +180,22 @@ fn a_save_keeps_it() {
     let goes = |s: &mut PlaySession, w: &mut World| {
         (0..seconds(6.0))
             .map(|_| {
-                let now = (s.players[0].vitals.health, s.players[1].vitals.health, has(w));
+                let now = (
+                    s.players[0].vitals.health,
+                    s.players[1].vitals.health,
+                    has(w),
+                );
                 run(s, w, 1);
                 now
             })
             .collect::<Vec<_>>()
     };
     let (on, again) = (goes(&mut s, &mut w), goes(&mut s2, &mut w2));
-    assert!(on[0].0 > 100.0 && on[0].1 > 100.0 && on[0].2 > 100, "{:?}", on[0]);
+    assert!(
+        on[0].0 > 100.0 && on[0].1 > 100.0 && on[0].2 > 100,
+        "{:?}",
+        on[0]
+    );
     assert_eq!(on.iter().zip(&again).position(|(a, b)| a != b), None);
     assert_eq!(on.last(), Some(&(100.0, 100.0, 100)));
 }
@@ -245,10 +255,18 @@ fn it_respawns_as_med_health_does() {
 /// A map from before it: the pickup is what it was, word for word.
 #[test]
 fn an_old_map_is_the_same() {
-    let old = pickup("A", 400, "health", r#","collect_value":25,"sprite_path":"assets/sprites/health.png""#);
+    let old = pickup(
+        "A",
+        400,
+        "health",
+        r#","collect_value":25,"sprite_path":"assets/sprites/health.png""#,
+    );
     let w = world(&[old]);
     let (kind, picture) = (get(&w, "A", "collect_type"), get(&w, "A", "sprite_path"));
     assert_eq!(kind, Some(Value::Str("health".into())));
-    assert_eq!(picture, Some(Value::Str("assets/sprites/health.png".into())));
+    assert_eq!(
+        picture,
+        Some(Value::Str("assets/sprites/health.png".into()))
+    );
     assert_eq!(get(&w, "A", "collect_value"), Some(Value::Int(25)));
 }

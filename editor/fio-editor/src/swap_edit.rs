@@ -90,7 +90,8 @@ pub fn uses(world: &World, targets: &[String]) -> Uses {
             Some(Kind::PathNode) => {
                 add(1, text("cable_texture"));
                 let look = text("cable_look").to_lowercase();
-                let second = |key: &str, word: &str| usize::from(text(key).eq_ignore_ascii_case(word));
+                let second =
+                    |key: &str, word: &str| usize::from(text(key).eq_ignore_ascii_case(word));
                 let at = match look.as_str() {
                     "bunting" => 1 + second("cable_bunting", "vintage"),
                     "festoon" if second("cable_festoon", "one") == 1 => 5,

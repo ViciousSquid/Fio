@@ -1402,7 +1402,11 @@ impl Scene {
             let f = hidden_by(mask, ids, cordon, it) || ids.contains(&*hung.ids[1]);
             if f != it.filtered {
                 it.filtered = f;
-                let lit = if f { Vec::new() } else { crate::cables::light(hung) };
+                let lit = if f {
+                    Vec::new()
+                } else {
+                    crate::cables::light(hung)
+                };
                 self.aux_lights.string(*slot, lit);
                 self.pools.write(it);
                 flipped = true;
@@ -1899,7 +1903,11 @@ impl Scene {
         self.caster_changes.note(slot | CABLE_CASTER);
         let selected = self.cable_selected(slot);
         if let Some((hung, it)) = self.strung.get_mut(&slot) {
-            let lit = if it.filtered { Vec::new() } else { crate::cables::light(hung) };
+            let lit = if it.filtered {
+                Vec::new()
+            } else {
+                crate::cables::light(hung)
+            };
             self.aux_lights.string(slot, lit);
             it.selected = selected;
             self.pools.write(it);
@@ -1932,7 +1940,10 @@ impl Scene {
         let caster = cables::shadow(&verts, &indices);
         (it.lo, it.hi) = (caster.lo.map(f64::from), caster.hi.map(f64::from));
         if let Some(kind) = c.bulbs {
-            let glass = self.textures.as_mut().map_or(0, |t| t.resolve(kind.picture()).0);
+            let glass = self
+                .textures
+                .as_mut()
+                .map_or(0, |t| t.resolve(kind.picture()).0);
             let ends = (hung.from, hung.to);
             cables::bulbs(ends, deep, c, glass, &mut verts, &mut indices);
             for v in &verts {

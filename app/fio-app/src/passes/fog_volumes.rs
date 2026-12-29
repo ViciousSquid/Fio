@@ -287,10 +287,7 @@ impl Pipes {
 }
 
 impl FogVolumes {
-    pub fn new(
-        b: &Build<'_>,
-        near: std::sync::Arc<std::sync::Mutex<NearShare>>,
-    ) -> FogVolumes {
+    pub fn new(b: &Build<'_>, near: std::sync::Arc<std::sync::Mutex<NearShare>>) -> FogVolumes {
         use wgpu::{BufferBindingType as B, SamplerBindingType::Filtering};
         let layout = b
             .device

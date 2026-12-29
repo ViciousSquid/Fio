@@ -1733,7 +1733,8 @@ impl PlaySession {
                 })
                 .collect();
         }
-        self.pickups.restored(world, waits, fades, rows("over_health"));
+        self.pickups
+            .restored(world, waits, fades, rows("over_health"));
         self.pickups.resume_goals(world);
 
         // Without the block every connection could fire again, as Python.

@@ -133,8 +133,13 @@ impl Bulbs {
 }
 
 /// Warm white, red, amber, green, blue: the columns of [`GLASS`].
-const GLASSES: [[f32; 3]; 5] =
-    [[1.0, 0.72, 0.36], [1.0, 0.16, 0.1], [1.0, 0.66, 0.1], [0.2, 0.95, 0.25], [0.2, 0.42, 1.0]];
+const GLASSES: [[f32; 3]; 5] = [
+    [1.0, 0.72, 0.36],
+    [1.0, 0.16, 0.1],
+    [1.0, 0.66, 0.1],
+    [0.2, 0.95, 0.25],
+    [0.2, 0.42, 1.0],
+];
 
 /// What a PathNode says of its cable.
 #[derive(Clone, Debug, PartialEq)]
@@ -189,16 +194,22 @@ impl Cable {
             c.map(|c| c.clamp(0.0, 1.0) as f32)
         };
         let which = text(p, BULBS);
-        let bulbs = text(p, LOOK).eq_ignore_ascii_case(FESTOON).then(|| match which {
-            w if w.eq_ignore_ascii_case(COLOURED) => Bulbs::Coloured,
-            w if w.eq_ignore_ascii_case(ONE) => {
-                // (Black has no colour to glow in: white.)
-                let c = colour_of(BULB_COLOUR, DEFAULT_BULB);
-                let top = c[0].max(c[1]).max(c[2]);
-                Bulbs::One(if top > 0.0 { c.map(|v| v / top) } else { [1.0; 3] })
-            }
-            _ => Bulbs::Warm,
-        });
+        let bulbs = text(p, LOOK)
+            .eq_ignore_ascii_case(FESTOON)
+            .then(|| match which {
+                w if w.eq_ignore_ascii_case(COLOURED) => Bulbs::Coloured,
+                w if w.eq_ignore_ascii_case(ONE) => {
+                    // (Black has no colour to glow in: white.)
+                    let c = colour_of(BULB_COLOUR, DEFAULT_BULB);
+                    let top = c[0].max(c[1]).max(c[2]);
+                    Bulbs::One(if top > 0.0 {
+                        c.map(|v| v / top)
+                    } else {
+                        [1.0; 3]
+                    })
+                }
+                _ => Bulbs::Warm,
+            });
         let shines = bulbs.is_some() && p.get(GIVES_LIGHT).is_some_and(Value::truthy);
         Some(Cable {
             tension: number(TENSION, DEFAULT_TENSION).clamp(LOOSEST, 1.0),
@@ -624,13 +635,17 @@ pub fn light(hung: &Hung) -> Vec<(crate::scene::LightRow, f32)> {
         return Vec::new();
     };
     let spots = bulb_spots(hung.from, hung.to, c.deep(hung.from, hung.to));
-    let boxes = (spots.len() as f64 * BULB_PITCH / LIT_AT_ONCE).ceil().clamp(1.0, 6.0) as usize;
+    let boxes = (spots.len() as f64 * BULB_PITCH / LIT_AT_ONCE)
+        .ceil()
+        .clamp(1.0, 6.0) as usize;
     let mut out = Vec::with_capacity(boxes);
     for i in 0..boxes {
         let (from, to) = (i * spots.len() / boxes, (i + 1) * spots.len() / boxes);
         let mine = &spots[from..to];
         let Some(&first) = mine.first() else { continue };
-        let (lo, hi) = mine.iter().fold((first, first), |(l, h), p| (l.min(*p), h.max(*p)));
+        let (lo, hi) = mine
+            .iter()
+            .fold((first, first), |(l, h), p| (l.min(*p), h.max(*p)));
         let lo = lo - DVec3::new(REACH, REACH, REACH);
         let hi = hi + DVec3::new(REACH, REACH / 2.0, REACH);
         // Its source a little above the bulbs, so that it falls on a floor
@@ -990,25 +1005,47 @@ mod tests {
             let t = format!(r#"{{"next_node":"b","link":"cable","cable_look":"festoon"{more}}}"#);
             Cable::of(fio_json::parse(&t).unwrap().as_object().unwrap()).unwrap()
         };
-        let (glows, shines) = (of(""), of(r#","cable_light":true,"cable_festoon":"coloured""#));
+        let (glows, shines) = (
+            of(""),
+            of(r#","cable_light":true,"cable_festoon":"coloured""#),
+        );
         assert_eq!((glows.bulbs, glows.light), (Some(Bulbs::Warm), 0.0));
         assert_eq!((shines.bulbs, shines.light), (Some(Bulbs::Coloured), 1.0));
         // Of one colour, whichever: its place in the picture has that colour.
         let png = "../../assets/textures/festoon_colours.png";
         let png = image::open(png).unwrap().to_rgb8();
-        for c in [[1.0, 0.0, 0.0], [0.2, 0.4, 0.1], [0.0, 0.5, 1.0], [1.0, 0.4, 0.8], [0.7; 3], [0.0; 3]] {
+        for c in [
+            [1.0, 0.0, 0.0],
+            [0.2, 0.4, 0.1],
+            [0.0, 0.5, 1.0],
+            [1.0, 0.4, 0.8],
+            [0.7; 3],
+            [0.0; 3],
+        ] {
             let [r, g, b] = c;
-            let one = of(&format!(r#","cable_light":true,"cable_festoon":"one","cable_festoon_colour":[{r},{g},{b}]"#));
-            let Some(Bulbs::One(full)) = one.bulbs else { panic!("{:?}", one.bulbs) };
+            let one = of(&format!(
+                r#","cable_light":true,"cable_festoon":"one","cable_festoon_colour":[{r},{g},{b}]"#
+            ));
+            let Some(Bulbs::One(full)) = one.bulbs else {
+                panic!("{:?}", one.bulbs)
+            };
             assert_eq!(full.into_iter().fold(0.0, f32::max), 1.0);
             let (u, v) = one.bulbs.unwrap().place(3);
             let at = |t: f32, n: u32| ((t * n as f32) as u32).min(n - 1);
-            let is = png.get_pixel(at(u, png.width()), at(v.unwrap(), png.height())).0;
+            let is = png
+                .get_pixel(at(u, png.width()), at(v.unwrap(), png.height()))
+                .0;
             for k in 0..3 {
-                assert!((f32::from(is[k]) / 255.0 - full[k]).abs() < 0.02, "{c:?}: {is:?}, not {full:?}");
+                assert!(
+                    (f32::from(is[k]) / 255.0 - full[k]).abs() < 0.02,
+                    "{c:?}: {is:?}, not {full:?}"
+                );
             }
         }
-        assert_eq!(of(r#","cable_festoon":"one""#).bulbs, Some(Bulbs::One(DEFAULT_BULB.map(|v| v as f32))));
+        assert_eq!(
+            of(r#","cable_festoon":"one""#).bulbs,
+            Some(Bulbs::One(DEFAULT_BULB.map(|v| v as f32)))
+        );
         for (b, deep) in [
             (DVec3::new(1000.0, 300.0, 0.0), 0.0),
             (DVec3::new(700.0, 420.0, -500.0), 130.0),
@@ -1019,16 +1056,25 @@ mod tests {
             let long = fio_geometry::cable::length(a, b, deep);
             assert_eq!(spots.len(), (long / 40.0).round() as usize);
             let gaps: Vec<f64> = spots.windows(2).map(|w| (w[1] - w[0]).length()).collect();
-            assert!(gaps.iter().all(|g| (g - long / spots.len() as f64).abs() < 1.0), "{gaps:?}");
+            assert!(
+                gaps.iter()
+                    .all(|g| (g - long / spots.len() as f64).abs() < 1.0),
+                "{gaps:?}"
+            );
             let (mut v, mut i) = (Vec::new(), Vec::new());
             bulbs((a, b), deep, &glows, 7, &mut v, &mut i);
             assert!(i.len() / 3 <= 80 * spots.len());
             crate::mesh_table::Mesh::new(&v, &i); // (One colour and white.)
-            let at = |k: u32, n: usize| DVec3::from_array([0, 1, 2].map(|j| f64::from(v[k as usize][n + j])));
+            let at = |k: u32, n: usize| {
+                DVec3::from_array([0, 1, 2].map(|j| f64::from(v[k as usize][n + j])))
+            };
             for t in i.chunks(3) {
                 let [p, q, r] = [at(t[0], 0), at(t[1], 0), at(t[2], 0)];
                 let out = (q - p).cross(r - p);
-                assert!(out.dot(at(t[0], 3) + at(t[1], 3) + at(t[2], 3)) > 0.0, "turned in");
+                assert!(
+                    out.dot(at(t[0], 3) + at(t[1], 3) + at(t[2], 3)) > 0.0,
+                    "turned in"
+                );
             }
             let hung = |cable: &Cable| Hung {
                 cable: cable.clone(),
@@ -1040,7 +1086,10 @@ mod tests {
             assert!(light(&hung(&glows)).is_empty());
             let lights = light(&hung(&shines));
             let spots = bulb_spots(a, b, shines.deep(a, b));
-            assert_eq!(lights.len(), (spots.len() as f64 * 40.0 / 450.0).ceil() as usize);
+            assert_eq!(
+                lights.len(),
+                (spots.len() as f64 * 40.0 / 450.0).ceil() as usize
+            );
             for p in &spots {
                 let inside = |(l, _): &(crate::scene::LightRow, f32)| {
                     let p = p.to_array();

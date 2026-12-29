@@ -575,10 +575,15 @@ fn monsters_go_on_round_a_dead_player_in_a_game() {
             r#",{{"type":"monster","pos":[-300,96,{z}],"properties":{{"name":"{id}","id":"{id}","health":100,"wake_on_sight":false{more}}}}}"#
         )
     };
-    let more = one("m-errand", 600, r#","non_hostile":true,"walk_to":"-900 96 600""#)
-        + &one("m-hunter", 0, r#","damage":1"#);
+    let more = one(
+        "m-errand",
+        600,
+        r#","non_hostile":true,"walk_to":"-900 96 600""#,
+    ) + &one("m-hunter", 0, r#","damage":1"#);
     let x = |w: &World, id: &str| {
-        let row = (0..w.things.len()).find(|&r| &*w.things.ids[r] == id).unwrap();
+        let row = (0..w.things.len())
+            .find(|&r| &*w.things.ids[r] == id)
+            .unwrap();
         w.things.pos[row].to_array()[0]
     };
     for game in [true, false] {
@@ -591,7 +596,11 @@ fn monsters_go_on_round_a_dead_player_in_a_game() {
         s.players.vitals.dead = true;
         run(&mut s, &mut w, 240);
         assert_eq!(x(&w, "m-errand") < -500.0, game);
-        assert!((x(&w, "m-hunter") + 300.0).abs() < 1.0, "{}", x(&w, "m-hunter"));
+        assert!(
+            (x(&w, "m-hunter") + 300.0).abs() < 1.0,
+            "{}",
+            x(&w, "m-hunter")
+        );
         assert!(s.players.vitals.dead && s.monsters.combat.projectiles.len() == 0);
     }
 }
