@@ -16,6 +16,10 @@ const COMES: f32 = 1.0;
 const GOES: f32 = 2.0;
 /// The net's squares, across and down.
 const NET: [usize; 2] = [64, 36];
+/// How strong it is, and how far in it begins (0 in the middle, 1 at the
+/// edges).
+const MUCH: f32 = 1.4;
+const INNER: f32 = 0.73;
 
 /// One screen's.
 #[derive(Default)]
@@ -94,8 +98,8 @@ impl Overlay {
                 let out = (a.powi(3) + b.powi(3)).cbrt();
                 // Its inner edge reaches in and draws back.
                 let out = out + 0.10 * restless(1.6 * x, 1.6 * y, 1.3 * t, 1.0);
-                let near = smooth(out, 0.66, 1.16) * heaves * shown;
-                let wide = smooth(out, 0.56, 1.04) * heaves * shown;
+                let near = smooth(out, INNER + 0.08, 1.22) * heaves * shown;
+                let wide = smooth(out, INNER, 1.16) * heaves * shown;
                 // Now this sheet is seen here and now that one.
                 let turn = 0.5 + 0.5 * restless(1.3 * x, 1.3 * y, 0.9 * t, 2.0);
                 let flare = 0.72 + 0.5 * restless(2.1 * x, 2.1 * y, 2.6 * t, 3.0);
@@ -107,8 +111,8 @@ impl Overlay {
                     pos2(scale * x + drift[0] * t + px, scale * y + drift[1] * t + py)
                 };
                 let (one, two) = (pull(0.4, 0.13), pull(2.6, 0.15));
-                let ember = [0.80, 0.52, 0.42];
-                let hot = 0.55 * near * near;
+                let ember = [1.0, 0.62, 0.42];
+                let hot = 0.30 * near;
                 let add = |of: [f32; 3], much: f32, hot: f32| {
                     let part = |k: usize| {
                         let c = self.colour[k] * of[k];
@@ -118,14 +122,14 @@ impl Overlay {
                     // (Without opacity: light, put on top of what is there.)
                     Color32::from_rgba_premultiplied(part(0), part(1), part(2), 0)
                 };
-                let dark = Color32::from_black_alpha((150.0 * near) as u8);
+                let dark = Color32::from_black_alpha((170.0 * near) as u8);
                 let rows = [
                     (egui::epaint::WHITE_UV, dark),
-                    (lies(0.85, [0.05, -0.09], pull(4.4, 0.10)), add(ember, near * flare * (1.2 - turn), 0.0)),
-                    (lies(1.25, [-0.08, 0.04], pull(6.1, 0.12)), add(ember, near * flare * turn, 0.3 * hot)),
-                    (lies(1.15, [0.07, 0.05], one), add([1.0; 3], wide * (0.25 + turn), hot)),
-                    (lies(1.55, [-0.06, -0.10], two), add([1.0; 3], wide * (1.2 - turn), hot)),
-                    (lies(2.30, [0.12, -0.05], two), add([1.0; 3], 0.7 * near * flare, hot)),
+                    (lies(0.85, [0.05, -0.09], pull(4.4, 0.10)), add(ember, 0.8 * MUCH * near * flare * (1.2 - turn), 0.0)),
+                    (lies(1.25, [-0.08, 0.04], pull(6.1, 0.12)), add(ember, 0.8 * MUCH * near * flare * turn, 0.0)),
+                    (lies(1.1, [0.07, 0.05], one), add([1.0; 3], MUCH * wide * (1.3 * turn - 0.1), hot)),
+                    (lies(1.4, [-0.06, -0.10], two), add([1.0; 3], MUCH * wide * (1.2 - 1.3 * turn), hot)),
+                    (lies(2.0, [0.12, -0.05], two), add([1.0; 3], 0.35 * MUCH * near * flare, 0.0)),
                 ];
                 for (net, (uv, colour)) in nets.iter_mut().zip(rows) {
                     net.push((at, uv, colour));
