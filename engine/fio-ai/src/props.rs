@@ -197,6 +197,9 @@ pub const ABOVE: &str = "above";
 /// The colour somebody gives off light in, `[r, g, b]` of 255 (the console's
 /// `glow`).
 pub const GLOW: &str = "glow";
+/// The colour of what writhes round the edges of the screen of whoever sees
+/// through its eyes, as [`GLOW`] has it (the console's `overlay`).
+pub const OVERLAY: &str = "overlay";
 /// The most `speed` multiplies by.
 pub const MOST_SPEED: f64 = 8.0;
 /// The least `firing` does.

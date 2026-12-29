@@ -1280,6 +1280,7 @@ impl App {
                     self.underwater_clock.elapsed().as_secs_f64(),
                 );
             }
+            self.draw_overlays(&painter, one, two.map(|(_, half)| half));
             // The HUD (`crate::hud`), with the use prompt (`[RMB] Open`, a
             // GUI screen's), tips, the opening `[ESC] Pause  [F1]
             // Fullscreen` and plain messages of `key_hud` in it; damage

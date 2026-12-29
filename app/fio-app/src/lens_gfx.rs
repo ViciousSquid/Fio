@@ -22,6 +22,7 @@ const SOFT: f32 = 0.65;
 const OPACITY: f32 = 0.9;
 const SIZE: f32 = 1.7;
 const BLUR: f32 = 0.03;
+const WINE = vec3<f32>(0.62, 3.9, 2.9);
 const TAPS = array<vec2<f32>, 12>(
     vec2(0.20, 0.00), vec2(-0.27, 0.25), vec2(0.04, -0.44), vec2(0.35, 0.39),
     vec2(-0.58, -0.10), vec2(0.55, -0.35), vec2(-0.20, 0.68), vec2(-0.37, -0.65),
@@ -38,6 +39,7 @@ fn view(at: vec2<f32>) -> vec3<f32> {
     var shine = 0.0;
     var cover = 0.0;
     var blood = 0.0;
+    var deep = 0.0;
     for (var k = 0; k < i32(lens.head.x); k++) {
         let c = lens.drops[k][0];
         let s = lens.drops[k][1].x;
@@ -48,18 +50,16 @@ fn view(at: vec2<f32>) -> vec3<f32> {
         d.y = (d.y - R * (s - 1.0) * 0.5) / s;
         d.x *= 1.0 + (0.16 + 0.5 * (s - 1.0)) * clamp(d.y / R, -1.0, 1.0);
         let r = length(d) / R;
-        // (Blood is thicker: its edge is sharp, and it covers.)
-        let thick = lens.drops[k][1].y;
-        let soft = mix(SOFT, 0.16, thick);
-        if (r >= 1.0 + soft * 0.3) { continue; }
-        let a = min(c.w * mix(OPACITY, 1.6, thick), 0.97) * (1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, r));
+        if (r >= 1.0 + SOFT * 0.3) { continue; }
+        let a = c.w * OPACITY * (1.0 - smoothstep(1.0 - SOFT, 1.0 + SOFT * 0.3, r));
         let rr = min(r, 1.0);
         let h = sqrt(1.0 - rr * rr);
         var look = -(d / R) * (0.30 - 0.12 * h);
         look.x /= aspect;
         at = mix(at, c.xy + look, a);
         cover = max(cover, a);
-        blood = mix(blood, thick, a);
+        blood = mix(blood, lens.drops[k][1].y, a);
+        deep = mix(deep, h, a);
         let below = clamp(-d.y / R, -1.0, 1.0);
         shade *= mix(1.0, 1.0 - 0.32 * smoothstep(0.0, 1.0, -below), a);
         shine += a * (0.08 + 0.30 * smoothstep(-0.3, 0.9, below));
@@ -73,11 +73,11 @@ fn view(at: vec2<f32>) -> vec3<f32> {
         seen += view(at + taps[t] * vec2<f32>(BLUR / aspect, BLUR));
     }
     seen /= 13.0;
-    let light = dot(seen, vec3<f32>(0.3, 0.6, 0.1));
-    let red = vec3<f32>(0.13, 0.0, 0.0) + vec3<f32>(0.50, 0.012, 0.01) * light;
-    seen = mix(seen, red, min(blood * 1.1, 0.96));
-    let gloss = mix(vec3<f32>(1.0), vec3<f32>(0.55, 0.12, 0.10), blood);
-    return vec4<f32>(mix(view(uv), seen * shade + shine * gloss, cover), 1.0);
+    // Blood is the same water, wine red: it lets less light through, of the red
+    // the most, and the deeper it is the less (owner, 2026-12-29).
+    let wine = exp(-WINE * (0.55 + 0.9 * deep));
+    let tint = mix(vec3<f32>(1.0), wine, blood);
+    return vec4<f32>(mix(view(uv), (seen * shade + shine) * tint, cover), 1.0);
 }
 "#;
 

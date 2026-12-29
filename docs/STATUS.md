@@ -10,11 +10,18 @@ things were when it was written. The tests hold Fio to what is written in them, 
 **This file is a diary, newest first in each part. An older line saying something is missing or not ported may have been
 overtaken since: PARITY.md has where each part stands.**
 
+**What is taken is heard, and Rage is seen at the edges of the screen (owner, 2026-12-29), Rust only:** `Pickups::taken` plays
+`collect.ogg` or `collect_weapon.ogg` from whoever took it, and a player's is a noise for monsters (`pickup`, as loud as a splash);
+`itemspawn.ogg` sounds where a pickup, barrel, player or monster comes back and where a LogicSpawner makes something. Who looks on
+(noclip and `notarget`) collects nothing. Tests: `engine/fio-sim/tests/pickup_sounds.rs`. The console's `overlay` puts writhing embers
+round the edges of somebody's screen (`fio-app/src/overlay.rs`, painted over the view with egui, no part of the renderer; saved with the
+player, a monster's is its property).
+
 **Sml health (owner, 2026-12-29), Rust only:** `collect_type` `sml_health`, shown as Sml health; `health` is shown as Med health
 and is what it was. 5 health, up to 1.2 times the maximum (`players::OVER_MAX`), and over the maximum 1 a second goes, from 1 s
 after the last (`Vitals::run_down`; of monsters `Pickups::over`, those that collect health). Saved: `over_left` of each player,
 `over_health` of monsters. It is no hit: no damage number. Those within 160 of each other do a Mexican wave towards
-the viewer (`fio-app/src/health_wave.rs`, `PickupRow::waves`), one alone bobs: the picture only. Med health is left while one is over the maximum. Multiplayer's bots
+the viewer (`fio-app/src/health_wave.rs`, `PickupRow::waves`), one alone bobs: the picture only. Med health is left while one has the maximum or more (owner, 2026-12-29). Multiplayer's bots
 take it in passing (`Kind::Small`). Tests: `engine/fio-sim/tests/sml_health.rs`. No map has any yet.
 
 **Play with: a map of one's own that is always played in a package's game (owner, 2026-12-29), Rust only:** `play_with` on the primary

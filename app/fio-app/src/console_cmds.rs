@@ -297,6 +297,7 @@ impl App {
             "trail" => self.cmd_trail(a),
             "above" => self.cmd_above(a),
             "glow" => self.cmd_glow(a),
+            "overlay" => self.cmd_overlay(a),
             "voice" => self.cmd_voice(a),
             "gib" => self.cmd_gib(a),
             "spectate" => self.cmd_spectate(a),

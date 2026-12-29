@@ -42,14 +42,10 @@ const TURN_FOR_FULL_PUSH: f64 = 4.0;
 const TAU: f64 = 6.2831853;
 
 /// Somebody blown to pieces within so many units of the camera, before it,
-/// spatters it with blood: less from farther off.
+/// spatters it with blood: less from farther off. It is the water of one who
+/// comes up out of it, only red (owner, 2026-12-29).
 const BLOOD_NEAR: f64 = 420.0;
-const BLOOD_DROPS: [f64; 2] = [12.0, 42.0];
-/// The small ones about each large one, and how large that is.
-const BLOOD_ABOUT: usize = 3;
-const BLOOD_LARGE: f64 = 0.017;
-const BLOOD_RADIUS: [f64; 2] = [0.003, 0.034];
-const BLOOD_SECONDS: f64 = 5.0;
+const BLOOD_DROPS: [f64; 2] = [14.0, SPLASH_DROPS as f64];
 
 /// `wets_bottom_half`: waist deep or more, the eye above the surface.
 pub fn wets_bottom_half(depth_frac: f64, eye_under: bool) -> bool {
@@ -180,16 +176,11 @@ impl LensWater {
             if self.drops.len() >= MAX_DROPS {
                 return;
             }
-            let [lo, hi] = BLOOD_RADIUS;
-            let r = lo + (hi - lo) * self.random().powf(SPLASH_BIAS) * (0.5 + 0.5 * near);
-            let (x, y) = (self.random(), self.random() * 0.9);
-            self.stains(x, y, r);
-            for _ in 0..if r > BLOOD_LARGE { BLOOD_ABOUT } else { 0 } {
-                let (way, far) = (self.random() * TAU, r * (1.9 + 2.2 * self.random()));
-                let small = r * (0.10 + 0.22 * self.random());
-                self.stains(x + far * way.cos() * 0.6, y + far * way.sin(), small);
-            }
+            let mut d = self.splash();
+            d.blood = true;
+            self.drops.push(d);
         }
+        self.merge();
     }
 
     /// `_draw_lens_water`: `dt` seconds on, the eye under water or not, the
@@ -256,23 +247,19 @@ impl LensWater {
         }
     }
 
-    fn stains(&mut self, x: f64, y: f64, r: f64) {
-        if self.drops.len() < MAX_DROPS {
-            let mut d = self.drop(x, y, r, self.clock + BLOOD_SECONDS);
-            // (It is thicker than water, and dries later.)
-            (d.blood, d.dry) = (true, 2.0 * BLOOD_SECONDS);
-            self.drops.push(d);
-        }
+    /// One of those of a splash, anywhere on the glass.
+    fn splash(&mut self) -> Drop {
+        let [lo, hi] = SPLASH_RADIUS;
+        let r = lo + (hi - lo) * self.random().powf(SPLASH_BIAS);
+        let (x, y) = (self.random(), self.random() * 0.92);
+        self.drop(x, y, r, self.clock + LENS_WATER_SECONDS)
     }
 
     /// `surfaced`: splashed all over, in place of what was there.
     fn surfaced(&mut self) {
         self.drops.clear();
-        let [lo, hi] = SPLASH_RADIUS;
         for _ in 0..SPLASH_DROPS {
-            let r = lo + (hi - lo) * self.random().powf(SPLASH_BIAS);
-            let (x, y) = (self.random(), self.random() * 0.92);
-            let d = self.drop(x, y, r, self.clock + LENS_WATER_SECONDS);
+            let d = self.splash();
             self.drops.push(d);
         }
         self.merge();
@@ -320,7 +307,7 @@ impl LensWater {
                 continue;
             }
             let running = d.r > PIN_RADIUS;
-            let mut speed = run_speed(d.r) * if d.blood { 0.5 } else { 1.0 };
+            let mut speed = run_speed(d.r);
             if running {
                 d.phase += dt * TAU * SLIP_RATE * (1.0 + (d.r / RUN_RADIUS).min(1.0));
                 speed *= slip(d.phase);
@@ -438,11 +425,11 @@ mod tests {
         assert!(!drops(500.0).active() && !drops(-100.0).active());
         assert!(drops(100.0).drops.len() > drops(400.0).drops.len());
         let mut l = drops(100.0);
-        assert!((12..=MAX_DROPS).contains(&l.drops.len()) && l.rows().all(|r| r[5] == 1.0));
+        assert!((8..=MAX_DROPS).contains(&l.drops.len()) && l.rows().all(|r| r[5] == 1.0));
         let before = l.drops.len();
         l.bloodied(&[([100.0, 0.0, 0.0], 1.0)], [0.0; 3], ahead);
         assert_eq!(l.drops.len(), before, "once");
-        for _ in 0..(BLOOD_SECONDS / DT) as usize + 2 {
+        for _ in 0..(LENS_WATER_SECONDS / DT) as usize + 2 {
             l.frame(DT, false, false, [0.0; 2]);
         }
         assert!(!l.active());

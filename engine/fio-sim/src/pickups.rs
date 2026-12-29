@@ -2457,14 +2457,15 @@ fn small_for_monsters(cx: &Cx<'_>, h: Handle) -> Option<i64> {
 }
 
 /// Health that this player leaves lying: Sml health with no room for any more,
-/// the other kind when they are over their maximum already.
+/// the other kind when they have all their health already (owner,
+/// 2026-12-29; in Python it is taken all the same).
 fn no_use_for(p: &Map, player: &PlayerSlot) -> bool {
     let v = &player.vitals;
-    let over = v.health > v.max_health;
+    let whole = v.health >= v.max_health;
     match p.get("collect_type").map_or(Some("health"), Value::as_str) {
         Some(SML_HEALTH) => v.health <= 0.0 || v.health >= v.max_health * OVER_MAX,
-        Some("health") => over && value_of(p) >= 0,
-        Some("item") if over => {
+        Some("health") => whole && value_of(p) >= 0,
+        Some("item") if whole => {
             let pickup = item_of(p, &player.arms).and_then(|i| i.pickup.as_ref());
             pickup.is_some_and(|i| i.effect == Effect::Health && i.amount >= 0)
         }

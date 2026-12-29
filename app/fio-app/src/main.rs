@@ -188,6 +188,7 @@ mod net_ui;
 mod no_window;
 #[cfg(test)]
 mod no_window_tests;
+mod overlay;
 mod owner;
 mod packages_ui;
 #[cfg(test)]
@@ -380,6 +381,9 @@ pub(crate) struct App {
     pub(crate) underwater_clock: Instant,
     /// The water on Play's lens.
     lens: fio_app::lens_water::LensWater,
+    /// What writhes round the edges of the player's screen.
+    overlay: overlay::Overlay,
+    overlay_sheets: Option<[egui::TextureHandle; 3]>,
     play_cam: Option<Camera>,
     /// What the HUD needs to know of it.
     play_view: hud::View,
@@ -888,6 +892,18 @@ impl App {
             wading,
             [look.angle, look.pitch],
         );
+        // (Of whoever is looked through, a bot too.)
+        let seen = self.watching.at();
+        let lit = match seen {
+            Some(h) => {
+                let of = self.ed.world.things.row(h).map(|r| &self.ed.world.things.props[r]);
+                of.and_then(|p| p.get(fio_ai::props::OVERLAY))
+                    .and_then(fio_sim::entity_table::glow_of)
+            }
+            None => s.players[0].overlay,
+        };
+        let lit = lit.filter(|_| !s.cutscene.takes_view());
+        self.overlay.frame(if run { dt } else { 0.0 }, lit, seen);
         // (Whoever's eyes these are: it is the camera that is near.)
         self.lens.bloodied(&s.explosions.gibs, cam.pos.map(f64::from), cam.forward().map(f64::from));
         self.read_second(wobble.as_ref(), if run { dt } else { 0.0 });
@@ -939,6 +955,7 @@ impl App {
         self.underwater = None;
         self.split.leave();
         self.lens.clear();
+        self.overlay.clear();
     }
 
     /// Something of Play's (`what`) panicked: Play ends, restoring the
@@ -2575,6 +2592,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         underwater: None,
         underwater_clock: Instant::now(),
         lens: Default::default(),
+        overlay: Default::default(),
+        overlay_sheets: None,
         play_cam: None,
         play_view: Default::default(),
         watching: Default::default(),
@@ -3259,6 +3278,8 @@ fn main() {
         underwater: None,
         underwater_clock: Instant::now(),
         lens: Default::default(),
+        overlay: Default::default(),
+        overlay_sheets: None,
         play_cam: None,
         play_view: Default::default(),
         watching: Default::default(),

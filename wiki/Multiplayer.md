@@ -123,7 +123,7 @@ You are a flyer when you choose a flying character, or play one of the two flyin
 
 | Pickup | Gives | Back after |
 | :--- | :--- | :--- |
-| **Med health** | 50 health, up to 100. Left lying while you are over 100 | 20 seconds |
+| **Med health** | 50 health, up to 100. What is too much for you is lost. Left lying while you have 100 or more | 20 seconds |
 | **Sml health** | 5 health, up to 120. No arena has any yet | 20 seconds |
 | **Shells** | 8 | 20 seconds |
 | **Rockets** | 3 | 20 seconds |
@@ -150,7 +150,7 @@ A red power-up that shines red. DM Fan has two of them and DM Retro one. Its pla
 
 - **It lasts 8 seconds**, and ends when you die. You can have it together with Haste.
 - **Three times the damage** to others, with every weapon and the bite. Your own rockets hurt you as much as ever.
-- **Whoever has it screams the whole time**, glows red and lights up what is near. The seconds left are above their head in red. Flyers roar like a dragon. Players have different screams.
+- **Whoever has it screams the whole time**, glows red and lights up what is near. Embers writhe round the edges of their screen until it is over. The seconds left are above their head in red. Flyers roar like a dragon. Players have different screams.
 - **Whoever you give more damage than they have health left is blown to pieces.** No body is left, and the view shakes.
 
 Example: with Rage a pistol shot takes 51, so two of them kill somebody with full health.

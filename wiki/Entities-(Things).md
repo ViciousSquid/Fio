@@ -137,13 +137,13 @@ Most visible entities accept `Hide`, `Show` and `ToggleVisibility`; most switcha
 | Looks like | The first aid pouch | A green hexagon with a white plus. It always faces you |
 | Gives | 25, unless its **Amount** says otherwise | 5, unless its **Amount** says otherwise |
 | Up to | The maximum, 100 | 1.2 times the maximum, 120 |
-| Is left lying | While you are over the maximum | At 120 |
+| Is left lying | While you have the maximum or more | At 120 |
 
-Med health is the Health of before: it has only a new name, and old maps need no change.
+Med health is the Health of before: it has only a new name, and old maps need no change. If it gives more than you need, the rest is lost. Example: you have 90 and take 50: 100.
 
 Over the maximum you lose 1 health a second until you are back at it. That begins 1 second after the last Sml health you took. Example: you have 98 and take two Sml health: 108, and 8 seconds later 100. Damage counts as always.
 
-**Put several Sml health near each other and they do a Mexican wave.** They find each other when play starts: 160 units from one to the next is near enough. Each rises in turn, from the farthest to the nearest as you see them, every 2 seconds. Taking one does not put the others out of time. One that lies alone bobs up and down gently. Only the picture rises: they are picked up where they lie.
+**Put several Sml health near each other and they do a Mexican wave.** They find each other when play starts: 160 units from one to the next is near enough. Each rises in turn, from the farthest to the nearest as you see them, every 2 seconds. Taking one does not put the others out of time. One that lies alone bobs up and down gently. Only the picture rises: they are picked up where they lie. A small round shadow lies under each, and shrinks as it rises.
 
 Both come back in the same way: tick **Respawns**, 20 seconds unless you say otherwise. A Monster that **Collects health** takes Sml health it walks over also when it is whole, up to 1.2 times what it began with. It goes looking only for Med health.
 

@@ -11,6 +11,10 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Fog no longer covers who stands before it.** Monsters, players, pickups and spit in front of a fog volume, or in it, get only the fog that is between you and them
 - **Blood and spit turn and travel with what they are on**: a fan's blade, a door, a lift. They stayed where they had landed
 - **Multiplayer:** you hear it when somebody takes Haste: the sound comes from them and goes along with them
+- **Blood on the camera lens** looks as the water on it does: the same drops, in wine red
+- **Rage on your screen:** in Multiplayer embers writhe round the edges of your screen as long as you have Rage. They come in 1 second and go in 2. Any game can do it with the new console command `overlay`
+- **Health is not wasted on the healthy:** Med health is left lying while you have all your health. If you need any, you take it, and what is too much is lost
+- **Sml health** has a small round shadow, which shrinks as it rises
 - **You hear who collects something:** a weapon, a power-up, health or ammo. The sound comes from the player, monster or bot who took it, up to 768 units away, so you can track them by it. Monsters hear players do it, and Multiplayer's bots hear everybody. A weapon has a sound of its own. What you walk over and cannot use makes no sound
 - **You hear what comes back:** a weapon, a power-up, health, ammo or a barrel, a player or a monster that returns, and what a LogicSpawner makes, sound from where they appear
 - **Sml health**, something new to pick up: a green hexagon that gives 5 health. It can take you over 100, up to 120; then you lose 1 a second until you are back at 100. The health there was is now called **Med health** and is otherwise the same, in old maps too. Several near each other do a Mexican wave, from the back to the front, and one alone bobs gently. In the editor: a Prop, **Collect as** > **Sml health**. [Med health and Sml health](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)#med-health-and-sml-health)

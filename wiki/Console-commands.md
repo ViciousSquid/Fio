@@ -89,7 +89,7 @@ each red hide
 each player give ammo 50
 ```
 
-It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give`, `take`, `hurt`, `push`, `respawn`, `clone`, `speed`, `firing`, `trail`, `above`, `glow`, `voice` and `gib`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
+It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give`, `take`, `hurt`, `push`, `respawn`, `clone`, `speed`, `firing`, `trail`, `above`, `glow`, `overlay`, `voice` and `gib`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
 
 ## I/O
 
@@ -188,6 +188,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `trail` | | `<who> [on\|off]` | See [trail](#firing-trail-and-above). |
 | `above` | | `<who> [picture] [\| picture]` | See [above](#firing-trail-and-above). |
 | `glow` | | `<who> [red green blue]` | See [glow](#firing-trail-and-above). |
+| `overlay` | | `<who> [red green blue]` | See [overlay](#firing-trail-and-above). |
 | `voice` | | `<who> [sound]` | See [voice](#firing-trail-and-above). |
 | `gib` | | `<who> [by <whom>]` | See [gib](#gib). |
 | `alert_marks` | | `on` or `off` | In Play: whether ! and ? show over the heads of Monsters. Example: `alert_marks off`. |
@@ -280,6 +281,7 @@ Flag.OnCollected   → Cmd.RunCommand   (parameter: "sound flag.wav Base")
 | `above <who> [picture]` | `above !player assets/sprites/health.png` | A picture over their head. Without a picture: nothing |
 
 | `glow <who> [red green blue]` | `glow !player 255 31 26` | They give off light in that colour, 0 to 255 each. Without a colour: no more. A pickup shines too, if you give it the property `glow` with three such numbers; its light is out while it is away |
+| `overlay <who> [red green blue]` | `overlay !player 255 72 20` | Something in that colour writhes round the edges of their screen, and the middle stays clear. It comes in 1 second. Without a colour it goes in 2. Give it to a monster, and whoever spectates it sees it |
 | `voice <who> [sound]` | `voice Goblin engine-room.wav` | A sound goes along with them, over and over. Without a sound it comes to its end. Save games do not keep it |
 
 A sound that is played over and over can have a beginning and an end of its own. Mark the part that repeats as a **loop** in a sound editor and save it as WAV. Fio plays the beginning once, repeats the marked part, and plays the rest when the sound is stopped. A looping Speaker does the same.
