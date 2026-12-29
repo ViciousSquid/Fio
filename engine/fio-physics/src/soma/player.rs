@@ -196,6 +196,7 @@ pub fn proxy_collider(p: &Proxy, faces: Option<&ConvexGeometry>, t: &Transform) 
             planes: (0..BALL_FACES.len()).map(|k| ball_plane(key, k)).collect(),
             bounds: Some(([0.0 - key; 3], [0.0 + key; 3])),
             frame: Some(Frame::new([0.0; 3], centre, None)),
+            world: Default::default(),
         }),
         None if faces.is_some() => faces.map(|convex| {
             let (b, cs) = (convex.shape_box(), convex.collision_shape());
@@ -208,6 +209,7 @@ pub fn proxy_collider(p: &Proxy, faces: Option<&ConvexGeometry>, t: &Transform) 
                 planes: cs.planes.clone(),
                 bounds: Some((cs.bounds.0.to_array(), cs.bounds.1.to_array())),
                 frame: Some(Frame::new([b[0], b[1], b[2]], centre, turn)),
+                world: Default::default(),
             }
         }),
         None if angle != 0.0 => rotation_matrix(axis, angle).map(|rotation| {
@@ -224,6 +226,7 @@ pub fn proxy_collider(p: &Proxy, faces: Option<&ConvexGeometry>, t: &Transform) 
                 ],
                 bounds: Some(([cx - hx, cy - hy, cz - hz], [cx + hx, cy + hy, cz + hz])),
                 frame: Some(Frame::new([cx, cy, cz], centre, Some(rotation))),
+                world: Default::default(),
             }
         }),
         None => None,

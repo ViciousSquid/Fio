@@ -231,6 +231,7 @@ impl GravityFrame {
             planes: shape.planes.clone(),
             bounds: shape.bounds,
             frame: Some(frame),
+            world: Default::default(),
         }
     }
 

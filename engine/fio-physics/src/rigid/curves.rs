@@ -55,7 +55,13 @@ pub struct CurveRow {
     /// The boxes of each [`CHUNK`] triangles on end, which are near each
     /// other: what is asked of the mesh passes most of it by.
     chunks: Vec<[f64; 6]>,
+    /// The box of each triangle's slab ([`CurveRow::slabs`]), worked out
+    /// once: who walks along a curve asks for the slabs near it at every step.
+    slab: Vec<[f64; 6]>,
 }
+
+/// How far behind its face a triangle's slab goes.
+const THICK: f64 = 6.0;
 
 /// How many triangles share a box in [`CurveRow`].
 const CHUNK: usize = 16;
@@ -110,6 +116,14 @@ impl CurveRow {
                 }
             }
             row.chunks.push(b);
+        }
+        for t in 0..row.a.len() {
+            let (v, n) = (row.corners(t), row.n[t]);
+            let back = v.map(|v| sub(v, n.map(|n| n * THICK)));
+            let all = || v.iter().chain(&back);
+            let low = [0, 1, 2].map(|k| all().fold(f64::INFINITY, |m, p| m.min(p[k])));
+            let high = [0, 1, 2].map(|k| all().fold(f64::NEG_INFINITY, |m, p| m.max(p[k])));
+            row.slab.push([low[0], low[1], low[2], high[0], high[1], high[2]]);
         }
         row
     }
@@ -167,21 +181,18 @@ impl CurveRow {
         hi: [f64; 3],
         f: &mut dyn FnMut([f64; 3], [f64; 3], &[[f64; 4]]) -> bool,
     ) -> bool {
-        const THICK: f64 = 6.0;
         // (The slab is behind the triangle, so out of its chunk's box.)
         let by = move |a: [f64; 3], b: [f64; 3], more: f64| {
             (0..3).all(|k| a[k] - more <= hi[k] && b[k] + more >= lo[k])
         };
         let mut near = self.triangles(move |b| by([b[0], b[1], b[2]], [b[3], b[4], b[5]], THICK));
         near.any(|t| {
-            let (v, n) = (self.corners(t), self.n[t]);
-            let back = v.map(|v| sub(v, n.map(|n| n * THICK)));
-            let all = || v.iter().chain(&back);
-            let low = [0, 1, 2].map(|k| all().fold(f64::INFINITY, |m, p| m.min(p[k])));
-            let high = [0, 1, 2].map(|k| all().fold(f64::NEG_INFINITY, |m, p| m.max(p[k])));
+            let s = &self.slab[t];
+            let (low, high) = ([s[0], s[1], s[2]], [s[3], s[4], s[5]]);
             if !by(low, high, 0.0) {
                 return false;
             }
+            let (v, n) = (self.corners(t), self.n[t]);
             let d = dot_np(n, v[0]);
             let mut planes = [[n[0], n[1], n[2], d]; 5];
             planes[1] = [-n[0], -n[1], -n[2], THICK - d];

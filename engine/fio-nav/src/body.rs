@@ -14,6 +14,9 @@ use fio_world::{Handle, World};
 pub(crate) const STRIDE: f64 = 8.0;
 /// A body may touch what it passes.
 pub(crate) const TOUCH: f64 = 1.0;
+/// By how much a side has to clear a body's box to be left out of what
+/// [`Block::climbs`] asks.
+const SPARE: f64 = 1.0;
 /// The widest a way is measured.
 const WIDEST: f64 = 256.0;
 /// The furthest fall a link goes down.
@@ -56,8 +59,9 @@ impl Block<'_> {
             return self.hi[1] <= lo[1] + out(0, at[0]).max(out(2, at[1])).max(0.0);
         }
         // Nothing of it is in what is left of the body with its lower edges
-        // cut off.
-        let mut sides = self.planes.to_vec();
+        // cut off. (The body's own sides first: they end most of the lines
+        // `furthest` looks along at once.)
+        let mut sides: Vec<[f64; 4]> = Vec::with_capacity(10 + self.planes.len());
         for k in 0..3 {
             let mut n = [0.0; 4];
             (n[k], n[3]) = (1.0, hi[k] - TOUCH);
@@ -70,6 +74,27 @@ impl Block<'_> {
                 let mut n = [0.0, -1.0, 0.0, sign * at - lo[1]];
                 n[k] = sign;
                 sides.push(n);
+            }
+        }
+        // Of its own sides only those that cut the body's box: a rock of
+        // forty sides has two or three of them near a body, and `furthest`
+        // costs as their number cubed. One that has all of the box outside
+        // it leaves nothing; one that has all of it inside cuts nothing.
+        // Both by a unit to spare, far more than `furthest` is ever out by,
+        // so that the answer is the one all the sides would give.
+        for p in self.planes {
+            let (mut least, mut most, mut long) = (0.0, 0.0, 0.0);
+            for k in 0..3 {
+                let (a, b) = (p[k] * (lo[k] + TOUCH), p[k] * (hi[k] - TOUCH));
+                least += a.min(b);
+                most += a.max(b);
+                long += p[k].abs();
+            }
+            if least > p[3] + long * SPARE {
+                return true;
+            }
+            if most > p[3] - long * SPARE {
+                sides.push(*p);
             }
         }
         fio_physics::grid::furthest(&sides, [0.0, 1.0, 0.0]).is_none()
@@ -162,9 +187,11 @@ impl Walls for Live<'_> {
             }
             let kinds = g.row_kind(row);
             let of_brush = kinds & kind::PROXY == 0;
-            let planes = match g.row_shape(row) {
-                Some(s) if of_brush => fio_physics::grid::world_planes(s),
-                _ => Vec::new(),
+            // (Its sides are kept with its shape: nothing is worked out or
+            // set aside for a solid that was asked about before.)
+            let planes: &[[f64; 4]] = match g.row_shape(row) {
+                Some(s) if of_brush => s.in_world(),
+                _ => &[],
             };
             let id = match of_brush {
                 true => self
@@ -178,7 +205,7 @@ impl Walls for Live<'_> {
             f(&Block {
                 lo: [b[0], b[1], b[2]],
                 hi: [b[3], b[4], b[5]],
-                planes: &planes,
+                planes,
                 is_door,
                 is_mover: !is_door && kinds & kind::MOVER != 0,
                 id,

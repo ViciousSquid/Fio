@@ -163,6 +163,8 @@ mod minds_ui;
 mod mirror_gfx;
 mod mirror_ui;
 #[cfg(test)]
+mod multiplayer_cost_tests;
+#[cfg(test)]
 mod multiplayer_tests;
 #[cfg(test)]
 mod multiplayer_training;

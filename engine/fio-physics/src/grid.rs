@@ -140,6 +140,42 @@ pub struct Shape {
     pub bounds: Option<([f64; 3], [f64; 3])>,
     /// Carries a world query into the shape's coordinates (`None`: world).
     pub frame: Option<Frame>,
+    /// Its sides in the world, once somebody has asked ([`Shape::in_world`]).
+    pub(crate) world: InWorld,
+}
+
+/// A shape's sides in the world ([`world_planes`]), worked out the first time
+/// they are asked for and kept with the shape: a shape is made once and then
+/// only read, and monsters that look for their way ask for the sides of every
+/// solid near them, tick after tick. It is no part of what a shape is: two
+/// shapes are the same whether or not either has been asked, and a copy
+/// begins without.
+#[derive(Default)]
+pub struct InWorld(std::sync::OnceLock<Vec<[f64; 4]>>);
+
+impl Clone for InWorld {
+    fn clone(&self) -> InWorld {
+        InWorld::default()
+    }
+}
+
+impl PartialEq for InWorld {
+    fn eq(&self, _: &InWorld) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for InWorld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.get().is_some() { "asked" } else { "not asked" })
+    }
+}
+
+impl Shape {
+    /// [`world_planes`], kept: the same numbers, worked out once.
+    pub fn in_world(&self) -> &[[f64; 4]] {
+        self.world.0.get_or_init(|| world_planes(self))
+    }
 }
 
 /// Everything collision needs to know about one brush right now.
@@ -222,6 +258,7 @@ fn shape_of(bc: &placement::BrushCollision) -> Shape {
                 planes: cs.planes.clone(),
                 bounds: Some((cs.bounds.0.to_array(), cs.bounds.1.to_array())),
                 frame: Some(*frame),
+                world: InWorld::default(),
             }
         }
         placement::BrushCollision::TurnedBox {
@@ -232,6 +269,7 @@ fn shape_of(bc: &placement::BrushCollision) -> Shape {
             planes: planes.clone(),
             bounds: Some((bounds.0.to_array(), bounds.1.to_array())),
             frame: Some(*frame),
+            world: InWorld::default(),
         },
     }
 }
@@ -2077,7 +2115,7 @@ impl SpatialGrid {
             sides.push([-out[0], -out[1], -out[2], -m[i]]);
         }
         match &self.shape[row as usize] {
-            Some(shape) => sides.extend(world_planes(shape)),
+            Some(shape) => sides.extend_from_slice(shape.in_world()),
             None => {
                 let b = &self.bounds[row as usize];
                 for i in 0..3 {
@@ -2860,6 +2898,7 @@ fn mover_shape(m: &MoverRow, k: u8, rt: Option<&Runtime>) -> Option<Arc<Shape>> 
             planes: cs.planes.clone(),
             bounds: Some((cs.bounds.0.to_array(), cs.bounds.1.to_array())),
             frame: Some(frame),
+            world: Default::default(),
         }));
     }
     if k & kind::GEOMETRY != 0 && !turned {
@@ -2881,13 +2920,16 @@ fn mover_shape(m: &MoverRow, k: u8, rt: Option<&Runtime>) -> Option<Arc<Shape>> 
         planes,
         bounds: Some(([cx - hx, cy - hy, cz - hz], [cx + hx, cy + hy, cz + hz])),
         frame: Some(Frame::new([cx, cy, cz], r.centre, Some(rotation))),
+        world: Default::default(),
     }))
 }
 
 /// How far the solid inside `sides` (`n . p <= d`; it must be bounded)
 /// reaches along `n`: `None` when nothing is inside all of them. Its corners
 /// lie on the lines where two sides meet, so each line is cut to what is
-/// inside the others.
+/// inside the others. (So it costs as the number of sides cubed: give it
+/// the sides that matter first, and none that cannot cut what is asked
+/// about, as [`fio_nav`'s `Block::climbs`] does.)
 pub fn furthest(sides: &[[f64; 4]], n: [f64; 3]) -> Option<f64> {
     let dot = |a: &[f64; 4], p: &[f64; 3]| a[0] * p[0] + a[1] * p[1] + a[2] * p[2];
     let cross = |a: &[f64; 3], b: &[f64; 3]| {
@@ -2919,6 +2961,10 @@ pub fn furthest(sides: &[[f64; 4]], n: [f64; 3]) -> Option<f64> {
                     t1 = t1.min(room / speed);
                 } else {
                     t0 = t0.max(room / speed);
+                }
+                // (Nothing is left of the line, and no side gives any back.)
+                if t0 > t1 {
+                    break;
                 }
             }
             if t0 <= t1 && t0.is_finite() && t1.is_finite() {

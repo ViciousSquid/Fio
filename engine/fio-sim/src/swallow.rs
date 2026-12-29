@@ -122,9 +122,50 @@ impl PlaySession {
         }
         self.pits = pits;
         fallen.retain(|&o| !self.comes_back(world, o, now));
+        let own = self.only_of_this_play(&mut fallen);
+        if !own.is_empty() {
+            self.drop_own(world, &own);
+        }
         if !fallen.is_empty() {
             self.remove_objects(world, &fallen);
         }
+    }
+
+    /// Takes out of `fallen` what this Play made itself and nothing else
+    /// tells of (what a dead monster carried, a blast's debris): the map does
+    /// not change when one of those goes.
+    fn only_of_this_play(&self, fallen: &mut Vec<ObjectRef>) -> Vec<Handle> {
+        let paged = |s: &crate::streaming::Streaming| s.paging.is_some();
+        if fallen.is_empty() || self.streaming.as_ref().is_some_and(paged) {
+            return Vec::new();
+        }
+        let made = &self.gameplay.state.session_things;
+        let mut own = Vec::new();
+        fallen.retain(|&o| match o {
+            ObjectRef::Thing(h) if made.contains(&h) && !self.scenery.contains(&h) => {
+                own.push(h);
+                false
+            }
+            _ => true,
+        });
+        own
+    }
+
+    /// [`PlaySession::remove_objects`] for things of this Play alone: they go
+    /// from the world, the index and the bodies. No brush went, so the index
+    /// and the collision grid are not made again (in a match a dead fighter's
+    /// kit falls into a pit every few seconds).
+    fn drop_own(&mut self, world: &mut World, own: &[Handle]) {
+        self.write_log.flush(world);
+        for p in self.players.iter_mut() {
+            if matches!(p.hands.held, Some(ObjectRef::Thing(h)) if own.contains(&h)) {
+                self.pickups.forget_held(&mut p.hands);
+            }
+        }
+        self.remove_session_things(world, own);
+        // What stood on it falls.
+        let field = Some(&self.gameplay.state.gravity);
+        self.props.soma.wake_floating(&self.grid, field, None);
     }
 
     /// Whether `o` is not deleted, but away or back in its place.
@@ -215,6 +256,34 @@ mod tests {
             .iter()
             .position(|p| p.get("name").and_then(Value::as_str) == Some("barrel"));
         assert!(on(&w.things.props[row.unwrap()], "hidden"));
+    }
+
+    #[test]
+    fn what_a_play_made_itself_goes_without_the_world_being_filed_again() {
+        let text = format!(
+            r#"{{"version":5,"brushes":[{FLOOR},{PIT}],"things":[{START},{}]}}"#,
+            crate_at("stays", 100.0, "")
+        );
+        let mut w = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let before = w.to_level();
+        let mut s = PlaySession::start_in(&mut w, &root).unwrap();
+        for _ in 0..30 {
+            s.step(&mut w, &TickInput::default());
+        }
+        let stays = w.things.handle(1);
+        let (name, _) = s.clone_thing(&mut w, stays, 500.0).unwrap();
+        assert!(named(&w, &name));
+        let (filed, things) = (s.grid.populations, w.things.len());
+        for _ in 0..180 {
+            s.step(&mut w, &TickInput::default());
+        }
+        assert!(!named(&w, &name) && named(&w, "stays"));
+        assert_eq!(w.things.len(), things - 1);
+        assert!(s.gameplay.state.session_things.is_empty());
+        assert_eq!(s.grid.populations, filed, "no brush went");
+        s.stop(&mut w);
+        assert_eq!(w.to_level(), before, "Stop puts everything back");
     }
 
     #[test]

@@ -208,6 +208,7 @@ mod tests {
             planes,
             bounds: None,
             frame: None,
+            world: Default::default(),
         };
         assert!(box_meets_shape(&[0.0; 3], &[3.0; 3], &shape, 0.25, false));
         // Resting contact within the skin passes.
@@ -231,6 +232,7 @@ mod tests {
                 planes: vec![[c, 0.0, -s, 0.0], [-c, 0.0, s, 8.0]],
                 bounds: None,
                 frame: None,
+                world: Default::default(),
             }
         };
         let meets = |deg: f64, gap: f64, round: bool| {
