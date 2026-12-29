@@ -93,6 +93,7 @@ pub fn uses(world: &World, targets: &[String]) -> Uses {
                 let second = |key: &str, word: &str| usize::from(text(key).eq_ignore_ascii_case(word));
                 let at = match look.as_str() {
                     "bunting" => 1 + second("cable_bunting", "vintage"),
+                    "festoon" if second("cable_festoon", "one") == 1 => 5,
                     "festoon" => 3 + second("cable_festoon", "coloured"),
                     _ => 0,
                 };

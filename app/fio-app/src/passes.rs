@@ -768,12 +768,29 @@ pub struct EffectShare {
     pub anims: Vec<wgpu::TextureView>,
 }
 
+/// How near the sprites are, for the fog volumes: they write no depth of
+/// their own, so fog behind a monster would be laid over it. The fog's sync
+/// says where fog is; the sprites' `prepare`, which runs before the fog's,
+/// draws them into `depth` for a view that looks there.
+#[derive(Default)]
+pub struct NearShare {
+    /// The box round every fog volume; None: there is none.
+    pub fog: Option<([f32; 3], [f32; 3])>,
+    /// At least as large as every view that asked; its size.
+    pub depth: Option<(wgpu::TextureView, [u32; 2])>,
+    /// Moves when `depth` is made again; 0: never was.
+    pub made: u64,
+    /// It holds the view being made ready.
+    pub drawn: bool,
+}
+
 /// Every pass, in draw order within each stage. A new feature adds its
 /// constructor here. (`b` is Classic's. What the card has too few textures
 /// for is left out: `card::Classic`.)
 pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     let sky = std::sync::Arc::new(std::sync::Mutex::new(SkyShare::default()));
     let fx = std::sync::Arc::new(std::sync::Mutex::new(EffectShare::default()));
+    let near = std::sync::Arc::new(std::sync::Mutex::new(NearShare::default()));
     let mut all: Vec<Box<dyn ScenePass>> = Vec::new();
     all.push(Box::new(terrain::Terrain::new(b)));
     all.push(Box::new(models::Models::new(b)));
@@ -781,7 +798,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     if b.card.effects {
         all.push(Box::new(effects::Effects::new(b, fx.clone())));
     }
-    all.push(Box::new(sprites::Sprites::new(b)));
+    all.push(Box::new(sprites::Sprites::new(b, near.clone())));
     all.push(Box::new(sky::Sky::new(b, sky.clone())));
     all.push(Box::new(atmosphere::Atmo::default()));
     all.push(Box::new(shapes::Wire::new(b)));
@@ -790,7 +807,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     all.push(Box::new(water::Water::new(b, sky, fx)));
     all.push(Box::new(glass::Glass::new(b)));
     if b.card.fog {
-        all.push(Box::new(fog_volumes::FogVolumes::new(b)));
+        all.push(Box::new(fog_volumes::FogVolumes::new(b, near)));
     }
     all.push(Box::new(aids::Aids::new(b)));
     all.push(Box::new(collision::Collision::new(b)));

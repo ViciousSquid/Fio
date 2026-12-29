@@ -62,7 +62,12 @@ pub const NEVER_LISTED_FOLDERS: [&str; 1] = ["assets/textures/effects/"];
 pub const HIDDEN_TOOL_TEXTURES: [&str; 2] = ["tools/gravity.jpg", "tools/trigger.jpg"];
 /// The flags of a cable's Bunting (`cables::Flags`) and a festoon's glass: chosen in its form, and
 /// nothing for a brush.
-pub const BUNTING_TEXTURES: [&str; 3] = ["bunting_orange_green.png", "bunting_vintage.png", crate::cables::GLASS];
+pub const BUNTING_TEXTURES: [&str; 4] = [
+    "bunting_orange_green.png",
+    "bunting_vintage.png",
+    crate::cables::GLASS,
+    crate::cables::COLOURS,
+];
 /// Models Fio puts there itself: a barrel's debris, and the stand that shows
 /// a Player Start (and, by its preset, a team's flag).
 pub const ENGINE_ONLY_MODELS: [&str; 2] = ["assets/models/barrel_shard.obj", "assets/models/menu_stand.obj"];

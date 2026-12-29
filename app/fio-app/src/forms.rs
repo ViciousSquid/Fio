@@ -2219,7 +2219,15 @@ const CABLE: &[Field] = &[
                 label: "Bulbs",
                 items: BULBS,
                 default: "warm",
-                tip: "Warm white, or red, amber, green and blue in turn. They always glow.",
+                tip: "Warm white; red, amber, green and blue in turn; or all of one colour\nof your own. They always glow.",
+            },
+            Field::When {
+                cond: Cond::Is(cables::BULBS, cables::ONE, "warm"),
+                fields: &[Field::Colour {
+                    key: cables::BULB_COLOUR,
+                    label: "Bulb colour",
+                    default: cables::DEFAULT_BULB,
+                }],
             },
             Field::Check {
                 key: cables::GIVES_LIGHT,
@@ -2305,7 +2313,11 @@ const LOOKS: &[(&str, &str)] = &[
     ("Bunting", cables::BUNTING),
     ("Festoon", cables::FESTOON),
 ];
-const BULBS: &[(&str, &str)] = &[("Warm white", "warm"), ("Coloured", cables::COLOURED)];
+const BULBS: &[(&str, &str)] = &[
+    ("Warm white", "warm"),
+    ("Coloured", cables::COLOURED),
+    ("One colour", cables::ONE),
+];
 const FLAGS: &[(&str, &str)] = &[
     ("Orange/Green", "orange_green"),
     ("Vintage", cables::VINTAGE),
@@ -6131,6 +6143,10 @@ mod tests {
         assert_eq!(of(&b), bulbs);
         set(&mut b, cables::GIVES_LIGHT, Value::Bool(true)).unwrap();
         bulbs.insert(6, cables::STRENGTH);
+        assert_eq!(of(&b), bulbs);
+        // One colour: which.
+        set(&mut b, cables::BULBS, s(cables::ONE)).unwrap();
+        bulbs.insert(5, cables::BULB_COLOUR);
         assert_eq!(of(&b), bulbs);
         set(&mut b, cables::LINK, s("path")).unwrap();
         assert_eq!(of(&b), [cables::LINK]);

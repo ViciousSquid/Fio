@@ -30,15 +30,25 @@ pub const BUNTING: &str = "bunting";
 pub const FLAGS: &str = "cable_bunting";
 pub const VINTAGE: &str = "vintage";
 pub const FESTOON: &str = "festoon";
-/// Which bulbs: [`Bulbs::Warm`] (the default) or [`COLOURED`].
+/// Which bulbs: [`Bulbs::Warm`] (the default), [`COLOURED`] or [`ONE`].
 pub const BULBS: &str = "cable_festoon";
 pub const COLOURED: &str = "coloured";
+/// All of one colour: [`BULB_COLOUR`].
+pub const ONE: &str = "one";
+pub const BULB_COLOUR: &str = "cable_festoon_colour";
+/// Warm white.
+pub const DEFAULT_BULB: [f64; 3] = [1.0, 0.72, 0.36];
 /// Whether they light what is round them ([`light`]), and how brightly.
 pub const GIVES_LIGHT: &str = "cable_light";
 pub const STRENGTH: &str = "cable_light_strength";
 /// Their glass, a column for each of [`GLASSES`]. It glows: its material map
 /// is all emission.
 pub const GLASS: &str = "festoon_glass.png";
+/// The glass of bulbs of [`ONE`] colour: every colour there is, at its
+/// brightest: across, the hue; down, how much of it (white at the top).
+pub const COLOURS: &str = "festoon_colours.png";
+/// Its size, in steps from edge to edge.
+const COLOURS_ACROSS: (f32, f32) = (384.0, 64.0);
 
 pub const DEFAULT_THICKNESS: f64 = 2.0;
 /// Black rubber; with a texture, white (the picture as it is).
@@ -69,24 +79,56 @@ impl Flags {
 }
 
 /// The bulbs of a string of festoon lights.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Bulbs {
     Warm,
     /// Red, amber, green and blue in turn.
     Coloured,
+    /// This one, all of them; its brightest part is 1.
+    One([f32; 3]),
 }
 
 impl Bulbs {
-    /// Which of [`GLASSES`] the `i`th is.
-    fn glass(self, i: usize) -> usize {
+    /// The picture of their glass.
+    pub fn picture(self) -> &'static str {
         match self {
-            Bulbs::Warm => 0,
-            Bulbs::Coloured => 1 + i % 4,
+            Bulbs::One(_) => COLOURS,
+            _ => GLASS,
         }
     }
 
+    /// Which of [`GLASSES`] the `i`th is.
+    fn glass(self, i: usize) -> usize {
+        match self {
+            Bulbs::Coloured => 1 + i % 4,
+            _ => 0,
+        }
+    }
+
+    /// Where the `i`th is in its picture; no row: from top to bottom.
+    fn place(self, i: usize) -> (f32, Option<f32>) {
+        let Bulbs::One(c) = self else {
+            return ((self.glass(i) as f32 + 0.5) / GLASSES.len() as f32, None);
+        };
+        // (The hue in sixths; its brightest part is 1.)
+        let [r, g, b] = c;
+        let much = 1.0 - r.min(g).min(b);
+        let hue = match much {
+            m if m <= 0.0 => 0.0,
+            m if r >= 1.0 => ((g - b) / m).rem_euclid(6.0),
+            m if g >= 1.0 => 2.0 + (b - r) / m,
+            m => 4.0 + (r - g) / m,
+        };
+        let (wide, high) = COLOURS_ACROSS;
+        let at = |v: f32, n: f32| (v * n + 0.5) / (n + 1.0);
+        (at(hue / 6.0, wide), Some(at(much, high)))
+    }
+
     fn colour(self, i: usize) -> [f32; 3] {
-        GLASSES[self.glass(i)]
+        match self {
+            Bulbs::One(c) => c,
+            _ => GLASSES[self.glass(i)],
+        }
     }
 }
 
@@ -132,13 +174,6 @@ impl Cable {
             let v = p.get(key).and_then(fio_logic::pystr::py_float_of);
             v.filter(|v| v.is_finite()).unwrap_or(default)
         };
-        let bulbs = text(p, LOOK).eq_ignore_ascii_case(FESTOON).then(|| {
-            match text(p, BULBS).eq_ignore_ascii_case(COLOURED) {
-                true => Bulbs::Coloured,
-                false => Bulbs::Warm,
-            }
-        });
-        let shines = bulbs.is_some() && p.get(GIVES_LIGHT).is_some_and(Value::truthy);
         let texture = text(p, TEXTURE);
         let default = match texture {
             "" => DEFAULT_COLOUR,
@@ -148,13 +183,28 @@ impl Cable {
             let v = |i: usize| a.get(i).and_then(Value::as_f64).filter(|v| v.is_finite());
             Some([v(0)?, v(1)?, v(2)?])
         };
-        let colour = p.get(COLOUR).and_then(Value::as_array);
-        let colour = colour.and_then(|a| of(a)).unwrap_or(default);
+        let colour_of = |key: &str, default: [f64; 3]| {
+            let c = p.get(key).and_then(Value::as_array);
+            let c = c.and_then(|a| of(a)).unwrap_or(default);
+            c.map(|c| c.clamp(0.0, 1.0) as f32)
+        };
+        let which = text(p, BULBS);
+        let bulbs = text(p, LOOK).eq_ignore_ascii_case(FESTOON).then(|| match which {
+            w if w.eq_ignore_ascii_case(COLOURED) => Bulbs::Coloured,
+            w if w.eq_ignore_ascii_case(ONE) => {
+                // (Black has no colour to glow in: white.)
+                let c = colour_of(BULB_COLOUR, DEFAULT_BULB);
+                let top = c[0].max(c[1]).max(c[2]);
+                Bulbs::One(if top > 0.0 { c.map(|v| v / top) } else { [1.0; 3] })
+            }
+            _ => Bulbs::Warm,
+        });
+        let shines = bulbs.is_some() && p.get(GIVES_LIGHT).is_some_and(Value::truthy);
         Some(Cable {
             tension: number(TENSION, DEFAULT_TENSION).clamp(LOOSEST, 1.0),
             length: Some(number(LENGTH, 0.0)).filter(|&l| l > 0.0),
             thickness: number(THICKNESS, DEFAULT_THICKNESS).clamp(0.1, 256.0),
-            colour: colour.map(|c| c.clamp(0.0, 1.0) as f32),
+            colour: colour_of(COLOUR, default),
             texture: texture.into(),
             sway: number(SWAY, 0.0).clamp(0.0, 1.0),
             bulbs,
@@ -491,7 +541,7 @@ fn bulb_spots(a: DVec3, b: DVec3, deep: f64) -> Vec<DVec3> {
 
 /// Append the bulbs that hang straight down from the cable to `verts` and
 /// `indices`: part of the cable's own mesh, so that a string of any length
-/// is drawn with it at once. `glass`: the layer of [`GLASS`]. Some seventy
+/// is drawn with it at once. `glass`: the layer of [`Bulbs::picture`]. Some seventy
 /// triangles each.
 pub fn bulbs(
     (a, b): (DVec3, DVec3),
@@ -510,7 +560,7 @@ pub fn bulbs(
             (&BULB[..], [1.0; 3], FACE_FLAGS, glass),
         ];
         let top = at.y - c.thickness / 2.0;
-        let column = (kind.glass(i) as f32 + 0.5) / GLASSES.len() as f32;
+        let (column, row) = kind.place(i);
         for (rings, [red, green, blue], face, layer) in parts {
             let first = verts.len() as u32;
             for (k, &(down, wide)) in rings.iter().enumerate() {
@@ -535,7 +585,7 @@ pub fn bulbs(
                         blue,
                         face,
                         column,
-                        k as f32 / (rings.len() - 1) as f32,
+                        row.unwrap_or(k as f32 / (rings.len() - 1) as f32),
                         layer as f32,
                         axes[0],
                         axes[1],
@@ -943,6 +993,22 @@ mod tests {
         let (glows, shines) = (of(""), of(r#","cable_light":true,"cable_festoon":"coloured""#));
         assert_eq!((glows.bulbs, glows.light), (Some(Bulbs::Warm), 0.0));
         assert_eq!((shines.bulbs, shines.light), (Some(Bulbs::Coloured), 1.0));
+        // Of one colour, whichever: its place in the picture has that colour.
+        let png = "../../assets/textures/festoon_colours.png";
+        let png = image::open(png).unwrap().to_rgb8();
+        for c in [[1.0, 0.0, 0.0], [0.2, 0.4, 0.1], [0.0, 0.5, 1.0], [1.0, 0.4, 0.8], [0.7; 3], [0.0; 3]] {
+            let [r, g, b] = c;
+            let one = of(&format!(r#","cable_light":true,"cable_festoon":"one","cable_festoon_colour":[{r},{g},{b}]"#));
+            let Some(Bulbs::One(full)) = one.bulbs else { panic!("{:?}", one.bulbs) };
+            assert_eq!(full.into_iter().fold(0.0, f32::max), 1.0);
+            let (u, v) = one.bulbs.unwrap().place(3);
+            let at = |t: f32, n: u32| ((t * n as f32) as u32).min(n - 1);
+            let is = png.get_pixel(at(u, png.width()), at(v.unwrap(), png.height())).0;
+            for k in 0..3 {
+                assert!((f32::from(is[k]) / 255.0 - full[k]).abs() < 0.02, "{c:?}: {is:?}, not {full:?}");
+            }
+        }
+        assert_eq!(of(r#","cable_festoon":"one""#).bulbs, Some(Bulbs::One(DEFAULT_BULB.map(|v| v as f32))));
         for (b, deep) in [
             (DVec3::new(1000.0, 300.0, 0.0), 0.0),
             (DVec3::new(700.0, 420.0, -500.0), 130.0),

@@ -2550,7 +2550,9 @@ by both programs, headless, and compared column by column.
   tick counter moving); now only the dead player stops (no movement, look,
   use, shots or weapon switches; what they held is dropped; no collecting)
   while movers, monsters, bodies, triggers, I/O, portals and effects carry
-  on (`PlaySession::run_tick`, `Pickups::tick`).
+  on (`PlaySession::run_tick`, `Pickups::tick`). The monsters' own thinking
+  stops all the same while every player is dead, as Python's, but not where a
+  game's code runs (`Monsters::goes_on`, 2026-12-29).
 * **Checked**: layout maths and pickup look against Python-computed values
   (unit tests); `fio-sim` + `fio-logic` tests pass (384); a Play capture
   shows the HUD. Not yet: pixel comparison with Python's Play under Xvfb.
@@ -3928,9 +3930,10 @@ of its own). `cable_tension` from 0.1 to 1, 1 a straight line; `cable_thickness`
   shadow is the flags'), cut where a flag ends. The sag that the picture has is taken out in the UVs, so the flags follow the string
   at any tension; one flag to about 39 units of string, four triangles each, both sides together. It has no cable colour, thickness or
   texture: the cord is in the picture.
-* **Festoon** (`cable_look`: `festoon`; `cable_festoon`: `warm`, the default, or `coloured`; `cable_light`, `cable_light_strength`; 2026-12-29):
+* **Festoon** (`cable_look`: `festoon`; `cable_festoon`: `warm`, the default, `coloured`, or `one` with `cable_festoon_colour`; `cable_light`, `cable_light_strength`; 2026-12-29):
   `cables::bulbs` adds a bulb to every 40 units to the cable's own mesh, so a string has no draw call of its own. The glass is a brush
-  texture whose material map is all emission (`festoon_glass.png`), tinted by its corners. Light: `cables::light`, one box-shaped light
+  texture whose material map is all emission (`festoon_glass.png`, a column a colour; for one colour `festoon_colours.png`, hue across and saturation down: a mesh has one colour
+  and white, and the cable has that one). Light: `cables::light`, one box-shaped light
   without shadows for every 450 units (`aux_lights::shape`'s light volume), not one a bulb. It hangs still when the cable sways.
 * **An end moved in the editor** (`fio-editor::cable`; owner 2026-12-25: "behave like a real cable"): the cable stays as long as it was
   and its other end where it is. Nearer together, it hangs deeper; pulled apart, it straightens, and past that it pays out. The drag

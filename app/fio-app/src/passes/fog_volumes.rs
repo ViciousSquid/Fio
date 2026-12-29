@@ -3,7 +3,8 @@
 //!
 //! A volume is drawn as its far faces alone, whatever is in front of them,
 //! so each pixel is reached once and the eye may be inside. The ray is cut
-//! to the volume's sides and stopped at the opaque depth (`frame_depth`).
+//! to the volume's sides and stopped at the opaque depth (`frame_depth`), or
+//! at a sprite before it, which writes no depth there (`NearShare`).
 //!
 //! * **Flat** (graphics setting Low only): Quake 3's fog: the volume's flat colour, as strong as the
 //!   square root of the length of ray inside it over its opaque distance.
@@ -28,7 +29,7 @@ use fio_app::graphics::Knob;
 use fio_app::see_through::Pane;
 use fio_world::ObjectRef;
 
-use super::{Both, Build, Read, Reads, ScenePass, Sides, Stage, Sync, View};
+use super::{Both, Build, NearShare, Read, Reads, ScenePass, Sides, Stage, Sync, View};
 
 /// `_load_3d_texture`'s file and its side.
 const NOISE: &str = "assets/noise_3d.bin";
@@ -56,7 +57,11 @@ struct Volume {
     /// The world box: low corner, size.
     box_lo: [f32; 3],
     box_size: [f32; 3],
+    /// Its baked lamps.
+    lit: [wgpu::TextureView; 2],
+    /// Without the sprites' depth, and with it.
     bind: wgpu::BindGroup,
+    bind_near: Option<wgpu::BindGroup>,
 }
 
 struct Pipes {
@@ -75,6 +80,13 @@ pub struct FogVolumes {
     clamp: wgpu::Sampler,
     /// What a standard volume is bound with in the baked lamps' place.
     dark: [wgpu::TextureView; 2],
+    /// ... and any volume in the sprites' depth's, where there are none.
+    none_near: wgpu::TextureView,
+    near: std::sync::Arc<std::sync::Mutex<NearShare>>,
+    /// Which of `NearShare::made` the volumes are bound with.
+    near_seen: u64,
+    /// The view being drawn has sprites before the fog.
+    near_now: bool,
     clock: wgpu::Buffer,
     table: Option<wgpu::Buffer>,
     verts: Option<wgpu::Buffer>,
@@ -275,7 +287,10 @@ impl Pipes {
 }
 
 impl FogVolumes {
-    pub fn new(b: &Build<'_>) -> FogVolumes {
+    pub fn new(
+        b: &Build<'_>,
+        near: std::sync::Arc<std::sync::Mutex<NearShare>>,
+    ) -> FogVolumes {
         use wgpu::{BufferBindingType as B, SamplerBindingType::Filtering};
         let layout = b
             .device
@@ -289,6 +304,14 @@ impl FogVolumes {
                     entry(4, wgpu::BindingType::Sampler(Filtering)),
                     entry(5, volume_texture()),
                     entry(6, volume_texture()),
+                    entry(
+                        7,
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Depth,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                    ),
                 ],
             });
         let bake_layout = b
@@ -317,6 +340,27 @@ impl FogVolumes {
             repeat: sampler(wgpu::AddressMode::Repeat),
             clamp: sampler(wgpu::AddressMode::ClampToEdge),
             dark: lit_textures(b.device, [1; 3]),
+            none_near: b
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("no sprites' depth"),
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: b.depth_format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default()),
+            near,
+            near_seen: 0,
+            near_now: false,
             clock: b.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("fog clock"),
                 size: 16,
@@ -337,9 +381,42 @@ impl FogVolumes {
         }
     }
 
+    fn bind(
+        &self,
+        d: &wgpu::Device,
+        table: &wgpu::Buffer,
+        lit: &[wgpu::TextureView; 2],
+        near: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        use wgpu::BindingResource as R;
+        let entries: Vec<wgpu::BindGroupEntry<'_>> = [
+            table.as_entire_binding(),
+            self.clock.as_entire_binding(),
+            R::TextureView(&self.noise),
+            R::Sampler(&self.repeat),
+            R::Sampler(&self.clamp),
+            R::TextureView(&lit[0]),
+            R::TextureView(&lit[1]),
+            R::TextureView(near),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, resource)| wgpu::BindGroupEntry {
+            binding: i as u32,
+            resource,
+        })
+        .collect();
+        d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fog volume"),
+            layout: &self.layout,
+            entries: &entries,
+        })
+    }
+
     /// The volumes' vertices, their table and their bind groups.
     fn rebuild(&mut self, s: &mut Sync<'_>, detail: f32) {
         self.volumes.clear();
+        self.near_seen = 0;
         self.bounds = ([f32::MAX; 3], [f32::MIN; 3]);
         // (0: none; 1, the graphics setting Low: flat, without the march.)
         let marched = detail >= 2.0;
@@ -405,29 +482,9 @@ impl FogVolumes {
                     .views
             } else {
                 &self.dark
-            };
-            use wgpu::BindingResource as R;
-            let entries: Vec<wgpu::BindGroupEntry<'_>> = [
-                table.as_entire_binding(),
-                self.clock.as_entire_binding(),
-                R::TextureView(&self.noise),
-                R::Sampler(&self.repeat),
-                R::Sampler(&self.clamp),
-                R::TextureView(&lit[0]),
-                R::TextureView(&lit[1]),
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(i, resource)| wgpu::BindGroupEntry {
-                binding: i as u32,
-                resource,
-            })
-            .collect();
-            let bind = s.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("fog volume"),
-                layout: &self.layout,
-                entries: &entries,
-            });
+            }
+            .clone();
+            let bind = self.bind(s.device, &table, &lit, &self.none_near);
             let (lo, hi) = fog::world_box(p);
             for k in 0..3 {
                 self.bounds.0[k] = self.bounds.0[k].min(lo[k]);
@@ -441,7 +498,9 @@ impl FogVolumes {
                 centre: p.centre,
                 box_lo: lo,
                 box_size: std::array::from_fn(|k| hi[k] - lo[k]),
+                lit,
                 bind,
+                bind_near: None,
             });
             first += n;
         }
@@ -484,6 +543,8 @@ impl ScenePass for FogVolumes {
             self.version += 1;
             self.made += 1;
             self.rebuild(s, detail);
+            self.near.lock().expect("the sprites' depth").fog =
+                (!self.volumes.is_empty()).then_some(self.bounds);
         }
         if self.volumes.is_empty() {
             return;
@@ -533,6 +594,23 @@ impl ScenePass for FogVolumes {
         let (Some(bind), Some(table)) = (self.bake_bind.as_ref(), self.table.as_ref()) else {
             return;
         };
+        {
+            // (Taken: a probe's view has no sprites, and draws none.)
+            let mut near = self.near.lock().expect("the sprites' depth");
+            self.near_now = std::mem::take(&mut near.drawn);
+            if let Some((depth, _)) = near.depth.as_ref().filter(|_| self.near_now) {
+                if self.near_seen != near.made {
+                    self.near_seen = near.made;
+                    let made = self.volumes.iter();
+                    let made: Vec<_> = made
+                        .map(|v| self.bind(view.device, table, &v.lit, depth))
+                        .collect();
+                    for (v, bind) in self.volumes.iter_mut().zip(made) {
+                        v.bind_near = Some(bind);
+                    }
+                }
+            }
+        }
         fio_prof::tally::rows(self.volumes.len());
         for (i, v) in self.volumes.iter().enumerate() {
             let Some(lit) = self.lit.get_mut(&v.slot).filter(|_| v.volumetric) else {
@@ -592,7 +670,8 @@ impl ScenePass for FogVolumes {
         let p = self.pipes.of(view.hd);
         for &i in self.order.of(view.cam.pos, self.made) {
             let v = &self.volumes[i as usize];
-            pass.set_bind_group(3, &v.bind, &[]);
+            let near = v.bind_near.as_ref().filter(|_| self.near_now);
+            pass.set_bind_group(3, near.unwrap_or(&v.bind), &[]);
             pass.set_pipeline(if v.volumetric {
                 &p.volumetric
             } else {
@@ -621,6 +700,8 @@ const VOLUMES: &str = r#"
 @group(3) @binding(4) var fog_clamp: sampler;
 @group(3) @binding(5) var lit_light: texture_3d<f32>;
 @group(3) @binding(6) var lit_dir: texture_3d<f32>;
+// How near the sprites are; one pixel: there are none.
+@group(3) @binding(7) var near_depth: texture_depth_2d;
 struct FogO {
     @builtin(position) pos: vec4<f32>,
     @location(0) wp: vec3<f32>,
@@ -657,7 +738,11 @@ fn fog_span(i: FogO, rd: vec3<f32>) -> vec2<f32> {
     }
     // The opaque scene along it: where its clip z / w is the depth's (any
     // projection, a portal view's cut one too).
-    let depth = textureLoad(frame_depth, vec2<i32>(i.pos.xy), 0);
+    var depth = textureLoad(frame_depth, vec2<i32>(i.pos.xy), 0);
+    // (Or a sprite before it.)
+    if (textureDimensions(near_depth).x > 1u) {
+        depth = min(depth, textureLoad(near_depth, vec2<i32>(i.pos.xy), 0));
+    }
     if (depth < 1.0) {
         let c0 = clip_of(eye);
         let c1 = u.vp * vec4<f32>(rd, 0.0);

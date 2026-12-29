@@ -141,10 +141,10 @@ fn a_map_of_ones_own_is_chosen_in_the_menu() {
     let mut a = game(&dir, &["_SHOWCASE", "Simple_Map_Test"], &own, &[]);
     run(&mut a, 10);
     press(&mut a, "Host");
-    // Seven arenas; one's own called as one of them is not among the rest.
+    // Six arenas; one's own called as one of them is not among the rest.
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("COURTYARD"));
     let all = arenas(&mut a);
-    assert_eq!(all.len(), 10, "{all:?}");
+    assert_eq!(all.len(), 9, "{all:?}");
     choose_arena(&mut a, "SIMPLE MAP TEST");
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("SIMPLE MAP TEST"));
     choose_arena(&mut a, "MY HALL");

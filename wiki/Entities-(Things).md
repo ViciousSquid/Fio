@@ -49,7 +49,8 @@ The cable is there at once, in the editor and in Play. These appear while Link i
 | Tension | `cable_tension` | 0.8 | `1.0` is a straight line between the two nodes. `0.1`, the lowest, is fully loose: the middle hangs half as deep as the ground between the nodes is long. At 0.8 it hangs like a telephone wire (a fortieth), at 0.5 a sixth. |
 | Sway | `cable_sway` | 0 | How much the air moves it in Play, from 0 (it hangs still) to 1. A loose cable swings slowly and far, a tight one fast and little, and no two are in step. Example: `0.4` for cables beside a large fan. |
 | Appearance | `cable_look` | Cable | **Festoon** hangs glowing bulbs from it. **Bunting** hangs a line of flags from it. They follow the sag, whatever the tension is. Thickness, Colour and Texture are a cable's alone. |
-| Bulbs | `cable_festoon` | Warm white | With Festoon: **Warm white**, or **Coloured** (red, amber, green and blue in turn). |
+| Bulbs | `cable_festoon` | Warm white | With Festoon: **Warm white**, **Coloured** (red, amber, green and blue in turn), or **One colour**. |
+| Bulb colour | `cable_festoon_colour` | warm white | With One colour: any colour. The bulbs always glow at full strength, so a dark colour glows as its bright one does. |
 | Gives light | `cable_light` | off | With Festoon: the bulbs light what is round them, not only themselves. No shadows. |
 | Strength | `cable_light_strength` | 1.0 | With Gives light: how brightly. |
 | Style | `cable_bunting` | Orange/Green | With Bunting: **Orange/Green**, or **Vintage** (burnt orange, mint, cream and brown). |

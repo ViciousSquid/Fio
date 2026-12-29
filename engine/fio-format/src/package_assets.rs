@@ -57,7 +57,8 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
                     out.insert(format!("bunting_{of}.png"));
                 }
                 if says("link", "cable") && says("cable_look", "festoon") {
-                    out.insert("festoon_glass.png".into());
+                    let of = if says("cable_festoon", "one") { "colours" } else { "glass" };
+                    out.insert(format!("festoon_{of}.png"));
                 }
                 // The numbers a pickup counts down with until it is back.
                 let is = |k: &str| m.get(k).is_some_and(Value::truthy);
@@ -69,7 +70,8 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
                     if says("what", "model") || says("what", "texture") {
                         out.insert(to.to_string());
                     } else if says("what", "cable") && to.starts_with("festoon") {
-                        out.insert("festoon_glass.png".into());
+                        let of = if says("to", "festoon_one") { "colours" } else { "glass" };
+                        out.insert(format!("festoon_{of}.png"));
                     } else if says("what", "cable") && !says("to", "cable") {
                         out.insert(format!("bunting_{to}.png"));
                     }
@@ -410,6 +412,9 @@ mod tests {
         assert_eq!(of(r#"{"link":"cable","cable_look":"bunting","cable_bunting":"vintage"}"#), ["bunting_vintage.png"]);
         assert_eq!(of(r#"{"link":"cable","cable_look":"festoon"}"#), ["festoon_glass.png"]);
         assert_eq!(of(r#"{"what":"cable","to":"festoon_warm"}"#), ["festoon_glass.png"]);
+        let one = r#"{"link":"cable","cable_look":"festoon","cable_festoon":"one"}"#;
+        assert_eq!(of(one), ["festoon_colours.png"]);
+        assert_eq!(of(r#"{"what":"cable","to":"festoon_one"}"#), ["festoon_colours.png"]);
         assert!(of(r#"{"link":"path","cable_look":"bunting"}"#).is_empty() && of(r#"{"link":"cable"}"#).is_empty());
     }
 

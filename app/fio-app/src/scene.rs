@@ -1931,8 +1931,8 @@ impl Scene {
         // (What glows throws no shadow.)
         let caster = cables::shadow(&verts, &indices);
         (it.lo, it.hi) = (caster.lo.map(f64::from), caster.hi.map(f64::from));
-        if c.bulbs.is_some() {
-            let glass = self.textures.as_mut().map_or(0, |t| t.resolve(cables::GLASS).0);
+        if let Some(kind) = c.bulbs {
+            let glass = self.textures.as_mut().map_or(0, |t| t.resolve(kind.picture()).0);
             let ends = (hung.from, hung.to);
             cables::bulbs(ends, deep, c, glass, &mut verts, &mut indices);
             for v in &verts {

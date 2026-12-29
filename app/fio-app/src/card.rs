@@ -142,7 +142,7 @@ pub fn full_unmet(adapter: &wgpu::Adapter, limits: &wgpu::Limits) -> Option<Stri
 /// | textures at once than 17 | no sun in simple lighting: the lamps that stand in for it shine |
 /// | than 16 | water without the reflections of fires and explosions |
 /// | than 15 | no fires, explosions, particles, blood |
-/// | than 13 | no fog volumes |
+/// | than 14 | no fog volumes |
 /// | than 12 | (not run: [`LEAST`]) |
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fits {
@@ -180,7 +180,7 @@ impl Fits {
             sun: textures >= SIMPLE_TEXTURES + 7,
             water_fires: textures >= SIMPLE_TEXTURES + 6,
             effects: textures >= SIMPLE_TEXTURES + 5,
-            fog: textures >= SIMPLE_TEXTURES + 3,
+            fog: textures >= SIMPLE_TEXTURES + 4,
         }
     }
 

@@ -5,7 +5,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
-- **Festoon lights.** Set a cable's **Appearance** to **Festoon** and glowing bulbs hang from it, warm white or coloured. Tick **Gives light** and they light the place too. A whole string is drawn at once, and one soft light stands for about eleven bulbs, so long strings are cheap
+- **Festoon lights.** Set a cable's **Appearance** to **Festoon** and glowing bulbs hang from it: warm white, coloured, or any one colour you pick. Tick **Gives light** and they light the place too. A whole string is drawn at once, and one soft light stands for about eleven bulbs, so long strings are cheap
+- **Fog no longer covers who stands before it.** Monsters, players, pickups and spit in front of a fog volume, or in it, get only the fog that is between you and them
 - **Blood and spit turn and travel with what they are on**: a fan's blade, a door, a lift. They stayed where they had landed
 - **Sml health**, something new to pick up: a green hexagon that gives 5 health. It can take you over 100, up to 120; then you lose 1 a second until you are back at 100. The health there was is now called **Med health** and is otherwise the same, in old maps too. In the editor: a Prop, **Collect as** > **Sml health**. [Med health and Sml health](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)#med-health-and-sml-health)
 - **Brightness, exposure, contrast and ambient light for each map**, under **Picture** on the primary Player Start. The 3D view shows each change at once. Example: Brightness 1.3 for a map that is too dark, or Ambient strength 0 so that what no lamp reaches is black. Exposure and contrast need full lighting. The console has `r_brightness`, `r_exposure` and `r_contrast` too, for a LogicCommand to run. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#picture)

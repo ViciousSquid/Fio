@@ -13,8 +13,9 @@
 //! projectiles (blended billboards), each list uploaded only when the
 //! simulation changed it.
 
-use super::{Both, Build, ScenePass, Stage, Sync, View};
-use fio_app::drawn::Draw as _;
+use super::{Both, Build, NearShare, ScenePass, Stage, Sync, View};
+use fio_app::drawn::{Begin as _, Draw as _};
+use std::sync::{Arc, Mutex};
 
 struct Pipes {
     blended: crate::later::RenderPipeline,
@@ -24,6 +25,8 @@ struct Pipes {
     /// The shadows of monsters and players on what is behind them.
     shade: crate::later::RenderPipeline,
     mark: crate::later::RenderPipeline,
+    /// How near they are, for the fog ([`NearShare`]): no colour.
+    near: crate::later::RenderPipeline,
 }
 
 /// How many players and monsters throw a shadow at once.
@@ -53,6 +56,8 @@ pub struct Sprites {
     mark_buf: wgpu::Buffer,
     mark_vertices: u32,
     marks_seen: Option<u64>,
+    near: Arc<Mutex<NearShare>>,
+    depth_format: wgpu::TextureFormat,
 }
 
 fn vertex_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
@@ -217,7 +222,39 @@ impl Pipes {
                 multiview_mask: None,
                 cache: None,
             });
+        let near = b
+            .device
+            .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                label: Some("sprites' depth"),
+                layout: Some(&layout),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some("sprite_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<fio_app::sprites::SpriteInstance>()
+                            as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &attrs,
+                    })],
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some("near_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: Some(b.depth(true)),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
         Pipes {
+            near,
             blended: pipe(match b.hd {
                 true => super::NO_BLOOM,
                 false => wgpu::BlendState::ALPHA_BLENDING,
@@ -230,8 +267,10 @@ impl Pipes {
 }
 
 impl Sprites {
-    pub fn new(b: &Build<'_>) -> Sprites {
+    pub fn new(b: &Build<'_>, near: Arc<Mutex<NearShare>>) -> Sprites {
         Sprites {
+            near,
+            depth_format: b.depth_format,
             shades: false,
             shading: Vec::new(),
             pipes: Both::new(Pipes::new(b)),
@@ -248,6 +287,19 @@ impl Sprites {
             mark_buf: vertex_buffer(b.device, "bullet marks", 128),
             mark_vertices: 0,
             marks_seen: None,
+        }
+    }
+}
+
+impl Sprites {
+    /// What a view shows of them.
+    fn rows(&self, view: &View<'_>) -> (&wgpu::Buffer, std::ops::Range<u32>) {
+        match view.seen_from {
+            None => (&self.buf, 0..self.count),
+            Some(i) => (
+                &self.mirror_buf,
+                self.mirror_ranges.get(i).cloned().unwrap_or(0..0),
+            ),
         }
     }
 }
@@ -368,14 +420,69 @@ impl ScenePass for Sprites {
         &[Stage::Decals, Stage::Sprites]
     }
 
+    /// Where the view looks at fog: how near the sprites are, and the
+    /// projectiles (not a rocket's glow).
+    fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let mut near = self.near.lock().expect("the sprites' depth");
+        near.drawn = false;
+        let (buf, rows) = self.rows(view);
+        let play = self.rockets..self.play_count;
+        let looks = near.fog.is_some_and(|(lo, hi)| view.sides.see(lo, hi));
+        if !looks || rows.is_empty() && play.is_empty() {
+            return;
+        }
+        let has = near.depth.as_ref().map_or([0; 2], |d| d.1);
+        if has[0] < view.size[0] || has[1] < view.size[1] {
+            let size = [0, 1].map(|k| has[k].max(view.size[k]).max(2));
+            let made = view.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("sprites' depth"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.depth_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            near.depth = Some((made.create_view(&Default::default()), size));
+            near.made += 1;
+        }
+        let (depth, _) = near.depth.as_ref().expect("made above");
+        let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
+            label: Some("sprites' depth"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        pass.set_viewport(0.0, 0.0, view.size[0] as f32, view.size[1] as f32, 0.0, 1.0);
+        pass.set_pipeline(&self.pipes.of(view.hd).near);
+        for (g, group) in view.groups.iter().enumerate() {
+            pass.set_bind_group(g as u32, *group, &[]);
+        }
+        for (buf, rows) in [(buf, rows), (&self.play_buf, play)] {
+            if !rows.is_empty() {
+                pass.set_vertex_buffer(0, buf.slice(..));
+                pass.draw_strip(0..4, rows);
+            }
+        }
+        drop(pass);
+        near.drawn = true;
+    }
+
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let (buf, rows) = match view.seen_from {
-            None => (&self.buf, 0..self.count),
-            Some(i) => (
-                &self.mirror_buf,
-                self.mirror_ranges.get(i).cloned().unwrap_or(0..0),
-            ),
-        };
+        let (buf, rows) = self.rows(view);
         let p = self.pipes.of(view.hd);
         if stage == Stage::Decals {
             if !rows.is_empty() && self.shades {
@@ -788,6 +895,11 @@ fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
     }
     if (!is_body(i)) { colour = vec4<f32>(mix(colour.rgb, i.pick.rgb, i.pick.a), colour.a); }
     return colour;
+}
+// How near it is, for the fog volumes: where more of it shows than of what is
+// behind it.
+@fragment fn near_fs(i: SO) {
+    if (sprite_colour(i, false).a * i.alpha < 0.5) { discard; }
 }
 @fragment fn sprite_fs(i: SO) -> @location(0) vec4<f32> {
     let px = light_pixel(i.wp, false);

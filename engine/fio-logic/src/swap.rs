@@ -67,12 +67,13 @@ impl What {
 
 /// A cable's looks: the word, and its `cable_look` and `cable_bunting`, or
 /// for a festoon its `cable_festoon`.
-pub const CABLES: [(&str, &str, &str); 5] = [
+pub const CABLES: [(&str, &str, &str); 6] = [
     ("cable", "cable", ""),
     ("orange_green", "bunting", "orange_green"),
     ("vintage", "bunting", "vintage"),
     ("festoon_warm", "festoon", "warm"),
     ("festoon_coloured", "festoon", "coloured"),
+    ("festoon_one", "festoon", "one"),
 ];
 
 /// "Replace this with that."
@@ -327,6 +328,7 @@ impl Swap {
             let lit = is(was("cable_look"), "festoon");
             let style = match is(was("cable_look"), "bunting") {
                 true => CABLES[1 + usize::from(is(was("cable_bunting"), "vintage"))],
+                false if lit && is(was("cable_festoon"), "one") => CABLES[5],
                 false if lit => CABLES[3 + usize::from(is(was("cable_festoon"), "coloured"))],
                 false => CABLES[0],
             };

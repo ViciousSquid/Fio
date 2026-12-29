@@ -825,7 +825,7 @@ fn a_lift_takes_its_music_along() {
         s.fire_input_to(&mut a.ed.world, name, &id, input, with);
     };
     let doors = |a: &mut App, input: &str| {
-        for door in ["L", "R"] {
+        for door in ["L", "R", "L2", "R2"] {
             tell(a, &format!("Elevator_Door_1_{door}"), input, "");
         }
     };
