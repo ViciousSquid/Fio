@@ -11,3 +11,4 @@ a=(); while read -r map name at; do [ "$map" = "$m" ] && a+=(--shot "$at=$out/$n
 o="$out/film_$m"; mkdir -p "$o"; a=(); i=1000; while read -r at; do i=$((i+1)); a+=(--shot "$at=$o/f$i.png"); done < .github/draw/path.txt
 "$app" --no-window --play --map "maps/$m.json" --seed 1234 --renderer Advanced --quality high --view-size 1280x720 --frames 3 "${a[@]}" < /dev/null >> "$out/log.txt" 2>&1
 sips -s format jpeg -s formatOptions 82 "$o"/*.png --out "$o" > /dev/null; rm -f "$o"/*.png; done
+sips -s format jpeg -s formatOptions 92 "$out"/*.png --out "$out" > /dev/null; rm -f "$out"/*.png

@@ -34,3 +34,9 @@ CTF_Hole_K K_3above 649.9,395,-383.0,157,-36
 CTF_Hole_L L_1under 429.9,-8,-193.0,-93,72
 CTF_Hole_L L_2floor 215,-10,60,-58,24
 CTF_Hole_L L_3above 649.9,395,-383.0,157,-36
+CTF_Hole_M M_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_M M_2floor 215,-10,60,-58,24
+CTF_Hole_M M_3above 649.9,395,-383.0,157,-36
+CTF_Hole_N N_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_N N_2floor 215,-10,60,-58,24
+CTF_Hole_N N_3above 649.9,395,-383.0,157,-36
