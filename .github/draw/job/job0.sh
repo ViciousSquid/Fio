@@ -1,18 +1,17 @@
-#!/bin/bash
-# job.sh OUT: the navigation file, the hangs, matches
-O="$1"; P=$PWD; F=$P/.github/draw/job/files; W="$RUNNER_TEMP/bots"; mkdir -p "$W/arena/maps" "$W/tmp"; date
-cp -r $F/nav "$W/nav"; gunzip -c $F/map.json.gz > "$W/arena/maps/CTF_Hexagon.json"
-sed -i.bak "s#/tmp/claude-0/s/432785284327/scratchpad/bots/wt#$P#" "$W/nav/Cargo.toml"
-( cd "$W/nav"; CARGO_TARGET_DIR="$CARGO_TARGET_DIR/botnav" cargo build --release 2>&1 | grep -E "^error|Finished" -A7 ) & 
-( cargo test --release --no-run -p fio-app --bin fio-app > "$O/build.txt" 2>&1; tail -n 2 "$O/build.txt" ) & wait; date
-A=$(grep -a Executable "$O/build.txt" | sed 's/.*(\(.*\))/\1/'); T="$CARGO_TARGET_DIR/botnav/release"; echo "$A"
-bash $F/navmake.sh "$W/arena" "$T" > "$O/navmake.txt" 2>&1; cat "$O/navmake.txt"; cp "$W/arena/navigation/CTF_Hexagon.json" "$O/nav.json"; cp "$W/work/check.txt" "$W/work"/mend?.txt "$W/work"/walked?.txt "$W/work/badlinks.txt" "$O/"; date
-for w in 64 48; do mkdir -p "$W/a$w/navigation"; ln -s "$W/arena/maps" "$W/a$w/maps"; sed "s/\"wide\": *64\(\.0\)*/\"wide\": $w.0/" "$O/nav.json" > "$W/a$w/navigation/CTF_Hexagon.json"; grep -o '"wide": *[0-9.]*' "$W/a$w/navigation/CTF_Hexagon.json" | tr '\n' ' '
-  for k in 0 1 2 3; do HELD=16 SECS=75 "$T/hang" "$W/a$w" CTF_Hexagon "$W/work/flood37.txt" $((k*5+1)) 20 64 0 "-2360 405 -100" "2360 470 -100" "8 -104 -1084" "0 -84 -64" "-1402 343 -846" "1692 295 -960" > "$O/hang${w}_$k.txt" & done; done; wait; tail -qn1 "$O"/hang*.txt; date
-play() { D="$W/play$1"; mkdir -p "$D/game/data" "$D/tmp"; ln -s "$W/arena/maps" "$D/maps"; ln -s "$W/a$2/navigation" "$D/navigation"; cp $F/arenas.txt "$D/game/data/"; [ "$5" = mixed ] || cp $F/match.txt "$D/game/data/"
-  ( cd app/fio-app; env TMPDIR="$D/tmp" RAYON_NUM_THREADS=1 FIO_TRAIN=still FIO_TRAIN_WATCH=1 FIO_TRAIN_ARENAS="$D" FIO_TRAIN_WHERE="CTF_Hexagon $4" FIO_TRAIN_SECONDS=900 FIO_TRAIN_SEED=$3 FIO_RECORD="$W/rec$1" "$A" --exact multiplayer_training::trains_the_bots --ignored --nocapture 2>&1 | grep "RECORDED\|panick\|assert\|FAILED" ); mkdir -p "$O/rec$1"; gzip "$W/rec$1"/*.txt; cp "$W/rec$1"/*.gz "$O/rec$1/"; }
-mkdir -p $(for i in 0 1 2 3 4 5 6 7; do echo "$W/rec$i"; done)
-i=0; for s in 21 22 23; do play $i 64 $s flags & i=$((i+1)); done; for s in 21 22 23; do play $i 48 $s flags & i=$((i+1)); done; play 6 64 24 free & play 7 64 25 flags mixed & wait; date
-TS="--test navigation --test nav_saves --test blocked_way --test nav_gravity --test nav_lifts --test nav_hostile --test nav_scouted --test rocket_jump"
-cargo test --release -p fio-sim --no-fail-fast $TS 2>&1 | grep "FAILED\|test result\|panick\|^error"; echo "== the fix off (the new test must fail)"
-NOLEFT=1 cargo test --release -p fio-sim --test navigation 2>&1 | grep "FAILED\|test result\|panick\|^error"; date
+out=$1; J=$PWD/.github/draw/job/files; 
+cat $J/pics.rs >> app/fio-app/src/multiplayer_tests.rs
+cargo test --release -p fio-app --bin fio-app --no-run > "$out/build.txt" 2>&1 || { grep -E "^(.\[[0-9;]*m)*error" -A14 "$out/build.txt" | head -120; exit 1; }
+bin=$(grep -ao 'release/deps/fio_app-[0-9a-f]*' "$out/build.txt" | tail -1); bin="$CARGO_TARGET_DIR/$bin"
+t() { n=$1; k=$2; shift 2; env "$@" FILM_OUT="$out/$n" "$bin" --exact multiplayer_tests::$k --ignored --nocapture > "$out/$n.txt" 2>&1; echo "$n exit $?"; grep -aE "FILM|panick" -A2 "$out/$n.txt" | tail -40; }
+a=$(date +%s)
+R="West corridor=-853,70,-690;Office west=-459,70,560"; E="West corridor=-909,125,-944;Office west=-515,125,310"
+t cost pics_shadows_cost FILM_MAP=DM_Retro "FILM_LAMPS=$R" "FILM_EYES=$E"
+sysctl -n machdep.cpu.brand_string
+t shadow_tunnel pics_shadows FILM_MAP=CTF_Tunnel "FILM_LAMPS=Blue platform=2100,118,-1400;Furnace=-1560,100,680;Shed=305,100,1630;Shaft=130,100,-1000" &
+t health pics_film FILM_TAG=health FILM_FILE=$J/health.json FILM_FREE=1 "FILM_AT=190,410,152,0,-8;250,430,-20,30,-14;250,430,-150,31,-12" FILM_TICKS=300 &
+t cross pics_cams FILM_MAP=crossfire FILM_MODE=flags FILM_BOTS=8 FILM_CAMS=$J/cross.txt &
+t tunnel pics_cams FILM_MAP=CTF_Tunnel FILM_MODE=flags FILM_BOTS=8 FILM_CAMS=$J/tunnel.txt &
+t fan pics_cams FILM_MAP=DM_Fan FILM_MODE=free FILM_BOTS=8 FILM_CAMS=$J/fan.txt &
+wait
+"$bin" forms > "$out/forms.txt" 2>&1; echo "forms exit $?"; tail -4 "$out/forms.txt"
+echo "all in $(( $(date +%s) - a )) s"; du -sh "$out"

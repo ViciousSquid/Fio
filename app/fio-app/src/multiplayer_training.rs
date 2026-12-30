@@ -118,6 +118,9 @@ fn begun(dir: &Path, [map, mode, skill, seed]: [&str; 4]) -> App {
 
 /// The player of this computer only watches.
 fn watches(a: &mut App) {
+    // (Which keys are the game's is known only once they were asked for: a
+    // press before that is nobody's.)
+    key(a, KeyCode::KeyV, false);
     key(a, KeyCode::KeyV, true);
     let me = state(a);
     let me = me
@@ -269,6 +272,14 @@ fn stands(a: &mut App, [map, mode]: [&str; 2], seconds: usize) -> (usize, Vec<St
         }
     }
     (whole, lines)
+}
+
+/// Arenas that are not in the package (`FIO_TRAIN_ARENAS`): a folder with
+/// `maps` and `navigation`, and `assets` if they have their own.
+fn with_arenas(dir: &Path) {
+    if let Ok(more) = std::env::var("FIO_TRAIN_ARENAS") {
+        copy(Path::new(&more), &dir.join("multiplayer"));
+    }
 }
 
 /// Forget what was learned in the match before.
@@ -483,6 +494,7 @@ fn trains_the_bots() {
     if std::env::var(PLAYER).is_ok() {
         let dir = folder("training");
         copy(&example("multiplayer"), &dir.join("multiplayer"));
+        with_arenas(&dir);
         let data = dir.join("multiplayer/game/data");
         for line in std::io::stdin().lines() {
             let line = line.unwrap();
@@ -519,11 +531,7 @@ fn trains_the_bots() {
     if var("FIO_TRAIN", "") == "practice" {
         let dir = folder("practice");
         copy(&example("multiplayer"), &dir.join("multiplayer"));
-        // Arenas that are not in the package: a folder with `maps` and
-        // `navigation`, and `assets` if they have their own.
-        if let Ok(more) = std::env::var("FIO_TRAIN_ARENAS") {
-            copy(Path::new(&more), &dir.join("multiplayer"));
-        }
+        with_arenas(&dir);
         // From nothing, or from what they know already.
         if std::env::var("FIO_TRAIN_MORE").is_err() {
             let _ = std::fs::remove_file(dir.join("multiplayer/game/data/practice.json"));
@@ -540,6 +548,7 @@ fn trains_the_bots() {
     if var("FIO_TRAIN", "") == "still" {
         let dir = folder("still");
         copy(&example("multiplayer"), &dir.join("multiplayer"));
+        with_arenas(&dir);
         let seconds = number("FIO_TRAIN_SECONDS", "240");
         for (map, mode) in places() {
             for round in 0..rounds {

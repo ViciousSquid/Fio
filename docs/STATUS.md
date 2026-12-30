@@ -60,7 +60,7 @@ in `5c9c59b3`.
 
 **Python Fio was deleted from this branch (2026-12-24).** The scripts and `.py` files named below are in `5c9c59b3`.
 
-**Multiplayer has six arenas (2026-12-30):** `DM_Retro`, `DM_Fan`, `CTF_Tunnel`, `CTF_Causeway`, `CTF_Fortress` and `crossfire`
+**Multiplayer has six arenas (2026-12-30):** `DM_Retro`, `DM_Fan`, `CTF_Tunnel`, `CTF_Hexagon`, `CTF_Fortress` and `crossfire`
 (`game/data/arenas.txt`). `CTF_Fortress` and `crossfire` are in the package alone, the others in `maps/` too. What follows is of the day the
 first two came.
 
