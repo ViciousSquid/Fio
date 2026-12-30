@@ -223,7 +223,8 @@ impl App {
     pub(crate) fn net_act(&mut self, what: Do) {
         let version = fio_app::user_paths::version();
         let version = version.trim_start_matches("version ");
-        self.net.net.get_or_insert_with(|| Net::new(version)).act(what);
+        let version = format!("{version} (match {})", fio_sim::together::WRITTEN);
+        self.net.net.get_or_insert_with(|| Net::new(&version)).act(what);
         self.request_redraw();
     }
 

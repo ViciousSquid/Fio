@@ -22,6 +22,10 @@ use crate::players::MAX_PLAYERS;
 use crate::session::{PlaySession, TICK_DT};
 use crate::together_bodies::{Told, Turns, MOST_BODIES};
 
+/// Which way of writing a match's packets this is: one more whenever anything
+/// in a [`Frame`] or a packet is written otherwise. Two builds of one version
+/// of Fio that differ in it do not play together, and are told so.
+pub const WRITTEN: u32 = 2;
 /// Ticks from one comparison to the next.
 pub const COMPARED_EVERY: u64 = 60;
 /// Frames a machine keeps waiting to be run, at most: over a minute of them.
