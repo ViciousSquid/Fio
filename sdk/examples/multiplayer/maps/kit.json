@@ -2981,13 +2981,13 @@
        "name": "title",
        "rect": [
         100,
-        140,
+        96,
         900,
-        140
+        190
        ],
        "text": "Multiplayer",
-       "font": "Rushfordclean",
-       "size": 150,
+       "font": "VT323",
+       "size": 190,
        "colour": [
         255,
         138,
