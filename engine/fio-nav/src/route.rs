@@ -217,6 +217,14 @@ impl Graph {
         }
     }
 
+    /// The same places with every edge the other way round.
+    pub(crate) fn turned(&self) -> Graph {
+        let edges = self.edges.iter().map(|e| Edge { from: e.to, to: e.from, ..*e }).collect();
+        let mut g = Graph { places: self.places.clone(), node_on: self.node_on.clone(), edges, keys: self.keys.clone(), ..Default::default() };
+        g.join();
+        g
+    }
+
     /// The bits of the keys `has` says are held.
     pub fn held(&self, has: impl Fn(&str) -> bool) -> Keys {
         self.keys.iter().take(63).enumerate().filter(|(_, k)| has(k)).fold(0, |bits, (i, _)| bits | bit(i))
@@ -230,6 +238,17 @@ pub struct Ways {
     pub cost: Vec<f64>,
     /// The edge to take from each node; `u32::MAX`: none.
     pub next: Vec<u32>,
+}
+
+impl Ways {
+    /// The edges of the way from node `at` on, by their places.
+    pub(crate) fn edges<'a>(&'a self, graph: &'a Graph, mut at: u32) -> impl Iterator<Item = u32> + 'a {
+        std::iter::from_fn(move || {
+            let i = self.next[at as usize];
+            at = graph.edges.get(i as usize)?.to;
+            Some(i)
+        })
+    }
 }
 
 /// A place on the way: the link to take, and the node it leads to.
@@ -266,6 +285,15 @@ impl Search {
             }
         }
         s
+    }
+
+    /// All of it: the way from every node.
+    pub(crate) fn whole(graph: &Graph, keys: Keys, ends: &[(f64, u32)]) -> Ways {
+        let mut s = Search::new(graph, ends);
+        while !s.heap.is_empty() {
+            s.next(graph, keys);
+        }
+        s.ways
     }
 
     /// One that had looked at `looked` nodes: what it does next is what that

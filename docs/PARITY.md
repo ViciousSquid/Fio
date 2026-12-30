@@ -1589,6 +1589,11 @@ plays as before.
 * **Straying** (`fio-ai/src/nav/stray.rs`; a monster's `strays`, 0 to 100, 0 by default): now and then it goes a stretch of its own over
   floor it can walk, and then looks for its way again. Drawn with `fio-dice` from its UUID and the tick: the same with any number of threads.
   A monster without it goes bit for bit as before.
+* **Other ways than the shortest** (`fio-nav/src/apart.rs`, `fio-ai/src/nav/detours.rs`; a monster's `detours`, 0 to 100 percent, 0 by default,
+  50 for Multiplayer's bots): on a trip of 1,500 units or more it draws one of at most four ways that are no more than so much longer than the
+  shortest and lead for 40 % or more through ground 400 units from the others, each as often as the third power of how short it is. It
+  keeps to it until it is there, is stuck, or has not gone there for 40 seconds; saves have it. From its UUID, the tick and its place. Not on
+  meshes of over 1,000 nodes. A monster without it goes bit for bit as before.
 * A lift is waited for where the way on to it is free on that floor (`Scene::boards`), so not behind its shaft's wall. Who is put
   elsewhere while waiting for one or riding it (a bot that died) looks anew from there (`PUT_ELSEWHERE` in `fio-ai/src/nav.rs`).
 * The Scene Hierarchy's section **NavMesh** has every mesh of the open map (`Item::Mesh`); a double click opens the Navigation tab with it.

@@ -93,6 +93,8 @@ pub(crate) struct Fact {
     pub seeks: bool,
     /// How much it strays from its route, 0 to 100 ([`crate::nav`]).
     pub strays: u8,
+    /// How much longer a way it may take than the shortest, in percent.
+    pub detours: u8,
     /// How often it takes a rocket up to a ledge, 0 to 100 ([`crate::leap`]).
     pub rocket_jumps: u8,
     /// It takes out of its way what it walks into, or goes round it.
@@ -193,6 +195,7 @@ impl Fact {
             limited: false,
             seeks: false,
             strays: 0,
+            detours: 0,
             rocket_jumps: 0,
             moves_props: false,
             calls: false,
@@ -247,6 +250,7 @@ impl Fact {
                 "seeks_pickups" => f.seeks = v.truthy(),
                 "calls_lifts" => f.calls = v.truthy(),
                 "strays" => f.strays = whole(v, 0).clamp(0, 100) as u8,
+                "detours" => f.detours = whole(v, 0).clamp(0, 100) as u8,
                 "shoots_every" => {
                     f.shoots_every = told(v)
                         .filter(|n| *n > 0.0)

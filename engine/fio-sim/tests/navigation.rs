@@ -222,6 +222,97 @@ fn one_that_strays_keeps_to_where_the_mesh_is() {
     assert!(furthest > 100.0);
 }
 
+/// A wall with two gaps, the way by the one a fifth longer than by the other.
+fn two_gaps() -> (Vec<String>, Navigation) {
+    use LinkKind::Walk as W;
+    let walls = [("w1", -2048.0, -940.0), ("w2", -860.0, 460.0), ("w3", 540.0, 2048.0)].map(|(id, a, b)| brush(id, [-8.0, 0.0, a], [8.0, 256.0, b], ""));
+    let nodes = [[-1200.0, 0.0, 0.0], [-100.0, 0.0, 500.0], [100.0, 0.0, 500.0], [-100.0, 0.0, -900.0], [100.0, 0.0, -900.0], [1200.0, 0.0, 0.0]];
+    (walls.to_vec(), mesh(&nodes, &[(0, 1, W, ""), (1, 2, W, ""), (2, 5, W, ""), (0, 3, W, ""), (3, 4, W, ""), (4, 5, W, "")]))
+}
+
+/// Eight walkers by [`two_gaps`], some way from each other.
+fn eight(detours: u8, round: usize) -> (World, PlaySession, Navigation) {
+    let (walls, nav) = two_gaps();
+    let more = format!(r#","non_hostile":true,"walk_to":"1200 0 0","detours":{detours}"#);
+    let all: Vec<String> = (0..8).map(|i| person(&format!("m{i}"), [-1200.0 - 7.0 * round as f64, 0.0, 200.0 * i as f64 - 700.0], &more)).collect();
+    let mut w = world(FAR, &walls, &all);
+    let s = play(&mut w, Some(&nav));
+    (w, s, nav)
+}
+
+/// It takes the longer way now and then, all of it, and only where there is
+/// one.
+#[test]
+fn one_that_makes_detours_takes_one_way_or_the_other() {
+    let go = |detours: u8, rounds: usize| {
+        let (mut short, mut long) = (0, 0);
+        for round in 0..rounds {
+            let (mut w, mut s, _) = eight(detours, round);
+            let mut by = [[false; 2]; 8];
+            for _ in 0..60 {
+                run(&mut s, &mut w, 0.5);
+                for (i, by) in by.iter_mut().enumerate() {
+                    let [x, _, z] = feet(&w, &format!("m{i}"));
+                    by[0] |= x.abs() < 300.0 && z > 300.0;
+                    by[1] |= x.abs() < 300.0 && z < -600.0;
+                }
+            }
+            for (i, by) in by.iter().enumerate() {
+                assert!(feet(&w, &format!("m{i}"))[0] > 700.0, "{round}, {i}: {:?}", feet(&w, &format!("m{i}")));
+                assert!(by[0] != by[1], "{round}, {i}: {by:?}");
+                short += usize::from(by[0]);
+                long += usize::from(by[1]);
+            }
+        }
+        (short, long)
+    };
+    // (Those who begin near the other gap have the shorter way there.)
+    let (short, long) = go(0, 1);
+    let drawn = go(40, 4);
+    println!("{short}:{long}, {drawn:?}");
+    assert!(short >= 5 && long == 8 - short);
+    assert!(drawn.1 > long * 4 && drawn.0 > 32 / 3, "{drawn:?}");
+}
+
+/// Sent somewhere else for a moment, it goes on by the way it had drawn; and
+/// so it does after a load, to the bit.
+#[test]
+fn a_detour_is_kept_for_the_trip_and_in_a_save() {
+    let (mut w, mut s, nav) = eight(40, 1);
+    let ways = |s: &PlaySession, w: &World| -> Vec<String> {
+        let all = s.monsters.ai.save_ways(w);
+        let of = |i: usize| all.get("ways")?.as_object()?.get(&format!("m{i}"))?.as_object()?.get("tours")?.as_array()?.first()?.as_array()?.get(1).map(fio_json::dumps_compact);
+        (0..8).map(|i| of(i).unwrap_or_default()).collect()
+    };
+    run(&mut s, &mut w, 0.5);
+    let drawn = ways(&s, &w);
+    assert!(drawn.iter().any(|d| !d.is_empty() && d != "null"), "{drawn:?}");
+    let send = |w: &mut World, to: &str| {
+        for i in 0..8 {
+            let who = at(w, &format!("m{i}"));
+            w.set_thing_property(who, "walk_to", Value::from(to));
+        }
+    };
+    send(&mut w, "-1900 0 0");
+    run(&mut s, &mut w, 0.5);
+    send(&mut w, "1200 0 0");
+    run(&mut s, &mut w, 0.5);
+    assert_eq!(ways(&s, &w).iter().map(|d| d == "null").collect::<Vec<_>>(), drawn.iter().map(|d| d == "null").collect::<Vec<_>>());
+    let saved = Value::from(s.capture_save(&w, "maps/x.json", "now"));
+    let saved = fio_json::parse(&fio_json::dumps_compact(&saved)).unwrap().as_object().unwrap().clone();
+    let (mut w2, mut s2, _) = eight(40, 1);
+    s2.set_navigation(&w2, Some(Arc::new(nav)));
+    s2.restore_save(&mut w2, fio_format::savegame::plan(saved, None, "maps/x.json", true).unwrap());
+    for _ in 0..100 {
+        run(&mut s, &mut w, 0.1);
+        run(&mut s2, &mut w2, 0.1);
+        assert_eq!(s.monsters.ai.save_ways(&w), s2.monsters.ai.save_ways(&w2));
+        for i in 0..8 {
+            assert_eq!(feet(&w, &format!("m{i}")), feet(&w2, &format!("m{i}")));
+        }
+    }
+}
+
 #[test]
 fn whose_row_says_none_goes_without() {
     let none = r#","non_hostile":true,"walk_to":"400 0 0","navigation":"none""#;

@@ -185,6 +185,11 @@ const BARE: u32 = 8;
 const FEED: usize = 5;
 /// How far from its flag a guard goes about.
 const WATCHED: f32 = 640.0;
+/// How much longer than the shortest a way may be that a bot takes, in
+/// percent.
+const DETOURS: u32 = 50;
+/// With less health than this and somebody after it, it does not dawdle.
+const HURT: f64 = 60.0;
 /// Ticks it has for the way to its next place, and for looking about there,
 /// and how near is there.
 const ROUND: u32 = 480;
@@ -3545,6 +3550,16 @@ impl Multiplayer {
             _ => mind.strays(&self.arena),
         };
         fio.set_property(bot, "strays", &strays.to_string());
+        // Not always the same way to a flag, home with one or back into the
+        // fight. What it needs it fetches the shortest way; and that is how
+        // it brings the flag home once it is hurt and somebody is after it.
+        let hurt = || fio.number(bot, "health").unwrap_or(0.0) < HURT;
+        let hurries = match wants {
+            Want::Supply(_) => true,
+            _ => task == Task::Carry && !calm && hurt(),
+        };
+        let detours = if hurries { 0 } else { DETOURS };
+        fio.set_property(bot, "detours", &detours.to_string());
         if self.fighters[i].flies {
             let off = self.keeps_off(fio, i);
             let f = &self.fighters[i];
