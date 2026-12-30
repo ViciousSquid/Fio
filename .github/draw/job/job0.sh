@@ -1,17 +1,15 @@
-out=$1; J=$PWD/.github/draw/job/files; cat $J/pics.rs >> app/fio-app/src/multiplayer_tests.rs
-cargo test --release -p fio-app --bin fio-app --no-run > "$out/build.txt" 2>&1 || { grep -E "^(.\[[0-9;]*m)*error" -A14 "$out/build.txt" | head -120; exit 1; }
-bin=$(grep -ao 'release/deps/fio_app-[0-9a-f]*' "$out/build.txt" | tail -1); bin="$CARGO_TARGET_DIR/$bin"
-t() { n=$1; k=$2; shift 2; env "$@" FILM_OUT="$out/$n" "$bin" --exact multiplayer_tests::$k --ignored --nocapture > "$out/$n.txt" 2>&1; grep -aE "FILM|panick" -A2 "$out/$n.txt" | tail -60; }
-R="West corridor 1=-880,70,-600;North corridor 1=-270,70,-1070;Office west=-470,70,640;Link east=440,70,50;Reception=110,70,-926;West gallery 2=-990,390,480;South gallery=440,390,200"
-T="Fan lamp=-60,70,1650;Haste=302,70,450;Tunnel E=1333,70,1200;Flag floodlight=-1360,70,-1020;Daylight=229,70,-1100;Annex=-555,70,1480;Blue base=1833,118,-1225"
-a=$(date +%s)
-t shadow_retro pics_shadows FILM_MAP=DM_Retro "FILM_LAMPS=$R" & t shadow_tunnel pics_shadows FILM_MAP=CTF_Tunnel "FILM_LAMPS=$T" & wait
-t health pics_film FILM_TAG=health FILM_FILE=$J/health.json "FILM_AT=-820,100,460,-120,-14;-1010,100,420,-75,-14;330,420,420,-55,-14;330,420,-240,60,-12" FILM_TICKS=8 &
-t blood pics_film FILM_TAG=blood FILM_FILE=$J/blood.json "FILM_AT=0,60,-60,-90,8" FILM_TICKS=300 FILM_SHOTS=10,75 FILM_GORE=3 &
-t cross pics_cams FILM_MAP=crossfire FILM_MODE=flags FILM_BOTS=8 FILM_CAMS=$J/cross.txt &
-t tunnel pics_survey FILM_MAP=CTF_Tunnel FILM_MODE=free "FILM_LAMPS=$(cat $J/survey_tunnel.txt)" &
-t fan pics_survey FILM_MAP=DM_Fan FILM_MODE=free "FILM_LAMPS=$(cat $J/survey_fan.txt)" & wait
-echo "drawn in $(( $(date +%s) - a )) s"
-t cost_retro pics_shadows_cost FILM_MAP=DM_Retro "FILM_LAMPS=West corridor 1=-880,70,-600"
-t cost_tunnel pics_shadows_cost FILM_MAP=CTF_Tunnel "FILM_LAMPS=Fan lamp=-60,70,1650"
-echo "all in $(( $(date +%s) - a )) s"; du -sh "$out"
+. .github/draw/job/files/lib.sh; build --workspace --all-targets || exit 1
+F=$R/.github/draw/job/files
+export FIO_HELLO=$F/hello.wasm FIO_CROWD=$F/crowd.wasm FIO_BIG_STATE=$F/big_state.wasm FIO_MODULE=$R/sdk/examples/multiplayer/game/game.wasm
+export MAP=$R/maps/CTF_Tunnel.json FIO_MAPS=$R/maps/Atrium.json,$R/maps/MonsterTest.json,$R/maps/_SHOWCASE.json
+export -f one; export O W
+# Every ignored test for itself, but the trainings, what writes files and what a profiler runs.
+while read -r d k n e; do [ "$n" = macos_menu ] && continue
+  (cd "$d"; "$e" --list --ignored 2>/dev/null) | sed -n 's/: test$//p' | while read -r t; do echo "$n $d $e $t"; done; done < "$W/list" > "$W/ign"
+grep -cE . "$W/ign"; SKIP='trains_the_bots|write_made_maps|every_map_saved_again|profiler|editor_counted|counted_in_action|draw_the_truth'
+grep -E "$SKIP" "$W/ign" | awk '{print "left out: "$1" "$4}'; grep -vE "$SKIP" "$W/ign" > "$W/i2"
+xargs -P 7 -L 1 bash -c 'one 500 "$0_${3//::/.}" "$1" "$2" --exact "$3" --ignored --nocapture' < "$W/i2"
+rm -rf "$TMPDIR"
+echo "ran $(ls "$O"/*.log | wc -l), after ${SECONDS}s"; echo "good: $(grep -l '^exit 0 ' "$O"/*.log | wc -l)"
+grep -HE "^exit [^0]" "$O"/*.log | sed "s|$O/||"; grep -hE "panicked at" -A3 "$O"/*.log | cut -c1-200 | head -80
+for l in "$O"/*.log; do echo "$(basename $l .log) $(tail -n 1 $l)"; done > "$O/times.txt"
