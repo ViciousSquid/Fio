@@ -3296,3 +3296,199 @@ fn a_flyer_that_is_watched_has_a_players_hud() {
     assert!(a.play_hud.state.active == Some(1) && a.play_hud.shows_weapon());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// What the player at `place` reads there, if they see it.
+pub(crate) fn seen(a: &mut App, place: usize, gui: &str, element: &str) -> Option<String> {
+    let carrier = named(a, gui);
+    let guis = a.session.as_mut().unwrap().screen_guis(&a.ed.world, place);
+    let g = guis.iter().find(|g| g.carrier == carrier)?;
+    let is = |e: &&Value| e.get("name").and_then(Value::as_str) == Some(element);
+    let i = g
+        .layout
+        .get("elements")?
+        .as_array()?
+        .iter()
+        .position(|e| is(&e))?;
+    g.views[i].shown.then(|| g.views[i].text.clone())
+}
+
+/// On which line of the scores the player at `place` finds the mark.
+pub(crate) fn marked(a: &mut App, place: usize) -> Option<usize> {
+    seen(a, place, "Board", "You")?;
+    let carrier = named(a, "Board");
+    let guis = a.session.as_mut().unwrap().screen_guis(&a.ed.world, place);
+    let g = guis.iter().find(|g| g.carrier == carrier)?;
+    let all = g.layout.get("elements")?.as_array()?;
+    let of = |name: &str| {
+        let e = all
+            .iter()
+            .find(|e| e.get("name").and_then(Value::as_str) == Some(name))?;
+        e.get("rect")?.as_array()?[1].as_f64()
+    };
+    Some(((of("You")? - of("names")?) / 36.0).round() as usize)
+}
+
+/// Each at a machine of their own (the session is told their names, as a match over
+/// the network does): both have their name, each screen is about whose it is,
+/// and what is the host's to do is not the guest's.
+#[test]
+fn each_at_their_own_machine_reads_their_own_part() {
+    let _one = one_package();
+    let dir = folder("multiplayer-named");
+    let mut a = package(
+        &dir,
+        "courtyard",
+        &[
+            ("bots", "1"),
+            ("time_limit", "0"),
+            ("mixed", "no"),
+            ("mode", "free"),
+            ("frag_limit", "3"),
+        ],
+    );
+    run(&mut a, 10);
+    command(&mut a, "ss");
+    run(&mut a, 2);
+    // A name is another computer's word: nothing in it does anything.
+    let names = |a: &mut App, two: &str| {
+        let all = ["Ada".to_string(), two.to_string()];
+        a.session.as_mut().unwrap().players.name_all(all);
+        run(a, SECOND + 5);
+    };
+    let there = |a: &mut App| -> Vec<String> {
+        rows(a)
+            .into_iter()
+            .filter(|r| !r.out && !r.bot)
+            .map(|r| r.name)
+            .collect()
+    };
+    for (two, called) in [
+        ("{match.clock} | quit @!player, x\n", "match.clock qu"),
+        ("", "Guest"),
+        ("Player", "Guest"),
+        ("ada", "ada 2"),
+        ("Bob", "Bob"),
+    ] {
+        names(&mut a, two);
+        assert_eq!(there(&mut a), ["Ada", called]);
+    }
+
+    // The menu is the host's; the guest reads what they wait for.
+    assert!(seen(&mut a, 0, "Menu", "Host").is_some());
+    assert_eq!(seen(&mut a, 1, "Menu", "Host"), None);
+    assert_eq!(seen(&mut a, 0, "Status", "status"), None);
+    assert_eq!(
+        seen(&mut a, 1, "Status", "status").as_deref(),
+        Some("Waiting for the host\nCourtyard   Deathmatch")
+    );
+    press(&mut a, "Host");
+    turn(&mut a, "MODE", "More");
+    assert_eq!(
+        seen(&mut a, 1, "Status", "status").as_deref(),
+        Some("Waiting for the host\nCourtyard   Team Deathmatch")
+    );
+    turn(&mut a, "MODE", "Less");
+    let s = a.session.as_ref().unwrap();
+    assert!(s.players[0].gui.holds_player() && !s.players[1].gui.holds_player());
+    assert!(
+        !s.escape_opens_gui(1),
+        "the guest's Escape is Fio's own menu"
+    );
+    // Nor do their keys do anything to it.
+    let guest = |a: &mut App, key: &'static str, down: bool| {
+        a.session.as_mut().unwrap().queue_game_key(1, key, down);
+        run(a, 3);
+    };
+    for key in ["R", "M", "V"] {
+        guest(&mut a, key, true);
+        guest(&mut a, key, false);
+    }
+    assert!(seen(&mut a, 0, "Menu", "Next").is_some());
+    press(&mut a, "Next");
+    assert_eq!(on_screen(&mut a, "Menu", "Other"), None);
+    press(&mut a, "Play");
+    run(&mut a, 5 * SECOND);
+    assert_eq!(seen(&mut a, 0, "Menu", "Host"), None);
+
+    // Tab is for who holds it, and each finds their own line marked.
+    assert_eq!(seen(&mut a, 1, "Board", "names"), None);
+    guest(&mut a, "Tab", true);
+    assert_eq!(seen(&mut a, 0, "Board", "names"), None);
+    let lines = seen(&mut a, 1, "Board", "names").unwrap();
+    let at = |lines: &str, who: &str| lines.split('\n').position(|l| l == who);
+    assert_eq!(marked(&mut a, 1), at(&lines, "Bob"));
+    assert_eq!(
+        seen(&mut a, 1, "Board", "foot").as_deref(),
+        Some("Esc: menu")
+    );
+    guest(&mut a, "Tab", false);
+    assert_eq!(seen(&mut a, 1, "Board", "names"), None);
+
+    // The guest dies: it is they who are told, and a click brings them back.
+    let dead = |a: &App| [0, 1].map(|p| a.session.as_ref().unwrap().players[p].vitals.dead);
+    let dies = |a: &mut App, who: &str, by: &str, place: usize| {
+        for _ in 0..60 {
+            if !dead(a)[place] {
+                command(a, &format!("hurt {who} 900 by {by} with bullet"));
+                frames(a, 6);
+            }
+        }
+        assert!(dead(a)[place]);
+        run(a, 3);
+    };
+    dies(&mut a, "!player2", "!player", 1);
+    let s = a.session.as_ref().unwrap();
+    assert!(s.players[1].deathcam && !s.players[0].deathcam && !a.watching.dying());
+    assert_eq!(
+        seen(&mut a, 0, "Feed", "feed").as_deref(),
+        Some("Ada killed Bob")
+    );
+    let clock = |a: &mut App, p: usize| seen(a, p, "Clock", "leader").unwrap();
+    assert_eq!(clock(&mut a, 0), "You lead with 1 of 3");
+    assert!(clock(&mut a, 1).ends_with("Ada: 1 of 3") && clock(&mut a, 1).starts_with("You: "));
+    run(&mut a, 5 * SECOND);
+    assert!(dead(&a)[1], "until they click");
+    guest(&mut a, "Mouse1", true);
+    guest(&mut a, "Mouse1", false);
+    run(&mut a, 5);
+    assert!(!dead(&a)[1] && !a.session.as_ref().unwrap().players[1].deathcam);
+
+    // The guest wins: each reads it their own way.
+    for _ in 0..3 {
+        dies(&mut a, "!player", "!player2", 0);
+        assert!(
+            a.session.as_ref().unwrap().players[0].deathcam
+                || on_screen(&mut a, "Board", "title").is_some()
+        );
+        a.session
+            .as_mut()
+            .unwrap()
+            .queue_game_key(0, "Mouse1", true);
+        a.session
+            .as_mut()
+            .unwrap()
+            .queue_game_key(0, "Mouse1", false);
+        run(&mut a, 4 * SECOND);
+    }
+    let title = |a: &mut App, p: usize| seen(a, p, "Board", "title").unwrap();
+    assert_eq!(
+        [title(&mut a, 0), title(&mut a, 1)],
+        ["Bob wins with 3", "You win with 3"]
+    );
+    let lines = seen(&mut a, 0, "Board", "names").unwrap();
+    assert_eq!(
+        [0, 1].map(|p| marked(&mut a, p)),
+        ["Ada", "Bob"].map(|n| at(&lines, n))
+    );
+    assert!(!seen(&mut a, 1, "Board", "foot").unwrap().contains('R'));
+    assert!(seen(&mut a, 0, "Board", "foot").unwrap().contains("with R"));
+
+    // The guest is gone, and it is one's own game as ever.
+    let none = std::iter::empty::<String>();
+    a.session.as_mut().unwrap().players.name_all(none);
+    command(&mut a, "ss");
+    run(&mut a, SECOND + 5);
+    assert_eq!(there(&mut a), ["You"]);
+    assert_eq!(title(&mut a, 0), "Bob wins with 3");
+    std::fs::remove_dir_all(dir).unwrap();
+}

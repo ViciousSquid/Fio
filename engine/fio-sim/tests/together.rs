@@ -255,7 +255,7 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
         compared += came.len();
         follow.came_to(came);
         let packet = follow.packet(t.ran);
-        if luck.number() % 100 >= lost {
+        if let Some(packet) = packet.filter(|_| luck.number() % 100 >= lost) {
             there.send(arrives(tick + far + luck.number() % (jitter + 1)), packet);
         }
     }
@@ -269,7 +269,9 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
                 guest.together.as_mut().unwrap().push(f);
             }
         }
-        lead.hear(9, &follow.packet(guest.together.as_ref().unwrap().ran));
+        if let Some(packet) = follow.packet(guest.together.as_ref().unwrap().ran) {
+            lead.hear(9, &packet);
+        }
         guest.advance(&mut gw, TICK_DT, Held::default());
         burst(&gw, &mut theirs);
     }
@@ -449,7 +451,7 @@ fn an_own_shot_is_heard_at_once_and_once() {
         };
         follow.does(&does);
         s.together.as_mut().unwrap().sent(&does);
-        lead.hear(9, &follow.packet(0));
+        lead.hear(9, &follow.packet(0).unwrap());
         let f = lead.make(&other);
         // (Ten ticks there and back.)
         on_the_way.push_back(lead.packets(9).remove(0));

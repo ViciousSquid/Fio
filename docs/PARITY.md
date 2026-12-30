@@ -696,6 +696,27 @@ stood there for good. It may step now to where it is no nearer than it is
 narrower than the one it is in by that, and through no wall.
 Tests: `fio-sim/tests/monster_wedged.rs`.
 
+## Monsters' Behaviours (Rust-only; owner, 2026-12-30)
+
+Five properties, all of them off (or, for the last, 100) unless a record says so. A monster without any is ticked in the
+batch as before and asks one bool of its `Fact`; the recorded traces against Python are unchanged.
+
+* `fooled_by_dark`: sight reaches `fio_mind::seen_in(light)` of its distance, 0.2 in full darkness, 1 in good light. The light is
+  that where the one looked at stands (`fio_sim::how_light`: Lights, LightVolumes, burning Effects and the sun or moon, each with
+  one ray against the solid world; not bounced light, glowing brushes, panoramas or the ambient strength). Whoever fired in the last half
+  second is seen as by day; within 96 units everybody is.
+* `remembers`: sight needs a clear line, looked along five times a second. Lost: it goes to where they were or, if that is in view
+  from there, on along their way; ten seconds later it is forgotten.
+* `flees`: at a third of its first health or less, to health it takes (`supplies`), else to the nearest place its enemy does not
+  see; 6 s at the most, 3 s of rest, then 20 s without another flight.
+* `hunts`: when a look round found nobody, up to 6 places within 200 to 1,200 units of there, the likeliest first, for 30 s in all.
+* `ai_skill` 0 to 100: reaction 0.9 s to none, 35 % to all of the shots meet, 90 to 720 degrees a second. (Not `skill`: Multiplayer's bots
+  have a word there.)
+
+Which monster is unlucky when comes of its handle and the tick (`mindful::luck`), so a replay is the same and the session's own dice are
+not drawn from. All of it is in a saved game (`mind`). Multiplayer's bots think with the same sums (`fio-mind`); of the
+properties they set only `fooled_by_dark`, as the rest is their own code's. Tests: `fio-sim/tests/monster_minds.rs`, `how_light`, `fio-mind`.
+
 ## The player's team, and "Wake when sees enemy" (Rust-only)
 
 A monster of team `player` is the player's ally. In Python it is a team like

@@ -213,6 +213,9 @@ impl MonsterAi {
             }
             let Some(at) = pos else { return false };
             self.start_investigation(cx, monster, kind, at, Phase::Alert);
+            if f.remembers && !kind.about_body() {
+                self.keeps_in_mind(cx.world, monster, at);
+            }
         } else if kind == Kind::Seen {
             let st = self.states.get_mut(&monster).expect("state");
             let inv = st.investigation.take();
@@ -226,6 +229,9 @@ impl MonsterAi {
         } else {
             let st = self.states.get_mut(&monster).expect("state");
             st.seen_icon = None;
+            if pos.is_none() && f.thinks {
+                pos = self.where_they_went(cx, monster);
+            }
             if pos.is_none() {
                 let a = &self.alerts;
                 let of = |list: &[(u32, [f64; 3])]| {
@@ -775,6 +781,7 @@ impl MonsterAi {
             st.alertness = None;
             st.chasing = None;
             st.seen_icon = None;
+            st.mind = None;
             doors::clear(st);
             st.awareness = Some(AWARENESS_CALM);
         }
@@ -915,6 +922,7 @@ impl MonsterAi {
                 }
             }
         } else if phase == Phase::Look {
+            let hunting = self.is_hunting(monster);
             let inv = self
                 .states
                 .get_mut(&monster)
@@ -925,7 +933,11 @@ impl MonsterAi {
             inv.look += delta;
             let (look, look_from) = (inv.look, inv.look_from);
             let per = LOOK_AROUND_TURN_SECONDS + LOOK_AROUND_PAUSE_SECONDS;
-            let turns = LOOK_AROUND_TURNS + if body { BODY_LOOK_EXTRA_TURNS } else { 0 };
+            let turns = match body {
+                true => LOOK_AROUND_TURNS + BODY_LOOK_EXTRA_TURNS,
+                false if hunting => LOOK_AROUND_TURNS / 2,
+                false => LOOK_AROUND_TURNS,
+            };
             if look >= turns as f64 * per {
                 self.turns_to(cx.world, monster, look_from);
                 return self.give_up(cx, monster);
@@ -968,6 +980,9 @@ impl MonsterAi {
 
     /// `_give_up(monster, st, inv)`: back to the route, or home.
     fn give_up(&mut self, cx: &mut Cx, monster: Handle) -> bool {
+        if self.fact(cx.world, monster).hunts && self.hunts_on(cx, monster) {
+            return true;
+        }
         let st = self.states.get_mut(&monster).expect("state");
         st.alertness = Some(ALERTED_SECONDS);
         self.alerts.activate(monster);
@@ -1266,7 +1281,12 @@ impl MonsterAi {
         }
         let eye = v3(pos[0], pos[1] + f.eye_rise, pos[2]);
         let target = v3(pp[0], pp[1] + cx.player.camera_height, pp[2]);
+        let near = |share: f64| {
+            let reach = INVESTIGATE_LOOK_RANGE * share;
+            dx * dx + dy * dy + dz * dz <= reach * reach
+        };
         cx.grid.has_line_of_sight(eye, target, true)
+            && (!f.fooled_by_dark || near(self.shows(cx, pp)))
     }
 }
 

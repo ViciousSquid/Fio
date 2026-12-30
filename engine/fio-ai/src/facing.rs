@@ -25,7 +25,7 @@ fn differs(previous: f64, angle: f64) -> bool {
 }
 
 /// The heading of the vector (`x`, `z`), if it has one.
-fn heading(x: f64, z: f64) -> Option<f64> {
+pub(crate) fn heading(x: f64, z: f64) -> Option<f64> {
     let none = !(x.is_finite() && z.is_finite()) || x * x + z * z < 1e-12;
     (!none).then(|| py_mod(degrees(det::atan2(x, z)), 360.0))
 }

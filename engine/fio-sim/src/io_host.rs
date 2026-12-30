@@ -137,6 +137,8 @@ pub struct GameState {
     pub groups: crate::groups::Groups,
     /// The LevelChangers the use key reaches (`logic.interaction_runtime`).
     pub changers: crate::interact::LevelChangers,
+    /// How light it is anywhere: lamps, fires, the sun.
+    pub how_light: crate::how_light::HowLight,
     /// `level_complete_ui`: while set, the players' input is frozen.
     pub level_complete_ui: Option<crate::interact::LevelCompleteUi>,
     /// The table's cursor on the brush journal.
@@ -930,7 +932,11 @@ impl<'a> IoHost for Host<'a> {
                     fired.extend(output.map(|o| (o.to_string(), None)));
                     continue;
                 }
-                crate::gui::apply_input(layout, input_lower, parameter);
+                match crate::gui::whose_input(parameter).filter(|_| flat::is_on_screen(layout)) {
+                    Some((id, rest)) => drop(crate::gui::apply_for(layout, id, input_lower, rest)),
+                    None if input_lower == "guifor" => flat::keep_to(layout, parameter),
+                    None => drop(crate::gui::apply_input(layout, input_lower, parameter)),
+                }
             }
         }
         if layouts.iter().zip(&before).any(|((_, a), b)| a != b) {

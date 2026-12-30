@@ -994,7 +994,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["spectate"], "<who> ... [| more] - Play: left click sees through the eyes of these, right click from behind them, Space flies free; off: no more   (example: spectate Rook Fern | V: join)"),
         (&["always_run"], "[on|off] - Play: players run, and walk with Shift held"),
         (&["damage_numbers"], "[on|off] - Play: what a hit took is seen over the head of whoever it hit, as -14"),
-        (&["deathcam"], "<killer or none> [| what is said] - Play: the dead player follows them, turning the camera with the mouse; a click is the game's Mouse1; off: no more   (example: deathcam Gooch | Killed by Gooch with Pistol)"),
+        (&["deathcam"], "<killer or none> [| what is said [| who is dead]] - Play: the dead player follows them, turning the camera with the mouse; a click is the game's Mouse1; off: no more   (example: deathcam Gooch | Killed by Gooch with Pistol)"),
         (&["alert_marks"], "[on|off] - Play: the ? and ! over monsters that have noticed something"),
         (&["music"], "[file] [times] - Play: music of assets/music over and over, everywhere, as loud as the Music volume times so much; without a file it comes to its end. \"Track 01 Intro.ogg\" and \"Track 01 Ending.ogg\" beside it are heard once, first and last   (example: music \"Track 01.ogg\" 0.4)"),
         (&["sound"], "<file> [place] - Play: play a sound of assets/sounds or assets/music once, there or everywhere"),

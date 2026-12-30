@@ -835,6 +835,7 @@ dependencies = [
  "fio-geometry",
  "fio-json",
  "fio-math",
+ "fio-mind",
  "fio-nav",
  "fio-par",
  "fio-physics",
@@ -1013,6 +1014,10 @@ version = "0.1.0"
 dependencies = [
  "pxfm",
 ]
+
+[[package]]
+name = "fio-mind"
+version = "0.1.0"
 
 [[package]]
 name = "fio-nav"

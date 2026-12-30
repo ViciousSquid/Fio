@@ -123,6 +123,7 @@ The parameter is scanned for operators in the order `>=`, `<=`, `==`, `!=`, `>`,
 | `ground` | The height of the floor or terrain below |
 | `fits:<who>` | `true` when a body of the activator's height has room at that place |
 | `nearest:<kind>` | The UUID of the nearest entity of that kind (`monster`, `light`, `path_node`…), leaving out itself and any that are dead, hidden or disabled |
+| `light` | How light it is where it stands, from 0 (dark) to 1 (well lit). Lamps, light volumes, fires and the sun or moon count, and walls stop them |
 | `heat` | How busy the navigation is where it stands, from 0 (nobody passes) to 1 (the busiest place there is) |
 | `busiest:<n>` | The busiest place (`busiest:1`), the next (`busiest:2`) and so on, as `x y z`. `heat:<n>` is how busy that one is |
 | `prop:<key>` | One of the activator's own properties; for the player, `health` or `armour` |

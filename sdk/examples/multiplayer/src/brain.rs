@@ -13,6 +13,8 @@
 //! What its chances in a fight are ([`odds`]) is worked out, and counts in
 //! both. All it goes by is what that bot knows, sees or has heard.
 
+use fio_mind::{falls, rises};
+
 use crate::rules::Rules;
 
 /// A bot that is alive, as it is now.
@@ -159,16 +161,6 @@ pub struct Busy {
     pub heat: f32,
     /// How well it may go there for this bot, 0 to 1 ([`crate::lessons`]).
     pub chance: f32,
-}
-
-/// 0 up to `from`, 1 from `to` on, and evenly between.
-fn rises(v: f32, from: f32, to: f32) -> f32 {
-    ((v - from) / (to - from)).clamp(0.0, 1.0)
-}
-
-/// 1 up to `from`, 0 from `to` on.
-fn falls(v: f32, from: f32, to: f32) -> f32 {
-    1.0 - rises(v, from, to)
 }
 
 fn distance(a: P3, b: P3) -> f32 {

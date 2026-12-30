@@ -14,6 +14,9 @@ pub(crate) struct Desk {
     // (Several of them are more than a test's stack holds.)
     pub app: Box<App>,
     pub root: PathBuf,
+    /// Its frames take the time they take, as on a screen: when the last was.
+    /// None: each is a tick's, as fast as it goes.
+    pub real: Option<Instant>,
 }
 
 impl Desk {
@@ -38,6 +41,7 @@ impl Desk {
         Desk {
             app: Box::new(app),
             root,
+            real: None,
         }
     }
 

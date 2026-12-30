@@ -122,6 +122,14 @@ pub(crate) struct Fact {
     /// How much of its target's way it aims ahead with a shot that takes its
     /// time, 0 to 1.
     pub leads: f64,
+    /// How good it is, 0 to 1 ([`crate::mindful`], as the next).
+    pub skill: f64,
+    pub fooled_by_dark: bool,
+    pub remembers: bool,
+    pub flees: bool,
+    pub hunts: bool,
+    /// Any of these is not as ever.
+    pub thinks: bool,
     pub sprite_height: f64,
     pub sprite_width: f64,
     /// As wide as it goes through a portal.
@@ -203,6 +211,12 @@ impl Fact {
             shoots_every: MONSTER_SHOOT_INTERVAL,
             keeps_off: 0.0,
             leads: 0.0,
+            skill: 1.0,
+            fooled_by_dark: false,
+            remembers: false,
+            flees: false,
+            hunts: false,
+            thinks: false,
             sprite_height: 128.0,
             sprite_width: 64.0,
             wide: 64.0,
@@ -239,6 +253,11 @@ impl Fact {
                         .map_or(MONSTER_SHOOT_INTERVAL, |n| n.max(0.1))
                 }
                 "leads" => f.leads = told(v).map_or(0.0, |n| n.clamp(0.0, 100.0) / 100.0),
+                "ai_skill" => f.skill = told(v).map_or(1.0, |n| n.clamp(0.0, 100.0) / 100.0),
+                "fooled_by_dark" => f.fooled_by_dark = v.truthy(),
+                "remembers" => f.remembers = v.truthy(),
+                "flees" => f.flees = v.truthy(),
+                "hunts" => f.hunts = v.truthy(),
                 "keeps_off" => f.keeps_off = told(v).map_or(0.0, |n| n.clamp(0.0, 1000.0)),
                 "rocket_jumps" => f.rocket_jumps = whole(v, 0).clamp(0, 100) as u8,
                 "moves_props" => f.moves_props = v.truthy(),
@@ -288,6 +307,7 @@ impl Fact {
         if f.side == UNKNOWN_SIDE {
             f.side = side_of(crate::props::team(p).expect("a team"));
         }
+        f.thinks = f.fooled_by_dark || f.remembers || f.flees || f.hunts || f.skill < 1.0;
         f.flying = kind == "flying";
         f.human = kind == "human";
         f.takes = f.uses_weapons || f.takes_health || f.takes_ammo || f.takes_keys;

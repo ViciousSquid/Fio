@@ -47,6 +47,8 @@ const READY_IN: Duration = Duration::from_secs(60);
 /// A guest so many ticks behind is waited for, and for so long.
 const BEHIND: u64 = 90;
 const PATIENCE: Duration = Duration::from_secs(8);
+/// A guest who has heard nothing for so long is shown it.
+const STUCK: Duration = Duration::from_millis(500);
 /// Between two packets when nothing moves.
 const BEAT: Duration = Duration::from_millis(40);
 /// So long the host's bots may have for finding their ways, before others
@@ -182,6 +184,10 @@ pub(crate) struct NetPlay {
     /// What every digest was, for tests.
     #[cfg(test)]
     pub digests: Vec<(u32, u64, fio_sim::together::Digest)>,
+    /// As guest: what the match began from, and what came of it since; for
+    /// tests.
+    #[cfg(test)]
+    pub came: Vec<Vec<u8>>,
 }
 
 fn s(text: &str) -> Value {
@@ -410,9 +416,28 @@ impl NetPlay {
         }
     }
 
-    /// A key that moves the game is pressed and let go of, as this player.
+    /// How many of a hundred packets to or from `machine` are lost. As a
+    /// guest: to or from the host.
+    pub fn lost(&self, machine: u8, host: bool) -> Option<u8> {
+        match self.side.as_ref()? {
+            Side::Lead(l) => l.lead.has(machine).then(|| l.lead.lost(machine)),
+            Side::Follow(f) => host.then(|| f.follow.lost()),
+        }
+    }
+
+    /// Whether nothing comes from the host at the moment.
+    pub fn stuck(&self) -> bool {
+        match &self.side {
+            Some(Side::Follow(f)) => f.ready && f.heard.elapsed() > STUCK,
+            _ => false,
+        }
+    }
+
+    /// Packets that came, for the next frame of Play.
     pub fn hears(&mut self, machine: u8, packet: Vec<u8>) {
         if self.side.is_some() && self.inbox.len() < 4096 {
+            #[cfg(test)]
+            self.came.push(packet.clone());
             self.inbox.push((machine, packet));
         }
     }
@@ -583,7 +608,13 @@ impl App {
         let why = line(m.get("why"), 200);
         match m.get("says").and_then(Value::as_str) {
             Some("begin") => match Begin::heard(m) {
-                Some(b) => self.begin_shared(b),
+                Some(b) => {
+                    #[cfg(test)]
+                    {
+                        self.net.play.came = vec![bytes.to_vec()];
+                    }
+                    self.begin_shared(b)
+                }
                 None => self.log("Warning", "Networking: the host's match could not be read"),
             },
             Some("hold") => self.net.play.waiting = Some((why, None)),
@@ -740,6 +771,8 @@ impl App {
         while play.players.len() > 1 {
             play.remove_player(&mut self.ed.world, 1);
         }
+        // (Nobody has a name where one plays at one computer.)
+        play.players.name_all(std::iter::empty());
         self.scene.chosen.clear();
         self.net.play.seats.clear();
     }
@@ -1175,6 +1208,9 @@ impl App {
         while play.players.len() < had.min(MAX_PLAYERS) {
             play.add_player(&self.ed.world);
         }
+        // (The game may ask for the names as soon as it goes on.)
+        let names = || seats.iter().map(|s| s.name.clone());
+        play.players.name_all(names());
         play.restore_save(&mut self.ed.world, plan);
         while play.players.len() < seats.len() {
             play.add_player(&self.ed.world);
@@ -1183,6 +1219,7 @@ impl App {
         (state.commands_held, state.commands_due) = ((play.ticks, b.commands.len()), 0);
         state.console_commands = b.commands;
         play.share(me, b.key);
+        play.players.name_all(names());
         self.scene.sprites.forget_bodies();
         self.clear_play_input();
         self.net.play.own = SeatInput::default();
@@ -1375,7 +1412,9 @@ impl App {
                     let ran = play.together.as_ref().map_or(0, |t| t.ran);
                     let packet = f.follow.packet(ran);
                     let quiet = f.heard.elapsed() > Duration::from_secs(2);
-                    self.net_quick(None, packet);
+                    if let Some(packet) = packet {
+                        self.net_quick(None, packet);
+                    }
                     if quiet && self.net.play.waiting.is_none() {
                         self.net.play.waiting = Some(("Waiting for the host".into(), None));
                     }
