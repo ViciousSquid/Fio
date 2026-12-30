@@ -1270,6 +1270,12 @@ pub const DEFAULT_KEY_NAME: &str = "blue_key";
 
 const ORANGE: [u8; 3] = [0xF0, 0x80, 0x00];
 const ONCE_MULTIPLE: &[(&str, &str)] = &[("Once", "Once"), ("Multiple", "Multiple")];
+const SIGHT_SIDES: &[(&str, &str)] = &[
+    ("anywhere", "all"),
+    ("below", "below"),
+    ("above", "above"),
+    ("front", "front"),
+];
 const TOUCH_USE: &[(&str, &str)] = &[("touch", "touch"), ("use", "use")];
 const POLL: &[(&str, f64)] = &[("1.0 s", 1.0), ("0.5 s", 0.5), ("0.25 s", 0.25)];
 const ACTIONS: &[(&str, &str)] = &[
@@ -2047,10 +2053,22 @@ pub const FOG: &[Field] = &[Field::Group {
     title: "Fog Properties",
     colour: [0xB0, 0xC4, 0xDE],
     fields: &[
-        Field::Colour { key: "fog_color", label: "Fog Colour", default: [0.5, 0.6, 0.7] },
-        Field::Number { key: "fog_density", label: "Density", default: 2.0 },
+        Field::Colour {
+            key: "fog_color",
+            label: "Fog Colour",
+            default: [0.5, 0.6, 0.7],
+        },
+        Field::Number {
+            key: "fog_density",
+            label: "Density",
+            default: 2.0,
+        },
         // Rust Fio's own: Python keeps the key and draws its haze. Quake 3's fog distance, in world units; 0: from Density.
-        Field::Number { key: crate::fog_volume::DISTANCE_KEY, label: "Opaque Distance", default: 0.0 },
+        Field::Number {
+            key: crate::fog_volume::DISTANCE_KEY,
+            label: "Opaque Distance",
+            default: 0.0,
+        },
     ],
 }];
 
@@ -2717,9 +2735,15 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             | Field::PercentSlider { key, .. }
             | Field::Tint { key, .. } => out.push(key),
             Field::Font => out.push("font"),
-            Field::Swap => {
-                out.extend(["targets", "looks", "pick", "on_play", "no_repeat", "unseen", "disabled"])
-            }
+            Field::Swap => out.extend([
+                "targets",
+                "looks",
+                "pick",
+                "on_play",
+                "no_repeat",
+                "unseen",
+                "disabled",
+            ]),
             Field::KeyValue => out.extend(["store_name", "persistent", "capacity", "initial_data"]),
             Field::SpawnFire | Field::SpawnMonster => out.push(SPAWNED),
             Field::StartPrimary => out.push("primary"),
@@ -3591,9 +3615,7 @@ pub fn shows_animation_tab(p: &Map) -> bool {
 /// Barrel (its whole preset); Sprite restores its resolved sprite (a
 /// collectible's own) at 32 x 32.
 pub fn set_representation(p: &mut Map, model: bool) {
-    use fio_entities::prop::{
-        collect_sprite_path, DEFAULT_MODEL_PATH, PICKUP_SPRITE,
-    };
+    use fio_entities::prop::{collect_sprite_path, DEFAULT_MODEL_PATH, PICKUP_SPRITE};
     set_thing(
         p,
         "render_mode",
@@ -3938,8 +3960,7 @@ pub fn choose_collect_sprite(p: &mut Map, rel: &str) {
 /// `on_collect_sprite_clear`: the kind's own sprite again.
 pub fn clear_collect_sprite(p: &mut Map, items: &Items) {
     use fio_entities::prop::{
-        AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE, SML_HEALTH,
-        SML_HEALTH_SPRITE,
+        AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE, SML_HEALTH, SML_HEALTH_SPRITE,
     };
     set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
     match fio_entities::prop::collect_kind(p) {
@@ -4189,6 +4210,90 @@ pub const PROP: &[Field] = &[
     Field::When {
         cond: Cond::Is("render_mode", "billboard", "model"),
         fields: &[Field::SpriteSize],
+    },
+    Field::Check {
+        key: "sight_fade",
+        label: "Fade by where the player stands",
+        default: false,
+        invert: false,
+        tip: "Comes and goes by where each player stands: everybody sees their own.\n\
+              Example: a NO ENTRY sign in a hole, there only for who looks up from below.",
+    },
+    Field::When {
+        cond: Cond::Truthy("sight_fade"),
+        fields: &[
+            Field::Choice {
+                key: "sight_side",
+                label: "Seen from",
+                items: SIGHT_SIDES,
+                default: "all",
+                tip: "front — the way its Yaw points",
+            },
+            Field::When {
+                cond: Cond::Isnt("sight_side", "all", "all"),
+                fields: &[Field::Spin {
+                key: "sight_angle",
+                label: "Angle",
+                min: 1.0,
+                max: 180.0,
+                step: 5.0,
+                decimals: 0,
+                suffix: "°",
+                default: 45.0,
+                store: Store::Float,
+                tip: "How far off that way it can still be seen from",
+            }],
+            },
+            Field::Spin {
+                key: "sight_near",
+                label: "Full within",
+                min: 0.0,
+                max: 20000.0,
+                step: 16.0,
+                decimals: 0,
+                suffix: "",
+                default: 256.0,
+                store: Store::Float,
+                tip: "Units from the player's eye",
+            },
+            Field::Spin {
+                key: "sight_far",
+                label: "Gone beyond",
+                min: 0.0,
+                max: 20000.0,
+                step: 16.0,
+                decimals: 0,
+                suffix: "",
+                default: 0.0,
+                store: Store::Float,
+                tip: "0: seen from any distance.\n\
+                      Less than Full within: it comes as you walk away.",
+            },
+            Field::Spin {
+                key: "sight_time",
+                label: "Fade time",
+                min: 0.0,
+                max: 30.0,
+                step: 0.1,
+                decimals: 1,
+                suffix: " s",
+                default: 0.3,
+                store: Store::Float,
+                tip: "Seconds to come or go",
+            },
+            Field::Spin {
+                key: "sight_opacity",
+                label: "Opacity",
+                min: 0.0,
+                max: 1.0,
+                step: 0.05,
+                decimals: 2,
+                suffix: "",
+                default: 1.0,
+                store: Store::Float,
+                tip: "How solid it is at most",
+            },
+        ],
     },
     Field::Hint("Use the I/O tab for advanced targeting"),
 ];
@@ -5393,7 +5498,10 @@ mod tests {
         assert!(row_fields("light", "cookie_texture").is_some());
         assert!(row_fields("light", "intensity").is_none());
         assert!(matches!(thing_before("decal"), [Field::AttachMover]));
-        assert!(matches!(thing_before("speaker"), [Field::AttachMover, Field::Check { .. }, Field::Check { .. }]));
+        assert!(matches!(
+            thing_before("speaker"),
+            [Field::AttachMover, Field::Check { .. }, Field::Check { .. }]
+        ));
         assert!(matches!(
             thing_before("monster"),
             [Field::Check { key: "awake", .. }, Field::MonsterType]
@@ -5627,7 +5735,12 @@ mod tests {
         assert!(p.get("physics_enabled").is_none() && p.get("carry_enabled").is_none());
         assert_eq!(
             model_presets("assets/models/ball.obj"),
-            (["Oil Barrel", "Ball", "Menu Stand"].map(String::from).to_vec(), 1)
+            (
+                ["Oil Barrel", "Ball", "Menu Stand"]
+                    .map(String::from)
+                    .to_vec(),
+                1
+            )
         );
         assert_eq!(model_presets("assets/models/crate.obj").0[3], "crate.obj");
         // Only the menu stand holds a picture.
@@ -5736,7 +5849,10 @@ mod tests {
         // Sml health gives five and wears its own; from it Med health is as ever.
         set_collect_type(&mut p, "sml_health", &items);
         assert_eq!(p.get("collect_value"), Some(&Value::Int(5)));
-        assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/sml_health.png")));
+        assert_eq!(
+            p.get("sprite_path"),
+            Some(&s("assets/sprites/sml_health.png"))
+        );
         assert!(!Cond::OwnSprite.holds(&p) && Cond::CollectsAs("sml_health").holds(&p));
         assert_eq!(p.get("collect_respawn_time"), Some(&Value::Float(20.0)));
         set_collect_type(&mut p, "health", &items);
@@ -6139,7 +6255,13 @@ mod tests {
         assert_eq!(of(&b), all);
         // Bunting has flags to choose, and nothing of a cable but its tension and sway.
         set(&mut b, cables::LOOK, s(cables::BUNTING)).unwrap();
-        let flags = [cables::LINK, cables::TENSION, cables::SWAY, cables::LOOK, cables::FLAGS];
+        let flags = [
+            cables::LINK,
+            cables::TENSION,
+            cables::SWAY,
+            cables::LOOK,
+            cables::FLAGS,
+        ];
         assert_eq!(of(&b), flags);
         // A festoon is a cable with bulbs, which may give light.
         set(&mut b, cables::LOOK, s(cables::FESTOON)).unwrap();

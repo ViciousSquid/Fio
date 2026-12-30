@@ -124,6 +124,21 @@ Most visible entities accept `Hide`, `Show` and `ToggleVisibility`; most switcha
 
 *New in 4.0.* **Hide back faces** (`hide_back_faces`) draws only the sides of a Prop's model that face you: about half the work for a big one. Use it for closed shapes. Example: a machine or a rock. Leave it off for thin sheets that are seen from both sides, such as leaves, flags or fences: from behind they would vanish. Off by default. A model turned inside out by a negative **Scale** ignores it.
 
+## Fade by where the player stands
+
+*New in 4.0.* **Fade by where the player stands** (`sight_fade`) makes a Prop come and go by where each player is. Everybody sees their own: in a match, one player can have it before them while another, elsewhere, does not. It is only for the eye: nobody is held up by it or let through. Off by default.
+
+| Setting | Property | What it does |
+|---|---|---|
+| **Seen from** | `sight_side` | `all` (anywhere), `below`, `above` or `front`, which is the way its Yaw points |
+| **Angle** | `sight_angle` | how far off that way it can still be seen from, in degrees. Not for *anywhere* |
+| **Full within** | `sight_near` | it is all there up to this distance from the player's eye |
+| **Gone beyond** | `sight_far` | past this distance it is gone. 0: seen from any distance. Smaller than *Full within*: it comes as you walk away |
+| **Fade time** | `sight_time` | the seconds it takes to come or go |
+| **Opacity** | `sight_opacity` | how solid it is at most: 0.6 can be seen through |
+
+Example: a NO ENTRY sign that fills a hole in the ceiling, with *Seen from* **below**, *Angle* 50 and *Opacity* 0.7. Whoever stands under the hole sees it fade in; from above there is only the hole. Tick **Hide back faces** as well. In the editor it is always shown.
+
 ## Barrels that come back
 
 *New in 4.0.* A Prop that explodes is gone for good, unless **Comes back after** says otherwise: the seconds until it stands where it was again, whole. Example: 20 for a barrel in a multiplayer map. It waits while somebody stands in its place. The `Respawn` input brings one back at once, and `OnRespawn` fires whenever one is back.

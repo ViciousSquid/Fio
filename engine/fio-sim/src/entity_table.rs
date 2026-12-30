@@ -100,6 +100,7 @@ use crate::entity_rows::{
     ENT_MONSTER, ENT_PROP, SPRITE_NONE,
 };
 use crate::session::PlaySession;
+use crate::sight_fade::SightFade;
 
 /// Every property a row's sprite recipes are a function of
 /// (`sprite_candidates`, `_monster_sprite_candidates`, `icon_of`), with its
@@ -431,6 +432,11 @@ pub struct EntityTable {
     /// The pickups that do not show how long they are away (`respawn_timer`
     /// off), by row.
     uncounted: BTreeMap<u32, ()>,
+    /// The Props that fade by where the viewer stands, by row, and how solid
+    /// each is now (`None`: not looked at yet).
+    sights: BTreeMap<u32, (SightFade, Option<f64>)>,
+    /// When they were last looked at.
+    sights_at: f64,
     /// The rows written, for readers that patch what they built rather than
     /// rebuild it: see [`EntityTable::changes_since`]. Its version moves with
     /// every change to a row or to which are visible.
@@ -507,8 +513,17 @@ macro_rules! put {
 pub fn glow_of(v: &Value) -> Option<[f32; 3]> {
     let part = |c: f64| (c / 255.0).clamp(0.0, 1.0) as f32;
     let parts: Vec<f32> = match v {
-        Value::Str(s) => s.split_whitespace().map_while(|w| w.parse().ok()).map(part).collect(),
-        v => v.as_array()?.iter().map_while(Value::as_f64).map(part).collect(),
+        Value::Str(s) => s
+            .split_whitespace()
+            .map_while(|w| w.parse().ok())
+            .map(part)
+            .collect(),
+        v => v
+            .as_array()?
+            .iter()
+            .map_while(Value::as_f64)
+            .map(part)
+            .collect(),
     };
     parts.try_into().ok()
 }
@@ -700,6 +715,35 @@ impl EntityTable {
         (0..self.count).filter(|&slot| self.visible(slot))
     }
 
+    /// The Props that fade by where the viewer stands (`crate::sight_fade`), as
+    /// the eye at `eye` sees them `now` seconds on: in Play. As placed, as
+    /// solid as each may be, while editing. One that is coming back or in
+    /// somebody's hands keeps that fade.
+    pub fn fade_by_sight(&mut self, eye: [f64; 3], now: f64, play: bool) {
+        if self.sights.is_empty() {
+            return;
+        }
+        let dt = now - self.sights_at;
+        self.sights_at = now;
+        let mut sights = std::mem::take(&mut self.sights);
+        for (&row, (fade, seen)) in &mut sights {
+            let row = row as usize;
+            let there = match play {
+                true => fade.at(self.pos[row], eye),
+                false => fade.most(),
+            };
+            // (At once where it was not looked at, as after a load.)
+            let from = seen.filter(|_| play && (0.0..1.0).contains(&dt));
+            let shown = from.map_or(there, |from| fade.step(from, there, dt));
+            *seen = Some(shown);
+            let handle = self.sources[row].handle;
+            if !self.prop_states.contains(&handle) {
+                put!(self, row, self.alpha[row], shown as f32);
+            }
+        }
+        self.sights = sights;
+    }
+
     /// Note that `row` was written.
     #[inline]
     fn wrote(&mut self, row: usize) {
@@ -744,6 +788,14 @@ impl EntityTable {
                 true if self.uncounted.is_empty() => {}
                 true => drop(self.uncounted.remove(&(row as u32))),
             }
+        }
+        match SightFade::of(props).filter(|_| self.class_bits[row] & ENT_PROP != 0) {
+            Some(fade) => {
+                let now = self.sights.get(&(row as u32)).and_then(|s| s.1);
+                self.sights.insert(row as u32, (fade, now));
+            }
+            None if self.sights.is_empty() => {}
+            None => drop(self.sights.remove(&(row as u32))),
         }
         let trail = props.get(fio_ai::props::TRAIL).is_some_and(Value::truthy);
         let above = props.get(fio_ai::props::ABOVE).and_then(Value::as_str);
@@ -1019,6 +1071,9 @@ impl EntityTable {
         self.uncounted = counts.into_iter().filter_map(renumbered).collect();
         let renumbered = |(row, c)| Some((self.renumbered(row)?, c));
         self.glowing = glowing.into_iter().filter_map(renumbered).collect();
+        let sights = std::mem::take(&mut self.sights);
+        let renumbered = |(row, s)| Some((self.renumbered(row)?, s));
+        self.sights = sights.into_iter().filter_map(renumbered).collect();
         carry(&mut self.state, &from, RowState::default());
         carry(&mut self.sources, &from, NO_SOURCE);
         self.place.clear();
@@ -1083,6 +1138,7 @@ impl EntityTable {
         self.alerts.remove(&(row as u32));
         self.worn.remove(&(row as u32));
         self.uncounted.remove(&(row as u32));
+        self.sights.remove(&(row as u32));
         self.glowing.remove(&(row as u32));
         self.state[row] = RowState {
             gone: true,

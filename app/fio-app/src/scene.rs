@@ -2756,6 +2756,7 @@ impl Scene {
                 m.leave_out(&rows);
             }
         }
+        self.entities.fade_by_sight(eye, now, play);
         let sprites = self.sprites.update_with_pick(
             &self.entities,
             play,

@@ -973,7 +973,10 @@ impl Models {
         {
             return NONE;
         }
-        if table.render_alpha(row) < 1.0 {
+        let alpha = table.render_alpha(row);
+        if alpha <= 0.0 {
+            NONE
+        } else if alpha < 1.0 {
             FADING
         } else if bits & ENT_EDITOR_MODEL != 0 {
             EDITOR
@@ -1079,9 +1082,7 @@ impl Models {
                 let own = manual.filter(|_| g.picture);
                 let (colour, tex, textured) = match &g.texture {
                     // The stand's picture; its plastic stays as it is.
-                    _ if own.is_some() => {
-                        (tint.unwrap_or(white), own.unwrap_or_default(), 1)
-                    }
+                    _ if own.is_some() => (tint.unwrap_or(white), own.unwrap_or_default(), 1),
                     Some(TexRef {
                         embedded: Some(e), ..
                     }) => {

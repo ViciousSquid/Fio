@@ -101,4 +101,5 @@ pub mod pickups;
 pub mod pictures;
 pub mod streaming;
 mod targets;
+pub mod sight_fade;
 pub mod terrain;
