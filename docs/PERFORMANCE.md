@@ -1253,7 +1253,6 @@ A tick of a match of 60 seconds with 8 bots (`what_a_match_costs`; the release p
 | DM_Retro | 0.226 | 0.185 | 5.62 | 3.61 |
 | DM_Fan | 0.293 | 0.245 | 8.51 | 4.79 |
 | CTF_Tunnel | 0.162 | 0.139 | 27.38 | 4.44 |
-| CTF_Causeway (the old map, before CTF_Hexagon took its place) | 0.480 | 0.370 | 15.69 | 6.65 |
 | CTF_Fortress | 0.608 | 0.530 | 11.42 | 5.83 |
 
 A build with more than one codegen unit is no measure of a tick: the same code was up to five times slower in one of 16.
