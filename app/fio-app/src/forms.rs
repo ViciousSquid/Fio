@@ -1990,7 +1990,7 @@ pub const GLOW: &[Field] = &[Field::Group {
         },
         // _make_slider(.., 300, 1000): above 100 the slider holds the value
         // itself.
-        Field::Slider { key: "glow_intensity", label: "Intensity", lo: 300, hi: 1000, scale: 1.0, default: 3.0, decimals: 2, tip: "" },
+        Field::Slider { key: "glow_intensity", label: "Intensity", lo: 300, hi: 1000, scale: 1.0, default: 3.0, decimals: 2, tip: "How brightly the brush itself shines: its colour, this many times.\nWith full lighting a brighter one also has a wider glow about it.\nIt lights up nothing else: tick Emissive for that." },
         Field::Check {
             key: "glow_off",
             label: "Glowing",
@@ -2132,6 +2132,14 @@ pub const MONSTER_AI: &[Field] = &[
         Field::Eye { spin: &Field::Spin { key: "sight", label: "Hearing", min: 0.0, max: 9999.0, step: 1.0, decimals: 0, suffix: " u", default: 512.0, store: Store::Int, tip: "Hearing range: how far away this monster hears gunfire and other\nnoise (further while it is alerted). Sight is a fixed 1024 units." }, colour: [0xF0, 0x80, 0x00], tip: "" },
         Field::Check { key: "can_hear", label: "Hears gunfire", default: false, invert: false, tip: "" },
     ]),
+    Field::Heading("Behaviours"),
+    Field::Pairs(&[
+        Field::Check { key: "fooled_by_dark", label: "Fooled by the dark", default: false, invert: false, tip: "It sees somebody in the dark only from near by, so players can hide\nin shadows. Lamps, fires and the sun count, and a shot gives away\nwho fires it. Example: a guard passes you in a dark corner." },
+        Field::Check { key: "remembers", label: "Remembers", default: false, invert: false, tip: "It cannot see through walls. It keeps in mind where it last saw or\nheard its enemy and which way they went, and looks there. After ten\nseconds that fades. Off: within 1024 units it knows where they are." },
+        Field::Check { key: "flees", label: "Flees when weak", default: false, invert: false, tip: "With a third of its health left it runs: to health it can reach, if\nCollects health is on, else out of sight. Then it comes back." },
+        Field::Check { key: "hunts", label: "Hunts", default: false, invert: false, tip: "Its enemy is not where it last saw them: it goes on to where they\nmay have gone, one place after the other, for half a minute.\nExample: you slip through a door, and it looks into that room." },
+    ]),
+    Field::Slider { key: "ai_skill", label: "Skill", lo: 0, hi: 100, scale: 1.0, default: 100.0, decimals: 0, tip: "0, easy: it takes a second to react, turns slowly and misses two\nshots of three. 100, hard: it shoots at once and never misses, as\nmonsters always did. Example: 60 for a fair fight." },
     Field::Heading("Side"),
     Field::Pairs(&[
         Field::Pick { key: "team", label: "Team", items: &["(none)", "1", "2", "3", "player"], tip: "(none): attacks the player and takes no side among monsters.\n1, 2, 3: attacks monsters of every other team, else the player.\nplayer: on the player's side; attacks the monsters that hunt the player." },
@@ -5968,6 +5976,11 @@ mod tests {
             "triggered",
             "wake_on_sight",
             "dead",
+            "fooled_by_dark",
+            "remembers",
+            "flees",
+            "hunts",
+            "ai_skill",
         ] {
             assert!(ai.contains(&k), "{k}");
         }

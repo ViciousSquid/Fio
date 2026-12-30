@@ -68,6 +68,14 @@ struct Factory {
     cx: EntityContext,
 }
 
+impl Factory {
+    fn new(root: &std::path::Path, ids: Box<dyn fio_entities::naming::IdGen>) -> Box<Factory> {
+        let registry = Registry::core(EntityEnv::from_project_root(root));
+        let cx = EntityContext::new(ids);
+        Box::new(Factory { registry, cx })
+    }
+}
+
 /// The session's explosions (`logic.explosion_runtime`), with the Effects'
 /// execution rows, the shake, the sounds and the scorch marks.
 pub struct Explosions {
@@ -1020,15 +1028,18 @@ impl Explosions {
         h
     }
 
+    /// From now on what bursts and breaks has the match's ids
+    /// (`crate::together`): the same on every machine.
+    pub(crate) fn ids_from(&mut self, root: &std::path::Path, key: [u8; 16]) {
+        let ids = crate::io_world_inputs::match_ids(key, "explosion");
+        self.factory = Some(Factory::new(root, ids));
+    }
+
     fn build(&mut self, cx: &mut Cx<'_>, class: &str, pos: [f64; 3], props: Map) -> Map {
         let root = cx.parts.root;
-        let f = self.factory.get_or_insert_with(|| {
-            let registry = Registry::core(EntityEnv::from_project_root(root));
-            Box::new(Factory {
-                registry,
-                cx: EntityContext::new(Box::new(RandomIds::new())),
-            })
-        });
+        let f = self
+            .factory
+            .get_or_insert_with(|| Factory::new(root, Box::new(RandomIds::new())));
         let at = Value::Array(pos.iter().map(|v| Value::Float(*v)).collect());
         match f
             .registry

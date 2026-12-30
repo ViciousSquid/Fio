@@ -8,9 +8,7 @@ Fio's first official extension: five kinds of match on six arenas, or on maps of
 
 **To play a map of your own:** open it in the editor and press **Play**. That is all, when its name begins with `DM_` (Deathmatch) or `CTF_` (Capture the Flag): the match begins at once, with 7 bots. For any other map, or another kind of match, set **Play with** on its [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#play-with). A map without flags is played as Team Deathmatch instead of Capture the Flag.
 
-> Playing one match together over the Internet is still to come. Play alone with bots, or two at one computer (**F9**).
->
-> Fio connects the machines already. Everybody must have the same version of the map and of Multiplayer, or it does not start: [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking#the-same-map-for-all).
+**To play with a friend on the same Wi-Fi:** the host presses **START** and puts **GAME** on **LOCAL**; the friend opens **Tools > Networking** and clicks the game under **Games on this network**. Then the host begins a match, with bots if you like. Step by step, and what to do when it does not show up: [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking#a-match-with-a-friend-on-the-same-wi-fi). Two can also play at one computer (**F9**).
 
 ## Arenas
 
@@ -19,6 +17,7 @@ Fio's first official extension: five kinds of match on six arenas, or on maps of
 | **DM Retro** | Deathmatch | 7 | An office tower of 1976, two floors |
 | **DM Fan** | Deathmatch | 7 | A building site over a bottomless pit, before a giant fan |
 | **CTF Tunnel** | Capture the Flag | 7 | A boring machine broke into a cave |
+| **CTF Hexagon** | Capture the Flag | 7 | Three routes, most of them through a crystal cave |
 | **Crossfire** | Capture the Flag | 5 | Small, a flag at each end |
 | **CTF Fortress** | Flying Capture the Flag | 7 | Two nests in orbit round a black hole, a flag in each, and a ring planet that turns between them |
 
@@ -37,6 +36,8 @@ CTF Fortress is for Flying CTF alone: it is in the list when that is the **MODE*
 | **V** | Spectate, and come back |
 | **Escape** | The menu: resume, a new match, restart, or save or leave |
 | **M** | The match page, to change the match |
+
+Over a network **R** and **M** are the host's, and nobody spectates.
 
 ### Spectating
 

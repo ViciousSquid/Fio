@@ -5,6 +5,9 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Monsters that can be fooled.** Five new settings on a Monster, tab **AI**, under **Behaviours**, all off to begin with. **Fooled by the dark**: players can hide in shadows. **Remembers**: it cannot see through walls, and looks where it last saw or heard you. **Flees when weak**: it runs for health or cover, and comes back. **Hunts**: it searches the places you may have gone to. **Skill**: 0 easy to 100 hard. Example: a guard with the first two walks past you in an unlit corner. [Monster Behaviours](https://github.com/ViciousSquid/Fio/wiki/Monster-Behaviours)
+- **You can hide from bots in the dark** in Multiplayer. A shot gives you away
+- **How light is it?** Ask a LogicState for `light`: 0 is dark, 1 is well lit. Example: `light < 0.2` on a Compare, and a door opens only to who comes in the dark
 - **Play your map in Multiplayer, from the editor.** Call a map `DM_...` or `CTF_...`, press **Play**, and a match with 7 bots begins on it, unsaved changes and all. Stop brings the editor back as it was. **Play with**, on the primary Player Start, chooses another kind of match, another number of bots, or none of it. **Play without Multiplayer** is beside Play. Any game package can offer this
 - **Everybody has the same map, or it does not start.** Networking compares the host's map and game package with those of whoever comes, and again before Play. Who has another version reads "Your copy of 'DM_Overgrown' differs from the Host's and was refused", and the host reads who it was. [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking#the-same-map-for-all)
 - **A Prop can fade by where each player stands**: near or far, from below, above or in front. Everybody sees their own. Example: a sign in a hole that only who stands under it sees. Tick **Fade by where the player stands** on a Prop
@@ -37,6 +40,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Everybody has a soft round shadow under them**: players, bots and monsters. It is fainter and larger the higher they are above the floor
 - **Bots cry out when they are hurt and when they die** in Multiplayer, with the same sounds as players
 - **Blood hits the camera's lens** when somebody is blown to pieces close to it: the closer, the more. It looks and runs as water on the lens does, in wine red, and is gone in 6 seconds
+- **CTF_Hexagon takes the place of CTF_Causeway**, in Fio and in Multiplayer. Capture the Flag with three routes between two bases, most of them through a crystal cave. A map of your own that goes on to `CTF_Causeway` needs the new name
 - **New map: CTF_Causeway.** Capture the Flag on a causeway of basalt hexagons above the clouds: black wet stone for Orange, pale stone for Avocado, stairs of hexagons, and a cave on each side that comes up in the flag rooms
 - **DM_Fan has the sound of a wind tunnel**, everywhere in the map
 - **Whoever is blown to pieces swells up and bursts**, with a new sound. Everybody else who dies sinks down into a body, as before

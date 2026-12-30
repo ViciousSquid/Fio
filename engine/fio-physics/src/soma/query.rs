@@ -124,7 +124,7 @@ impl Soma {
     }
 
     /// One of [`world_boxes`](Self::world_boxes), as the body stands now.
-    fn kept_box(&self, i: usize) -> ([f64; 3], [f64; 3]) {
+    pub(super) fn kept_box(&self, i: usize) -> ([f64; 3], [f64; 3]) {
         let r = rigid::qmat(self.rows.orientation[i]);
         let h = self.rows.half[i];
         let half = match self.rows.kind[i] {

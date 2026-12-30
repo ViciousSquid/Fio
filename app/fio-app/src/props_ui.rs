@@ -1735,6 +1735,137 @@ mod tests {
         forms::set(b, key, v).unwrap();
     }
 
+    /// A page as the window has it, drawn with no window: `FIO_PAGE_PICTURE`
+    /// names the PNG, `FIO_PAGE_OF` the kind of thing and the tab (`monster
+    /// AI`). Without a graphics card, or with nothing asked for, it only lays
+    /// the page out.
+    #[test]
+    fn a_page_can_be_drawn_with_no_window() {
+        let asked = std::env::var("FIO_PAGE_OF").unwrap_or("monster AI".into());
+        let (kind, tab) = asked.split_once(' ').unwrap();
+        let thing_of = format!(
+            r#",{{"type":"{kind}","pos":[0,96,0],"properties":{{"type":"{kind}","name":"Guard","id":"guard"}}}}"#
+        );
+        let mut a = app_with("page-picture", &thing_of);
+        let ctx = egui::Context::default();
+        crate::qt::install_fonts(&ctx, &fio_sim::assets::default_project_root(), 9.0);
+        crate::qt::apply_style(&ctx);
+        a.egui_ctx = ctx.clone();
+        let it = thing(&a, "Guard");
+        a.edit_now(Command::Select(vec![it]));
+        let size = vec2(420.0, 900.0);
+        let mut textures = egui::TexturesDelta::default();
+        let mut shapes = Vec::new();
+        for frame in 0..4 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                time: Some(f64::from(frame)),
+                ..Default::default()
+            };
+            let out = ctx.run_ui(input, |ui| {
+                egui::Frame::central_panel(ui.style()).show(ui, |ui| a.property_page(ui));
+            });
+            a.sim_home();
+            a.page.next_tab = a.page.tabs.iter().copied().find(|t| *t == tab);
+            a.page.tab = a.page.next_tab.unwrap_or(a.page.tab);
+            textures.append(out.textures_delta);
+            shapes = out.shapes;
+        }
+        assert_eq!(a.page.tab, tab);
+        let Some(to) = std::env::var_os("FIO_PAGE_PICTURE") else {
+            return textures.clear();
+        };
+        let picture = drawn(&ctx.tessellate(shapes, 1.0), textures, [420, 900]);
+        crate::no_window::write(&picture, std::path::Path::new(&to)).unwrap();
+    }
+
+    /// What egui drew, on a card of its own.
+    fn drawn(
+        prims: &[egui::ClippedPrimitive],
+        mut textures: egui::TexturesDelta,
+        size: [u32; 2],
+    ) -> crate::gfx::Capture {
+        let card = crate::gfx::Card::open(crate::gfx::instance(), None).expect("a graphics card");
+        let (device, queue) = (&card.device, &card.queue);
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut egui = egui_wgpu::Renderer::new(device, format, Default::default());
+        for (id, deltas) in &textures.set {
+            for delta in deltas.iter() {
+                egui.update_texture(device, queue, *id, delta);
+            }
+        }
+        textures.clear();
+        let extent = wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        };
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: size,
+            pixels_per_point: 1.0,
+        };
+        let mut enc = device.create_command_encoder(&Default::default());
+        let user = egui.update_buffers(device, queue, &mut enc, prims, &screen);
+        {
+            let pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            egui.render(&mut pass.forget_lifetime(), prims, &screen);
+        }
+        let row = (size[0] * 4).div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * size[1]),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        enc.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(size[1]),
+                },
+            },
+            extent,
+        );
+        queue.submit(user.into_iter().chain([enc.finish()]));
+        let slice = buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |_| {});
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let data = slice.get_mapped_range().unwrap();
+        let rows = data.chunks_exact(row as usize);
+        crate::gfx::Capture {
+            width: size[0],
+            height: size[1],
+            rgba: rows
+                .flat_map(|r| r[..size[0] as usize * 4].to_vec())
+                .collect(),
+        }
+    }
+
     #[test]
     fn a_portals_angle_turns_it_in_one_step() {
         let mut a = app("portal-angle");

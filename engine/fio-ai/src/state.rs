@@ -219,6 +219,8 @@ pub struct MonsterState {
     pub errand_wait: f64,
     /// The one it gave up, left out of the next look.
     pub errand_shunned: Option<fio_world::Handle>,
+    /// Of one that thinks ([`crate::mindful`]), once it has.
+    pub mind: Option<Box<crate::mindful::Mindful>>,
 }
 
 impl MonsterState {
@@ -265,6 +267,7 @@ impl MonsterState {
             errand: None,
             errand_wait: 0.0,
             errand_shunned: None,
+            mind: None,
         }
     }
 

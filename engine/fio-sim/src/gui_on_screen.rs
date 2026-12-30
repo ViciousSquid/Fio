@@ -44,6 +44,9 @@ pub const OPACITY: &str = "background_opacity";
 /// Whom a GUI seen by [`ACTIVATOR`] is shown to: the players' ids, 0 for the
 /// first ([`Players::acting_id`]). Missing: everyone (shown from the start).
 pub const SHOWN_TO: &str = fio_format::savegame::GUI_SHOWN_TO;
+/// Those it is kept to (the input `GuiFor`), as [`SHOWN_TO`] names them: for
+/// nobody else is it there at all. Missing: everyone.
+pub const KEPT_TO: &str = fio_format::savegame::GUI_KEPT_TO;
 /// [`SEEN_BY`]: those who set off the wire that showed it.
 pub const ACTIVATOR: &str = "!activator";
 /// Where on the view a GUI goes; [`FILL`]: as large as fits.
@@ -117,9 +120,31 @@ pub fn seen_by(layout: &Map, id: u32) -> bool {
     if !is_on_screen(layout) || !layout.get("enabled").is_none_or(Value::truthy) {
         return false;
     }
+    if !kept_to(layout).is_none_or(|ids| ids.contains(&i64::from(id))) {
+        return false;
+    }
     match layout.get(SHOWN_TO).and_then(Value::as_array) {
         Some(ids) if for_activator(layout) => ids.iter().any(|v| v.as_i64() == Some(i64::from(id))),
         _ => true,
+    }
+}
+
+fn kept_to(layout: &Map) -> Option<Vec<i64>> {
+    let ids = layout.get(KEPT_TO)?.as_array()?;
+    Some(ids.iter().filter_map(Value::as_i64).collect())
+}
+
+/// `GuiFor`: a GUI on the screen is there for the players `param` names, and
+/// for nobody else; for everybody where it names none.
+pub fn keep_to(layout: &mut Map, param: &str) {
+    let ids: Vec<Value> = param
+        .split_whitespace()
+        .filter_map(fio_logic::player_word)
+        .map(|id| Value::Int(i64::from(id)))
+        .collect();
+    match ids.is_empty() {
+        true => drop(layout.remove(KEPT_TO)),
+        false => drop(layout.insert(KEPT_TO, Value::Array(ids))),
     }
 }
 
@@ -248,6 +273,8 @@ struct Facts {
     order: f64,
     /// Those it is shown to, where that is not everyone.
     only: Option<Vec<i64>>,
+    /// [`KEPT_TO`].
+    kept: Option<Vec<i64>>,
 }
 
 impl Facts {
@@ -262,12 +289,19 @@ impl Facts {
             escape_opens: escape_opens(layout),
             order: order_of(layout),
             only: ids.map(|ids| ids.iter().filter_map(Value::as_i64).collect()),
+            kept: kept_to(layout),
         }
+    }
+
+    fn is_for(&self, id: u32) -> bool {
+        let id = i64::from(id);
+        self.kept.as_ref().is_none_or(|ids| ids.contains(&id))
     }
 
     /// [`seen_by`].
     fn seen_by(&self, id: u32) -> bool {
         self.enabled
+            && self.is_for(id)
             && self
                 .only
                 .as_ref()
@@ -383,7 +417,7 @@ impl OnScreen {
     fn opener(&self, id: u32) -> Option<&(ObjectRef, String)> {
         let asks = self.faces.iter().filter_map(|f| {
             let facts = &f.read.as_ref()?.1;
-            facts.escape_opens.then_some((&f.at, facts))
+            (facts.escape_opens && facts.is_for(id)).then_some((&f.at, facts))
         });
         asks.max_by(|a, b| a.1.order.total_cmp(&b.1.order))
             .filter(|(_, x)| !x.seen_by(id))
@@ -426,6 +460,7 @@ impl OnScreen {
             let Some(l) = layout(world, face) else {
                 continue;
             };
+            let l = &*gui::seen_as(l, id);
             let kept = held
                 .iter()
                 .position(|g| g.carrier == face.0 && g.face == face.1);
@@ -498,6 +533,32 @@ impl GuiHand {
     /// next tick.
     pub(crate) fn request_open(&mut self) {
         self.open_asked = self.pointer.is_none();
+    }
+}
+
+/// Player `id` has gone: no GUI is kept to them or has anything for them, for
+/// whoever may be called so next.
+pub(crate) fn forget(run: &mut GuiRuntime, cx: &mut Cx<'_>, id: u32) {
+    run.carriers(cx.world);
+    let faces: Vec<_> = run.on_screen.faces.iter().map(|f| f.at.clone()).collect();
+    for face in faces {
+        let Some(l) = layout(cx.world, &face) else {
+            continue;
+        };
+        let mut now = l.clone();
+        for key in [KEPT_TO, SHOWN_TO] {
+            let ids = l.get(key).and_then(Value::as_array);
+            if let Some(ids) = ids {
+                let left = ids.iter().filter(|v| v.as_i64() != Some(i64::from(id)));
+                now.insert(key, Value::Array(left.cloned().collect()));
+            }
+        }
+        if let Some(all) = now.get_mut(gui::FOR_PLAYERS).and_then(Value::as_object_mut) {
+            all.remove(&id.to_string());
+        }
+        if now != *l {
+            cx.write_layout(face.0, &face.1, now);
+        }
     }
 }
 
@@ -580,8 +641,10 @@ pub(crate) fn tick_pointer(
     });
     let previous = cx.players.gui.focus.take();
     cx.players.gui.focus = under.map(|(f, u, v)| {
-        let hit =
-            layout(cx.world, &f).and_then(|l| cx.with_lookup(|lk| gui::element_at(l, u, v, lk)));
+        let hit = layout(cx.world, &f).and_then(|l| {
+            let l = gui::seen_as(l, cx.players.acting_id());
+            cx.with_lookup(|lk| gui::element_at(&l, u, v, lk))
+        });
         Focus {
             carrier: f.0,
             face: f.1,
@@ -621,6 +684,7 @@ fn by_key(
     let Some(l) = layout(cx.world, face) else {
         return at;
     };
+    let l = &*gui::seen_as(l, cx.players.acting_id());
     let [x, y, w, h] = place(l, aspect);
     let (cw, ch) = gui::canvas_size(l);
     let (cw, ch) = (cw as f64, ch as f64);

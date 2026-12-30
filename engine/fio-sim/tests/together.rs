@@ -2,7 +2,7 @@
 //! have nothing between them but packets, of which many are lost, are the
 //! same world at every tick.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use fio_logic::pystr::py_str;
 use fio_sim::input::{Action, PlayerInput};
@@ -32,6 +32,20 @@ fn level(calm: bool) -> fio_json::Value {
         things.push(format!(
             r#"{{"type":"pickup","pos":[{},24,-200],"properties":{{"id":"h{n}","name":"H{n}","item_type":"health","respawns":true}}}}"#,
             n * 80 - 160
+        ));
+    }
+    // Loose things to run into, in heaps.
+    for n in 0..30 {
+        let (x, y, z) = (n % 6 * 90 - 225, 20 + n / 18 * 40, 150 + n / 6 % 3 * 70);
+        things.push(format!(
+            r#"{{"type":"prop_physics","pos":[{x},{y},{z}],"properties":{{"id":"p{n}","name":"P{n}","model_path":"m.obj","physics_enabled":true,"no_collision":false,"collision_size":[32,32,32],"mass":8}}}}"#
+        ));
+    }
+    // And some that burst, into pieces that are things of their own.
+    for n in 0..if calm { 0 } else { 12 } {
+        let (x, z) = (n % 4 * 120 - 180, -140 - n / 4 * 120);
+        things.push(format!(
+            r#"{{"type":"prop_physics","pos":[{x},20,{z}],"properties":{{"id":"x{n}","name":"X{n}","model_path":"m.obj","physics_enabled":true,"no_collision":false,"collision_size":[40,40,40],"mass":20,"explosive":true,"explosive_health":10,"explosion_damage":10,"explosion_radius":160.0,"debris":6}}}}"#
         ));
     }
     let mut boxes = String::new();
@@ -100,6 +114,16 @@ impl Hand {
             input,
             click: n.is_multiple_of(5),
             ..SeatInput::default()
+        }
+    }
+}
+
+/// The ids of what things burst into, those there are now.
+fn burst(w: &World, ids: &mut BTreeSet<String>) {
+    for (props, id) in w.things.props.iter().zip(&w.things.ids) {
+        let name = props.get("name").and_then(|n| n.as_str());
+        if name.is_some_and(|n| n.contains("_debris")) && !ids.contains(&id[..]) {
+            ids.insert(id.to_string());
         }
     }
 }
@@ -184,6 +208,7 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
     let mut compared = 0;
     guest.together.as_mut().unwrap().foresees = foresees;
     let mut felt = Felt::default();
+    let (mut pieces, mut theirs) = (BTreeSet::new(), BTreeSet::new());
     // By input: where the eye was shown then, and where it took them.
     let (mut shown, mut true_at, mut late) = (Vec::new(), Vec::new(), 0);
     for tick in 1..=ticks {
@@ -195,6 +220,7 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
         host.together.as_mut().unwrap().push(frame);
         assert_eq!(host.advance(&mut hw, TICK_DT * 1.0001, Held::default()), 1);
         lead.came_to(std::mem::take(&mut host.together.as_mut().unwrap().digests));
+        burst(&hw, &mut pieces);
         for packet in lead.packets(9) {
             if luck.number() % 100 >= lost {
                 back.send(arrives(tick + far + luck.number() % (jitter + 1)), packet);
@@ -212,6 +238,7 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
         guest.together.as_mut().unwrap().sent(&does);
         let ran = guest.advance(&mut gw, TICK_DT, Held::default());
         felt.stood += u64::from(ran == 0);
+        burst(&gw, &mut theirs);
         guest.foresee(&gw, 1.0);
         let place = |at: [f64; 3]| fio_math::DVec3::from_array(at);
         shown.push(match guest.foreshown() {
@@ -228,7 +255,7 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
         compared += came.len();
         follow.came_to(came);
         let packet = follow.packet(t.ran);
-        if luck.number() % 100 >= lost {
+        if let Some(packet) = packet.filter(|_| luck.number() % 100 >= lost) {
             there.send(arrives(tick + far + luck.number() % (jitter + 1)), packet);
         }
     }
@@ -242,8 +269,11 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
                 guest.together.as_mut().unwrap().push(f);
             }
         }
-        lead.hear(9, &follow.packet(guest.together.as_ref().unwrap().ran));
+        if let Some(packet) = follow.packet(guest.together.as_ref().unwrap().ran) {
+            lead.hear(9, &packet);
+        }
         guest.advance(&mut gw, TICK_DT, Held::default());
+        burst(&gw, &mut theirs);
     }
     assert_eq!((host.ticks, guest.ticks), (ticks, ticks));
     assert_eq!(digest(&host, &hw), digest(&guest, &gw));
@@ -262,6 +292,21 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
         guest.foreseen()
     );
     // Not only the numbers of the digest: the whole of what a save keeps.
+    let bodies = &host.props.soma.rows.position;
+    let moved = (0..bodies.len()).filter(|&n| {
+        let from = [(n % 6 * 90) as f64 - 225.0, (150 + n / 6 % 3 * 70) as f64];
+        (bodies[n][0] - from[0]).abs() + (bodies[n][2] - from[1]).abs() > 8.0
+    });
+    let (moved, bodies) = (moved.count(), bodies.len());
+    println!("{moved} of {bodies} loose things were moved");
+    assert!(bodies >= 30, "{bodies}");
+    assert_eq!(pieces.is_empty(), calm, "something burst");
+    assert_eq!(pieces, theirs, "pieces have one id on both machines");
+    let mut ids: Vec<_> = hw.things.ids.iter().map(|i| i.to_string()).collect();
+    ids.sort();
+    let all = ids.len();
+    ids.dedup();
+    assert_eq!(ids.len(), all, "no two things have one id");
     let whole = |s: &mut PlaySession, w: &World| {
         s.players.act_as(0);
         let mut save = s.capture_save(w, "map", "now");
@@ -374,4 +419,64 @@ fn a_player_leaves_on_every_machine() {
 fn a_hiccup_is_over_when_the_line_is_back() {
     let felt = play_on(true, 1500, HICCUP, true);
     assert!(felt.after < felt.before + 2.0, "{felt:?}");
+}
+
+/// A guest's own shot is heard and seen in the tick in which they click, and
+/// once; the other's is heard from where they stand.
+#[test]
+fn an_own_shot_is_heard_at_once_and_once() {
+    use fio_sim::sounds::SoundRequest;
+    let shots = |s: &mut PlaySession| {
+        let of = s.players[0].arms.held_weapon().unwrap().sound.clone();
+        assert!(!of.is_empty());
+        let all = std::mem::take(&mut s.gameplay.state.sounds);
+        let shot = all.into_iter().filter_map(|r| match r {
+            SoundRequest::Play(p) if p.file == of => Some(p.position),
+            _ => None,
+        });
+        shot.collect::<Vec<_>>()
+    };
+    let (mut w, mut s) = begin_on(level(true), 1);
+    let mut lead = Lead::new(1, &[None, Some(9)]);
+    let mut follow = Follow::new(1);
+    let mut on_the_way: VecDeque<Vec<u8>> = VecDeque::new();
+    let (mut heard, mut clicked) = (Vec::new(), Vec::new());
+    for tick in 0..240u64 {
+        let mut does = SeatInput::default();
+        // (Faster than the weapon goes: some of them are none.)
+        does.click = tick % 20 == 0 && tick < 200;
+        let other = SeatInput {
+            click: tick == 100,
+            ..SeatInput::default()
+        };
+        follow.does(&does);
+        s.together.as_mut().unwrap().sent(&does);
+        lead.hear(9, &follow.packet(0).unwrap());
+        let f = lead.make(&other);
+        // (Ten ticks there and back.)
+        on_the_way.push_back(lead.packets(9).remove(0));
+        let _ = f;
+        if on_the_way.len() > 10 {
+            for f in follow.hear(&on_the_way.pop_front().unwrap()).unwrap() {
+                s.together.as_mut().unwrap().push(f);
+            }
+        }
+        s.advance(&mut w, TICK_DT * 1.0001, Held::default());
+        let seen = s.shots_seen(1);
+        s.foresee(&w, 1.0);
+        clicked.extend((s.shots_seen(1) > seen).then_some(tick));
+        heard.extend(shots(&mut s).into_iter().map(|at| (tick, at)));
+    }
+    let own: Vec<u64> = heard
+        .iter()
+        .filter(|h| h.1.is_none())
+        .map(|h| h.0)
+        .collect();
+    let others: Vec<_> = heard.iter().filter(|h| h.1.is_some()).collect();
+    assert_eq!(own, clicked, "each when it was clicked, and not again");
+    assert_eq!(own.len() as u64, s.players[1].arms.shots, "{own:?}");
+    assert!(own.iter().all(|t| t % 20 == 0) && own.len() >= 3, "{own:?}");
+    assert_eq!(others.len(), 1, "{others:?}");
+    let e = s.foreseen();
+    assert_eq!((e.shots, e.blanks), (own.len() as u64, 0));
 }

@@ -866,6 +866,7 @@ impl App {
             interaction.hud_key_name.as_deref(),
             s.gui_prompt(),
         );
+        self.play_hud.stuck = self.net.play.stuck();
         self.play_hud.packaged = self.package.is_some() && self.kiosk.on;
         match self.watched_has() {
             Some(has) => self.play_hud.show_watched(has),

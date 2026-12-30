@@ -1,4 +1,5 @@
 # Pictures: every line of cams.txt is `map name x,y,z,yaw,pitch`; the maps and what they need are in way.tar.xz. A film of each map that has a path_MAP.txt. Then speed.
+if [ -f .github/draw/job/job.sh ]; then exec bash .github/draw/job/job.sh "$1"; fi      # (another job than pictures)
 out=$1; export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 export HOME="$RUNNER_TEMP/home"
 cargo build --release -p fio-app > "$out/build_app.txt" 2>&1 || { grep -E "^error" -A12 "$out/build_app.txt" | head -80; exit 1; }

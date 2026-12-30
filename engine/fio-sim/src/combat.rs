@@ -298,10 +298,15 @@ impl LiesOn {
 pub struct Flashes {
     pub count: u64,
     at: [[f64; 3]; 8],
+    /// The next was seen already (`crate::ahead`).
+    pub(crate) seen: bool,
 }
 
 impl Flashes {
     pub fn note(&mut self, at: [f64; 3]) {
+        if std::mem::take(&mut self.seen) {
+            return;
+        }
         self.at[(self.count % 8) as usize] = at;
         self.count += 1;
     }

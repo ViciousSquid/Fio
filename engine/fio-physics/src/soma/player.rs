@@ -1025,6 +1025,38 @@ impl Soma {
         self.proxy_cache = cache;
     }
 
+    /// The colliders of the bodies near `player`, as [`Self::body_colliders`]
+    /// has them, for who only looks: no proxy is made or handed over, nothing
+    /// kept, so that the world goes on as if nobody had asked.
+    pub fn colliders_seen(&self, player: &Player) -> Vec<Collider> {
+        let (centre, extent) = self.player_box(player);
+        let v = player.velocity;
+        let speed = [rd(v.x).abs(), rd(v.y).abs(), rd(v.z).abs()];
+        let reach: [f64; 3] = std::array::from_fn(|k| extent[k] + COLLIDER_PAD + speed[k] * 0.05);
+        let near = |i: &usize| {
+            let (lo, hi) = self.kept_box(*i);
+            (0..3).all(|k| lo[k] <= centre[k] + reach[k] && hi[k] >= centre[k] - reach[k])
+        };
+        let there = |i: &usize| {
+            let i = *i;
+            let solid = self.solid[i] && !self.inactive[i] && self.physics_enabled[i];
+            solid && !self.kinematic[i] && !self.held[i]
+        };
+        let rows = (0..self.len()).filter(there).filter(near);
+        let seen = rows.map(|i| {
+            let half = self.rows.half[i];
+            let ball = self.rows.kind[i] == SPHERE;
+            let p = Proxy {
+                size: mul(half, 2.0),
+                ball: ball.then(|| ball_key(radius(half))),
+                transform: None,
+                serial: self.proxy[i].map_or(u32::MAX - i as u32, |p| p.serial),
+            };
+            proxy_collider(&p, self.faces[i].as_deref(), &self.proxy_transform(i))
+        });
+        seen.collect()
+    }
+
     /// `_proxy_row[id(player.ground_object)]`: the row of the body whose
     /// proxy the player stands on, if it stands on one.
     pub fn ground_row(&self, ground: Option<Ground>) -> Option<usize> {

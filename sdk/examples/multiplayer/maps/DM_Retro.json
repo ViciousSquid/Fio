@@ -259937,10 +259937,10 @@
    ],
    "properties": {
     "type": "logic_command",
-    "name": "To CTF Causeway",
+    "name": "To CTF Hexagon",
     "id": "5b0c4e0e-7c0b-5d1a-9f43-2f7a1c9b6e11",
     "io_enabled": true,
-    "command": "map CTF_Causeway"
+    "command": "map CTF_Hexagon"
    },
    "io_connections": []
   }

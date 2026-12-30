@@ -24,7 +24,7 @@ Only what it could see or hear itself. It is never told where you are.
 
 | It notices | When |
 | :--- | :--- |
-| **Somebody it sees** | Within 1024 units, with no wall between, and no more than 60 degrees to either side of where it looks |
+| **Somebody it sees** | Within 1024 units, with no wall between, and no more than 60 degrees to either side of where it looks. In the dark only from nearer: in full darkness about 200 units |
 | **Somebody walking near** | Within 250 units, on any side, with no wall between |
 | **A shot** | Within 1024 units, on any side, with no wall between |
 | **Somebody who collects something** | Within 768 units, on any side, through walls too. You hear it as far |
@@ -32,6 +32,7 @@ Only what it could see or hear itself. It is never told where you are.
 | **A pickup, or that one is gone** | Within 800 units and in sight |
 | **A flag, or who has it** | One of its team sees it. That one tells the rest |
 
+- **You can hide in shadows.** What counts is the light where you are, and a shot gives you away for a moment. Your own monsters can do the same: [Monster Behaviours](https://github.com/ViciousSquid/Fio/wiki/Monster-Behaviours).
 - **Walls stop the sound of steps and shots.** A fight behind a wall is not heard.
 - **It remembers where it last saw you**, for 10 seconds, and goes there to look. If you have left, it has lost you.
 - **It does not know what you took.** Farther off than it can hear you take it, it finds the place empty, or sees you take it.

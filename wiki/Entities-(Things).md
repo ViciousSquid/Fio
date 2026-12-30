@@ -102,6 +102,10 @@ A brush becomes something more through flags on its record, set from the **Behav
 
 A plain brush accepts `Enable`, `Disable`, `Toggle`, `Kill`, `Hide`, `Show`, `ToggleVisibility`, `SetTint`, `ClearTint`, and `GlowOn`, `GlowOff` and `ToggleGlow` (for a brush with the Glow shader; doors and movers take these too). A brush with a GUI face adds the GUI inputs and an output per GUI button ([GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor)). Brushes sharing a `brush_group` move together, and ride a mover or door in the group ([Brush Groups](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups)). Terrain is its own object ([Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)).
 
+**A gravity volume is always a box.** Its slopes are not looked at: the volume pulls in the whole upright box round the brush. Example: a wedge pulls also in the empty half above its slope, and a turned brush in the corners round it. For a slanted room use several boxes, each as small as fits. Where two overlap, the smaller one counts.
+
+**Fog has two settings for how thick it is.** Density (`fog_density`) goes by the brush's size, so the same number is thinner in a bigger brush. **Opaque Distance** (`fog_distance`) is in units and the same in every brush: that far into the fog nothing can be seen. Above 0 it goes before Density. 0, as every fog brush starts: Density counts. Example: 700 in a corridor where the far door is to be hidden.
+
 ## Plugin entities
 
 These belong to 3.6's shipped plugins. In 4.0 Big World and Tidy are built in and work in Play. Deathmatch's entities can be placed, edited and wired, but do nothing in Play yet.
@@ -162,6 +166,20 @@ Over the maximum you lose 1 health a second until you are back at it. That begin
 
 Both come back in the same way: tick **Respawns**, 20 seconds unless you say otherwise. A Monster that **Collects health** takes Sml health it walks over also when it is whole, up to 1.2 times what it began with. It goes looking only for Med health.
 
+## A Speaker's sound with a beginning and an end
+
+*New in 4.0.* A looping [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker) can repeat only a part of its sound:
+
+1. Open the sound in a sound editor and mark the part that repeats as a **loop**.
+2. Save it as WAV. Ogg and MP3 files do not keep the mark.
+3. Tick **Looping** on the Speaker.
+
+Play then goes from the start of the file to the end of the marked part, and repeats that part. `StopSound` plays what comes after it once; when there is nothing after it, the sound stops at once. Example: an engine that starts, runs and dies away, all in one file.
+
+- Only the first loop in the file counts.
+- A file without a mark repeats as a whole.
+- A Speaker without **Looping** plays the whole file once and does not look at the mark.
+
 ## Shells and rockets
 
 *New in 4.0.* The rocket launcher has ammunition of its own. **Collect as** > **Shotgun ammo** (`ammo`) is a box of shells, **Rocket ammo** (`rockets`) a box of rockets: three, unless its **Amount** says otherwise. The pistol never runs out. An item of your own says in **Tools > Custom Items** which it **Uses**. Example: a grenade launcher that uses rockets. Whatever is taken shrinks into whoever took it, and a weapon comes to hand at once; the number keys still change it.
@@ -184,3 +202,4 @@ A property changes how it looks. Set it in the console with `setprop`, for examp
 | Property | Example | Effect |
 | --- | --- | --- |
 | `coin` | `[245, 232, 197]` | Its picture turns as a coin, whose edge has this colour. When it is taken it shrinks into whoever took it; when it is back it grows from a dot, a little too large and then as it should be |
+| `glow` | `[255, 31, 26]` | It gives off light in this colour, 0 to 255 each, and lights up what is near. The light is out while the pickup is away. A Monster can have it too. It costs one lamp without shadows |

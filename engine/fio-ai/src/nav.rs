@@ -1003,6 +1003,25 @@ impl MonsterAi {
         self.nav.is_some() && self.nav_mesh(world, monster).is_some()
     }
 
+    /// Where the middle of `monster` would be at each node it goes by within
+    /// `most` of `at`; `half`: half its height. `None`: it goes by none.
+    pub(crate) fn nodes_within(
+        &mut self,
+        world: &World,
+        monster: Handle,
+        at: P3,
+        most: f64,
+        half: f64,
+    ) -> Option<Vec<P3>> {
+        self.nav.as_ref()?;
+        let mesh = self.nav_mesh(world, monster)?;
+        let mesh = &self.nav.as_ref()?.doc.meshes[mesh];
+        let up = if mesh.flies() { 0.0 } else { half };
+        let nodes = mesh.nodes.iter().filter(|n| n.on && n.up == 0);
+        let nodes = nodes.map(|n| [n.pos[0], n.pos[1] + up, n.pos[2]]);
+        Some(nodes.filter(|p| distance(*p, at) <= most).collect())
+    }
+
     /// The mesh `monster` goes by: looked for when its record was read.
     fn nav_mesh(&mut self, world: &World, monster: Handle) -> Option<usize> {
         if let Some(mesh) = self.roll.mesh_of(world, monster) {

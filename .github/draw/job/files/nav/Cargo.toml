@@ -1,0 +1,37 @@
+[package]
+name = "botnav"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+[dependencies]
+serde_json = "1"
+fio-json = { path = "/tmp/claude-0/s/432785284327/scratchpad/bots/wt/engine/fio-json" }
+fio-format = { path = "/tmp/claude-0/s/432785284327/scratchpad/bots/wt/engine/fio-format" }
+fio-world = { path = "/tmp/claude-0/s/432785284327/scratchpad/bots/wt/engine/fio-world" }
+fio-nav = { path = "/tmp/claude-0/s/432785284327/scratchpad/bots/wt/engine/fio-nav" }
+fio-sim = { path = "/tmp/claude-0/s/432785284327/scratchpad/bots/wt/engine/fio-sim" }
+fio-math = { path = "/tmp/claude-0/s/432785284327/scratchpad/bots/wt/engine/fio-math" }
+[[bin]]
+name="grid"
+path="src/bin/grid.rs"
+[[bin]]
+name="out"
+path="src/bin/out.rs"
+[[bin]]
+name="mend"
+path="src/bin/mend.rs"
+[[bin]]
+name="go"
+path="src/bin/go.rs"
+[[bin]]
+name="links"
+path="src/bin/links.rs"
+[[bin]]
+name="why"
+path="src/bin/why.rs"
+[[bin]]
+name="hang"
+path="src/bin/hang.rs"
+[profile.release]
+opt-level = 2
+debug = false

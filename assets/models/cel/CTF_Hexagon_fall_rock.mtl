@@ -1,0 +1,48 @@
+newmtl rock_cel_cw_top_black
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+d 1
+map_Kd assets/textures/cel/cw_top_black.webp
+newmtl rock_cel_cw_side_black_a
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+d 1
+map_Kd assets/textures/cel/cw_side_black_a.webp
+newmtl rock_cel_cw_side_black_b
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+d 1
+map_Kd assets/textures/cel/cw_side_black_b.webp
+newmtl rock_cel_cw_top_mid
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+d 1
+map_Kd assets/textures/cel/cw_top_mid.webp
+newmtl rock_cel_cw_side_mid_a
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+d 1
+map_Kd assets/textures/cel/cw_side_mid_a.webp
+newmtl rock_cel_cw_side_mid_b
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+d 1
+map_Kd assets/textures/cel/cw_side_mid_b.webp

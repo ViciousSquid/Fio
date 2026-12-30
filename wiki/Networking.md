@@ -1,8 +1,41 @@
 # Networking
 
-*New in 4.0.* Fio can connect up to 8 machines, over the Internet or on your own network. Open it with **Tools > Networking**; a game can open it from its own menu.
+*New in 4.0.* Fio can connect up to 8 machines, over the Internet or on your own network, and they play one match together: bots, monsters, props and all are the same for everybody. Open it with **Tools > Networking**; a game can open it from its own menu.
 
-> This Fio connects the machines. Playing one match together over the connection is still to come.
+## A match with a friend on the same Wi-Fi
+
+You both need the same version of Fio, and the same `packages/Multiplayer.fiopak`. Windows, Mac and Linux can play together.
+
+**The one who hosts:**
+
+1. Open `packages/Multiplayer.fiopak` and press **Play**, so that its menu is there.
+2. **START**. Put **GAME** on **LOCAL**, leave **PLAYERS HERE** at 1, and choose mode, arena and bots.
+3. **CHOOSE YOUR FIGHTER**. Fio asks **Use the network?**: press **Allow**. The Networking window opens, and says **Hosting**.
+4. Wait until your friend is in the list under **Connected machines**. Then press **Continue**.
+5. Choose your fighter, and press **PLAY**.
+
+Your name is in the Networking window under **Host a game**: open it with **Tools > Networking** before you host, and type **Your name**. You can host from there as well: choose **Local** and press **Host a game**.
+
+**The one who joins:**
+
+1. Choose how you look in **Settings > Appearance**.
+2. **Tools > Networking**. Type **Your name**.
+3. The game is under **Games on this network** after a few seconds. Click it.
+4. That is all. The host's game opens by itself, and you read **Waiting for the host** until the match begins.
+
+The match is the host's: only they choose it, begin it again or change the arena. Who joins has their own scores (**Tab**), their own Escape menu, and can leave and come back at any time.
+
+### Let Fio through
+
+- **Windows** asks once whether Fio may use the network. Tick **Private networks** and allow it. If you said no: **Windows Security > Firewall & network protection > Allow an app through firewall**, and tick Fio under **Private**. The Wi-Fi itself must be set to **Private network** in Windows' network settings.
+- **macOS** asks whether Fio may **find devices on local networks**. Allow it. If you said no: **System Settings > Privacy & Security > Local Network**, and turn Fio on. If the Mac's firewall is on, it also asks about incoming connections: allow them.
+
+### It does not show up
+
+1. Are both on the same network? A **guest Wi-Fi** often keeps its machines apart, and so does a VPN. Use the main Wi-Fi, or a phone's hotspot.
+2. Type the address instead. The host reads it in the Networking window, such as `192.168.1.20:39750`; the other types it under **Join a friend** and presses **Join**.
+3. If that does not work either, a firewall is in the way: see above. Fio uses **UDP port 39750**, or one of the next three when that is taken.
+4. If you are sent away with "differs from the Host's", you do not have the same file: copy the host's `Multiplayer.fiopak` over yours.
 
 ## With a friend, over the Internet
 
@@ -14,7 +47,7 @@
 
 ## On your own network
 
-Choose **Local**. The game shows by itself under **Games on this network**, and nobody needs a code. You can also type an address, such as `192.168.1.20:39750`.
+Choose **Local**. The game shows by itself under **Games on this network**, and nobody needs a code. You can also type an address, such as `192.168.1.20:39750`. Step by step: [above](#a-match-with-a-friend-on-the-same-wi-fi).
 
 ## Who is connected
 

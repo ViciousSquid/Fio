@@ -45,6 +45,7 @@ pub mod io_world_inputs;
 #[cfg(test)]
 mod kept_lists;
 pub mod light_paths;
+pub mod how_light;
 mod live_values;
 #[cfg(test)]
 mod loop_cost;

@@ -13,6 +13,8 @@
 //! What its chances in a fight are ([`odds`]) is worked out, and counts in
 //! both. All it goes by is what that bot knows, sees or has heard.
 
+use fio_mind::{falls, rises};
+
 use crate::rules::Rules;
 
 /// A bot that is alive, as it is now.
@@ -161,16 +163,6 @@ pub struct Busy {
     pub chance: f32,
 }
 
-/// 0 up to `from`, 1 from `to` on, and evenly between.
-fn rises(v: f32, from: f32, to: f32) -> f32 {
-    ((v - from) / (to - from)).clamp(0.0, 1.0)
-}
-
-/// 1 up to `from`, 0 from `to` on.
-fn falls(v: f32, from: f32, to: f32) -> f32 {
-    1.0 - rises(v, from, to)
-}
-
 fn distance(a: P3, b: P3) -> f32 {
     let d: f32 = (0..3).map(|k| (a[k] - b[k]).powi(2)).sum();
     d.sqrt()
@@ -285,7 +277,12 @@ fn fight(bot: &Bot, is: &Rules) -> f32 {
     // Somebody was there a moment ago.
     let trail = falls(bot.trail, 300.0, is.trail_far).min(1.0 - near);
     // (Haste and Rage do not last: they are made use of.)
-    let ill = 0.2 * bot.grudge + if bot.hasty || bot.raging { is.hasty } else { 0.0 };
+    let ill = 0.2 * bot.grudge
+        + if bot.hasty || bot.raging {
+            is.hasty
+        } else {
+            0.0
+        };
     // Who is on the way to a flag does not run after all they once saw: far
     // apart, no flag would ever be got to.
     let after = match bot.task {
@@ -384,13 +381,7 @@ fn nearest_health(bot: &Bot, supplies: &[Supply]) -> Option<(f32, u8)> {
 }
 
 /// What there is no weighing about; `None`: nothing now.
-fn must(
-    bot: &Bot,
-    supplies: &[Supply],
-    busy: &[Busy],
-    seen: &[P3],
-    is: &Rules,
-) -> Option<Want> {
+fn must(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3], is: &Rules) -> Option<Want> {
     // It has their flag: home with it. Nobody else can.
     if bot.task == Task::Carry {
         return Some(Want::Task);
@@ -505,7 +496,14 @@ pub fn job(rules: &[Rules; 2], cases: &[Case]) -> Vec<u8> {
         let sizes = [c.supplies.len(), c.busy.len(), c.seen.len()];
         job.extend(sizes.map(|n| n as u8));
         job.extend([b.who, b.arms, b.foes, b.mates]);
-        let is = [b.guard, b.flies, b.hasty, b.foe_hasty, b.raging, b.foe_raging];
+        let is = [
+            b.guard,
+            b.flies,
+            b.hasty,
+            b.foe_hasty,
+            b.raging,
+            b.foe_raging,
+        ];
         let is = (0..).zip(is).map(|(n, is)| u8::from(is) << n).sum();
         job.extend([is, b.task as u8, b.wants.byte()]);
         let [x, y, z] = b.at;
@@ -624,25 +622,55 @@ pub fn answer(bytes: &[u8]) -> impl Iterator<Item = (usize, Want)> + '_ {
 mod tests {
     use super::*;
 
-    // With the numbers it is shipped with.
+    /// The table these tests were written by. How far a bot goes before it
+    /// gives up a fight is for the training to find, and moves with each one
+    /// (`brain.txt`): what an answer near such a line should be is asked by
+    /// these numbers, which stay ([`by_tried`]). All else is asked of those it
+    /// is shipped with.
+    const TRIED: &str = "\
+        fight 0.64\nfight_armed 0.11\nfight_hurt 0.37\nfight_far 930\ntrail 0.69\n\
+        trail_far 2220\ntrail_raid 0.3\nhurt_from 93\nflees_at 0.57\nflees_hurt 0.45\n\
+        flees_far 900\ntheir_aim 0.68\ntheir_damage 40\nhealth 0.99\ntop_up 0.46\nammo 0.6\n\
+        first_weapon 0.73\nsecond_weapon 0.38\nfetch_far 1530\nlate 0.4\nwatched 0.48\n\
+        haste 1.1\nhasty 0.3\nprowl 0.17\nprowl_won 0.3\ntake 0.46\nchase 0.51\n\
+        recover 0.71\nguard 0.23\nthief 0.65\nsticks 1.3\n";
+
+    std::thread_local! {
+        static BY: std::cell::Cell<Option<Rules>> = const { std::cell::Cell::new(None) };
+    }
+
+    fn rules() -> Rules {
+        BY.get().unwrap_or_default()
+    }
+
+    /// What `asks` says by [`TRIED`].
+    fn by_tried<T>(asks: impl FnOnce() -> T) -> T {
+        let mut tried = Rules::default();
+        assert!(tried.read(TRIED).is_empty());
+        BY.set(Some(tried));
+        let said = asks();
+        BY.set(None);
+        said
+    }
+
     fn odds(bot: &Bot) -> f32 {
-        super::odds(bot, &Rules::default())
+        super::odds(bot, &rules())
     }
 
     fn dares(bot: &Bot) -> f32 {
-        super::dares(bot, &Rules::default())
+        super::dares(bot, &rules())
     }
 
     fn fight(bot: &Bot) -> f32 {
-        super::fight(bot, &Rules::default())
+        super::fight(bot, &rules())
     }
 
     fn supply(bot: &Bot, supply: &Supply, seen: &[P3]) -> f32 {
-        super::supply(bot, supply, seen, &Rules::default())
+        super::supply(bot, supply, seen, &rules())
     }
 
     fn must(bot: &Bot, supplies: &[Supply]) -> Option<Want> {
-        super::must(bot, supplies, &[], &[], &Rules::default())
+        super::must(bot, supplies, &[], &[], &rules())
     }
 
     #[test]
@@ -679,11 +707,11 @@ mod tests {
     }
 
     fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3]) -> Want {
-        super::choose(bot, supplies, busy, seen, &Rules::default())
+        super::choose(bot, supplies, busy, seen, &rules())
     }
 
     fn job(cases: &[Case]) -> Vec<u8> {
-        super::job(&[Rules::default(); 2], cases)
+        super::job(&[rules(); 2], cases)
     }
 
     fn bot() -> Bot {
@@ -758,7 +786,13 @@ mod tests {
         };
         let has = |health| Bot { health, ..bot() };
         let goes = |health, x| {
-            let (small, far) = (small(x), Supply { at: [-600.0, 0.0, 0.0], ..HEALTH });
+            let (small, far) = (
+                small(x),
+                Supply {
+                    at: [-600.0, 0.0, 0.0],
+                    ..HEALTH
+                },
+            );
             let case = Case {
                 bot: has(health),
                 supplies: vec![small, far],
@@ -776,7 +810,11 @@ mod tests {
             assert_eq!(goes(health, 250.0), Want::Supply(4), "{health}");
         }
         // It does not leave a fight for it.
-        let meets = Bot { enemy: 300.0, foes: 1, ..bot() };
+        let meets = Bot {
+            enemy: 300.0,
+            foes: 1,
+            ..bot()
+        };
         assert_eq!(choose(&meets, &[small(250.0)], &[], &[]), Want::Fight);
     }
 
@@ -799,10 +837,9 @@ mod tests {
             ..HEALTH
         };
         let goes = |hasty| choose(&Bot { hasty, ..calm }, &[haste, WEAPON, near], &[], &[]);
-        assert_eq!(
-            [goes(false), goes(true)],
-            [Want::Supply(6), Want::Supply(9)]
-        );
+        let gone_for = by_tried(|| [goes(false), goes(true)]);
+        assert_eq!(gone_for, [Want::Supply(6), Want::Supply(9)]);
+        assert_eq!(goes(true), Want::Supply(9));
         // With an enemy before it, it fights: more so with Haste.
         let meets = Bot {
             enemy: 500.0,
@@ -830,7 +867,8 @@ mod tests {
             foe_hasty,
             ..bot()
         };
-        assert_eq!(must(&hurt(true), &[HEALTH]), Some(Want::Supply(4)));
+        let gets_out = by_tried(|| must(&hurt(true), &[HEALTH]));
+        assert_eq!(gets_out, Some(Want::Supply(4)));
         // And a flag is gone for with it that is let be without.
         let flag = |hasty| Bot {
             task: Task::Take,
@@ -876,7 +914,9 @@ mod tests {
             flies: true,
             ..with(0, 9.0)
         };
-        assert!([150.0, 900.0].iter().all(|far| power(&flyer, *far) == PISTOL));
+        assert!([150.0, 900.0]
+            .iter()
+            .all(|far| power(&flyer, *far) == PISTOL));
         // What it makes of a fight goes by how much of its spit hits: all of
         // it, and it is as good as a pistol.
         let of = |bot: Bot, spit| {
@@ -895,7 +935,8 @@ mod tests {
             foes: 1,
             ..with(arms, 9.0)
         };
-        assert!(fight(&sees(ROCKETS)) > 1.5 * fight(&sees(0)));
+        assert!(by_tried(|| fight(&sees(ROCKETS)) > 1.5 * fight(&sees(0))));
+        assert!(fight(&sees(ROCKETS)) > fight(&sees(0)));
         // The other weapon as well, but not one it has.
         let rockets = Supply {
             which: 7,
@@ -915,7 +956,7 @@ mod tests {
             let more = Supply { kind, ..HEALTH };
             let goes = |arms| choose(&with(arms, 1.0), &[more], &[], &[]);
             assert_eq!(goes(arm), Want::Supply(4));
-            assert_eq!([goes(other), goes(0)], [Want::Fight; 2]);
+            assert_eq!(by_tried(|| [goes(other), goes(0)]), [Want::Fight; 2]);
             assert!(supply(&with(0, 1.0), &more, &[]) < 0.2);
         }
         let shells = |ammo, rockets| Bot {
@@ -936,7 +977,7 @@ mod tests {
             nerve,
             ..bot()
         };
-        let wants = [0.0, 1.0].map(|n| choose(&hurt(n), &[HEALTH], &[], &[]));
+        let wants = by_tried(|| [0.0, 1.0].map(|n| choose(&hurt(n), &[HEALTH], &[], &[])));
         assert_eq!(wants, [Want::Supply(4), Want::Fight]);
     }
 
@@ -960,7 +1001,8 @@ mod tests {
         assert_eq!(wants(with(Task::Take, 3000.0, f32::MAX, 0)), Want::Task);
         assert_eq!(wants(with(Task::Take, 1500.0, 300.0, 1)), Want::Fight);
         assert_eq!(wants(with(Task::Take, 120.0, 300.0, 1)), Want::Task);
-        assert_eq!(wants(with(Task::Recover, 200.0, 300.0, 1)), Want::Task);
+        let recovers = with(Task::Recover, 200.0, 300.0, 1);
+        assert_eq!(by_tried(|| wants(recovers)), Want::Task);
         assert_eq!(wants(with(Task::Guard, 100.0, 300.0, 1)), Want::Fight);
         // Both flags gone: a weapon can wait, but not a fight at hand.
         let none = |task| Bot {
@@ -1085,7 +1127,7 @@ mod tests {
             foes: 2,
             ..bot()
         };
-        assert_eq!(must(&b, &[HEALTH]), Some(Want::Supply(4)));
+        assert_eq!(by_tried(|| must(&b, &[HEALTH])), Some(Want::Supply(4)));
         assert_eq!(must(&b, &[]), None, "nowhere it knows of");
         assert_eq!(must(&Bot { health: 100.0, ..b }, &[HEALTH]), None);
         // For one it hates it stays where it would have gone.
