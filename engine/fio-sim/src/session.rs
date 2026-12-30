@@ -2096,6 +2096,7 @@ impl PlaySession {
         // The time of day: after the light fades, so the lights it drives
         // are its own this tick (`sky_cycle_runtime.update(delta)`).
         self.sky_cycle.update(world, &mut self.write_log, TICK_DT);
+        self.gameplay.state.how_light.follow(&self.sky_cycle);
         tally::stage("texture lights");
         // The animation clock and the lights that follow a picture: after
         // the sky cycle, which tints them.

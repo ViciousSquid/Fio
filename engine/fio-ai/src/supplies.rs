@@ -348,7 +348,7 @@ impl MonsterAi {
         delta: f64,
     ) -> bool {
         let f = self.fact(cx.world, monster);
-        if !f.seeks {
+        if !f.seeks && self.states[&monster].errand.is_none() {
             return false;
         }
         let stock = self.stock(cx.world, monster);
