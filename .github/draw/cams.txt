@@ -1,6 +1,6 @@
-CTF_Final9 1_from_the_lane -1080,60,-380,180,0
+CTF_Final9 1_from_the_lane -1090,50,-400,178,0
 CTF_Final9 2_from_the_north -1330,45,-640,107,-4
-CTF_Final9 3_from_the_south -1400,40,-60,-90,2
-CTF_Final9 4_from_the_stairs -1590,110,-340,-4,-14
-CTF_Final9 5_the_hole -1300,66,-440,144,-34
-CTF_Final9 6_corner_east -1235,150,-190,224,-26
+CTF_Final9 3_from_the_south -1390,40,-90,-90,0
+CTF_Final9 4_from_the_stairs -1590,110,-340,-8,-14
+CTF_Final9 5_the_hole -1230,84,-300,210,-30
+CTF_Final9 6_close -1240,60,-400,176,8
