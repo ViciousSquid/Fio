@@ -327,10 +327,11 @@ fn in_lines(text: &str, letters: usize) -> Vec<String> {
     }
     lines
 }
-/// The characters' tiles, side by side, as wide and as far apart and down.
+/// The characters' tiles: how many there may be, how wide they are, how far
+/// apart where there is room, and how far down.
 const TILES: usize = 8;
-const TILE: usize = 176;
-const TILE_GAP: usize = 12;
+const TILE: usize = 216;
+const TILE_GAP: usize = 40;
 const TILES_AT: usize = 262;
 
 /// One of the two sides.
@@ -2628,7 +2629,10 @@ impl Multiplayer {
         let team = chosen.teams().then_some(chosen.side);
         let names = CASTS[chosen.cast()];
         let look = chosen.look(self.whose).min(names.len() - 1);
-        let first = (SCREEN + TILE_GAP - names.len() * (TILE + TILE_GAP)) / 2;
+        // (Many of them lie over one another a little.)
+        let more = names.len().max(2) - 1;
+        let step = ((SCREEN - 68 - TILE) / more).min(TILE + TILE_GAP);
+        let first = (SCREEN - TILE - (names.len() - 1) * step) / 2;
         for tile in 0..TILES {
             let button = format!("Look{}", tile + 1);
             let there = tile < names.len();
@@ -2646,7 +2650,7 @@ impl Multiplayer {
             };
             fio.input(menu, "SetGuiCharacter", &format!("{button},{who}"));
             self.write(fio, MENU, &button, names[tile].0);
-            let x = first + tile * (TILE + TILE_GAP);
+            let x = first + tile * step;
             fio.input(menu, "MoveElement", &format!("{button},{x},{TILES_AT}"));
         }
         fio.input(menu, "ChooseCharacter", &format!("Look{}", look + 1));
@@ -2668,6 +2672,9 @@ impl Multiplayer {
             Some(team) => format!("{} team", TEAMS[team].title),
             None => chosen.mode.title().into(),
         };
+        if self.picking {
+            whose = "Choose your fighter".into();
+        }
         let two = chosen.two() && !self.apart();
         if two {
             whose = format!("Player {}: {whose}", self.whose + 1);
