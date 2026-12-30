@@ -116,7 +116,7 @@ impl App {
     }
 
     fn nav_goes_itself(&self) -> bool {
-        self.ui.nav.itself.when != When::Never && self.ui.settings.prefs.scout_in_play && self.ui.nav.broken.is_none()
+        !self.shares_play() && self.ui.nav.itself.when != When::Never && self.ui.settings.prefs.scout_in_play && self.ui.nav.broken.is_none()
     }
 
     /// Between two frames' ticks, the session and the World at home: whether

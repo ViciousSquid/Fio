@@ -61,6 +61,8 @@ pub(crate) struct NetWin {
     allowed: Option<std::path::PathBuf>,
     /// Whether all have the same map (`net_same.rs`).
     pub same: crate::net_same::NetSame,
+    /// The match they are in (`net_play.rs`).
+    pub play: Box<crate::net_play::NetPlay>,
 }
 
 fn field(ui: &mut Ui, text: &mut String, hint: &str, wide: f32) -> egui::Response {
@@ -367,7 +369,14 @@ impl App {
                 Event::Went(id) => format!("{} has left", name(&was, id)),
                 Event::In(_) => "Connected with the host".into(),
                 Event::Over(why) | Event::Refused(why) => why,
-                Event::Message(..) | Event::Quick(..) => continue,
+                Event::Message(from, bytes) => {
+                    self.net_play_said(from, &bytes);
+                    continue;
+                }
+                Event::Quick(from, packet) => {
+                    self.net.play.hears(from, packet);
+                    continue;
+                }
                 Event::Wanted => {
                     self.net_wanted();
                     continue;
@@ -384,6 +393,7 @@ impl App {
             self.net_line(line);
         }
         self.net_same_frame();
+        self.net_play_frame();
         if self.net.shown.stage != Stage::Off {
             // (Somebody may come while nothing else moves.)
             self.egui_ctx.request_repaint_after(std::time::Duration::from_millis(200));

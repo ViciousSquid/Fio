@@ -162,7 +162,7 @@ fn the_others_walk() {
 fn a_flyer_of_settings_flies_where_the_map_says_player() {
     for (who, flies) in [("Player", true), ("", false), ("Marine", false)] {
         let (mut w, mut s) = play(who);
-        s.flyer_in_settings = [true, false];
+        s.flyer_in_settings[0] = true;
         run(&mut w, &mut s, 2, None, 0.0);
         assert_eq!(s.players[0].body.flies, flies, "{who}");
         assert_eq!(s.players[0].arms.uses_mouth(), flies, "{who}");

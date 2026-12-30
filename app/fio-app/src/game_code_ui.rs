@@ -67,7 +67,7 @@ impl App {
     pub(crate) fn code_to_prepare(&self, source: &Source, then: &Then) -> Option<Home> {
         let plays = match then {
             Then::Open => false,
-            Then::Save(_) | Then::Match => true,
+            Then::Save(_) | Then::Match | Then::Shared => true,
             Then::Package => !self.packages_open_in_editor(),
             Then::Level { .. } => self.playing(),
         };
@@ -148,6 +148,10 @@ impl App {
                 if let Home::Package(p) = &home {
                     data.say(crate::guest_map::LIST, || self.guests_listed(p));
                     self.say_own_match(&mut data);
+                    // (In a match on several machines, what the host's are.)
+                    for (name, text) in self.net.play.given.iter().flat_map(|g| &g.data) {
+                        data.say(name, || text.clone());
+                    }
                 }
                 if !data.warnings.is_empty() {
                     let text = format!("The game's data: {} left out", data.warnings.len());

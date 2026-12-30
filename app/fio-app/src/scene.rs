@@ -899,6 +899,9 @@ pub struct Scene {
     pub portals_version: u64,
     /// What the players look like (Settings > Appearance).
     pub looks: [crate::monster_looks::Look; 2],
+    /// Whom each player of a match on several machines chose at theirs, by
+    /// place; none: it is played at this one alone.
+    pub chosen: Vec<crate::monster_looks::Look>,
     /// Split screen: where Player 2 looks from.
     pub eye2: Option<[f64; 3]>,
     /// The mirrors, as the 3D view may show them.
@@ -1151,6 +1154,7 @@ impl Scene {
             portal_looks: Vec::new(),
             portals_version: 0,
             looks: Default::default(),
+            chosen: Vec::new(),
             eye2: None,
             mirrors: Default::default(),
             mirror_slots: Default::default(),
@@ -2635,17 +2639,23 @@ impl Scene {
         // The players: as the camera shows them, then as each mirror and
         // each portal's view does.
         let now = session.map_or(0.0, |s| s.render_clock());
-        let looks = [0, 1].map(|p| {
-            let said = session.and_then(|s| s.character(world, p));
-            said.map_or(self.looks[p], |c| crate::monster_looks::Look::of(&c))
-        });
+        let count = session.map_or(0, |s| s.players.len());
+        // Whose eyes `eye` is.
+        let me = session.map_or(0, |s| s.seat());
+        let split = session.is_some_and(|s| s.split());
+        let looks: Vec<_> = (0..count.max(2))
+            .map(|p| {
+                let said = session.and_then(|s| s.character(world, p));
+                let own = self.chosen.get(p).unwrap_or(&self.looks[p.min(1)]);
+                said.map_or(*own, |c| crate::monster_looks::Look::of(&c))
+            })
+            .collect();
         let figure = |player: usize, body: Body| Figure {
             player: player as u32,
             body,
-            look: looks[player.min(1)],
+            look: looks[player.min(looks.len() - 1)],
             trail: session.is_some_and(|s| s.players.get(player).is_some_and(|p| p.trail)),
         };
-        let count = session.map_or(0, |s| s.players.len());
         // Each player as everyone else and every mirror sees them, and as
         // their own camera shows them (Third Person, Overhead).
         let seen = |i: usize| session.and_then(|s| s.body_seen(i)).map(|b| figure(i, b));
@@ -2687,9 +2697,9 @@ impl Scene {
             now,
             &[eye, self.eye2.unwrap_or(eye)],
         );
-        let own_eyes = [0, 1].map(|i| own(i).is_none());
+        let own_eyes = [me, 1].map(|i| own(i).is_none());
         self.sprites
-            .set_players(&view_of(0), eye, now, textures.as_mut());
+            .set_players(&view_of(me), eye, now, textures.as_mut());
         // Each player's eye, and the pairs it looks through.
         let mut through = Vec::new();
         self.sprites.portal_second = 0;
@@ -2716,7 +2726,8 @@ impl Scene {
             let mut seen = others.clone();
             // `glasses`: a mirror of who looks in from their own eyes.
             if self.portals[pair.0].glasses && own_eyes[*player as usize] {
-                if let Some(me) = seen.iter_mut().find(|f| f.player == *player) {
+                let place = if split { *player } else { me as u32 };
+                if let Some(me) = seen.iter_mut().find(|f| f.player == place) {
                     me.body = crate::portal_views::reflected(&self.portals, *pair, &me.body);
                 }
             }

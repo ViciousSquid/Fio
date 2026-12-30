@@ -68,7 +68,7 @@ impl App {
     /// The arrow keys go from button to button of the GUI and set its
     /// sliders; Enter presses. Whether it was theirs.
     pub(crate) fn gui_key(&mut self, k: KeyCode, repeat: bool) -> bool {
-        if !self.gui_play.points() || self.session.as_ref().is_some_and(|s| s.players.len() > 1) {
+        if !self.gui_play.points() || self.session.as_ref().is_some_and(|s| s.split()) {
             return false;
         }
         if matches!(k, KeyCode::Enter | KeyCode::NumpadEnter) {

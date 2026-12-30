@@ -891,7 +891,7 @@ impl PlayHud {
     /// flash starts on a new switch, the muzzle flash on a new shot, a
     /// damage mark is dated when first seen.
     pub(crate) fn read(&mut self, world: &fio_world::World, s: &fio_sim::session::PlaySession) {
-        self.read_of(world, s, 0);
+        self.read_of(world, s, s.seat());
     }
 
     /// [`Self::read`] for the player at `place`.

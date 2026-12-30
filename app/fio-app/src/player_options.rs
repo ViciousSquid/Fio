@@ -98,10 +98,15 @@ impl App {
         let Some(play) = self.session.as_mut() else {
             return;
         };
+        // (Another machine's player sets their own there.)
+        let (shared, seat) = (play.together.is_some() || play.whole_view, play.seat());
         let pressed: Vec<String> = play
             .players
             .iter_mut()
-            .flat_map(|p| std::mem::take(&mut p.gui.options_pressed))
+            .enumerate()
+            .map(|(place, p)| (place, std::mem::take(&mut p.gui.options_pressed)))
+            .filter(|p| !shared || p.0 == seat)
+            .flat_map(|p| p.1)
             .collect();
         let told = play.players.iter().all(|p| !p.gui.options.is_empty());
         if pressed.is_empty() && told {

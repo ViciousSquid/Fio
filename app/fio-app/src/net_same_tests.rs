@@ -10,15 +10,15 @@ const MAP: &str = r#"{"version": 5, "brushes": [
   {"id": "7d444840-9dc0-41d1-b245-5ffdce74fad2", "name": "floor", "pos": [0, -8, 0], "size": [512, 16, 512]}], "things": [
   {"type": "playerstart", "pos": [0, 40, 0], "properties": {"type": "playerstart", "name": "start", "primary": true}}]}"#;
 
-struct Desk {
+pub(crate) struct Desk {
     // (Several of them are more than a test's stack holds.)
-    app: Box<App>,
-    root: PathBuf,
+    pub app: Box<App>,
+    pub root: PathBuf,
 }
 
 impl Desk {
     /// Somebody called `name`, with these maps, the first of them open.
-    fn new(tag: &str, name: &str, maps: &[(&str, &str)]) -> Desk {
+    pub fn new(tag: &str, name: &str, maps: &[(&str, &str)]) -> Desk {
         let root = folder(&format!("{tag}-{name}"));
         std::fs::create_dir_all(root.join("maps")).unwrap();
         for (map, text) in maps {
@@ -41,12 +41,12 @@ impl Desk {
         }
     }
 
-    fn said(&self, what: &str) -> bool {
+    pub fn said(&self, what: &str) -> bool {
         crate::example_game_tests::said(&self.app, what) > 0
     }
 
     /// One change of the map, which is not saved.
-    fn change(&mut self) {
+    pub fn change(&mut self) {
         let floor = fio_world::ObjectRef::Brush(self.app.ed.world.brushes.handle(0));
         self.app.edit_now(Command::Select(vec![floor]));
         self.app.edit_now(Command::Nudge {
@@ -57,7 +57,13 @@ impl Desk {
     }
 }
 
-fn until(what: &str, all: &mut [&mut Desk], done: impl Fn(&[&mut Desk]) -> bool) {
+impl Drop for Desk {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+pub(crate) fn until(what: &str, all: &mut [&mut Desk], done: impl Fn(&[&mut Desk]) -> bool) {
     let end = Instant::now() + Duration::from_secs(30);
     while !done(all) {
         assert!(
@@ -70,7 +76,7 @@ fn until(what: &str, all: &mut [&mut Desk], done: impl Fn(&[&mut Desk]) -> bool)
     }
 }
 
-fn host(desk: &mut Desk) -> u16 {
+pub(crate) fn host(desk: &mut Desk) -> u16 {
     desk.app.toggle_networking();
     desk.app.net_act(Do::Host {
         internet: false,
@@ -83,7 +89,7 @@ fn host(desk: &mut Desk) -> u16 {
     desk.app.net.net.as_ref().unwrap().shown().port
 }
 
-fn join(desk: &mut Desk, port: u16) {
+pub(crate) fn join(desk: &mut Desk, port: u16) {
     desk.app.toggle_networking();
     desk.app.net_act(Do::Join(
         fio_net::code::read(&format!("127.0.0.1:{port}")).unwrap(),

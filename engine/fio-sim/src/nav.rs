@@ -318,6 +318,11 @@ impl PlaySession {
         self.gameplay.state.nav.as_ref()?.heat.as_ref()
     }
 
+    /// The navigation it goes by now, with its heat.
+    pub fn navigation_now(&self) -> Option<Arc<Navigation>> {
+        self.nav_with_heat().or_else(|| self.nav.doc.clone())
+    }
+
     /// The navigation as it was given, with the heat it has now. `None`: it
     /// is the same.
     fn nav_with_heat(&self) -> Option<Arc<Navigation>> {

@@ -232,14 +232,16 @@ fn best(
     first
 }
 
-/// `work` on a thread; its answer comes to the receiver.
+/// `work` on a thread; its answer comes to the receiver. (Not among what is
+/// done in the background: somebody waits for this, and would be refused while
+/// an arena's pictures are read.)
 fn aside<T: Send + 'static>(
     ctx: &egui::Context,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Receiver<T> {
     let ((tx, rx), ctx) = (channel(), ctx.clone());
     let run = move || {
-        let _ = tx.send(fio_par::background(work));
+        let _ = tx.send(fio_par::with_threads(1, work));
         ctx.request_repaint();
     };
     // (Without a thread there is no answer, and that is one.)
@@ -250,6 +252,16 @@ fn aside<T: Send + 'static>(
 }
 
 impl NetSame {
+    /// All are being asked about what is to be played next.
+    pub fn busy(&self) -> bool {
+        self.go.is_some()
+    }
+
+    /// The mark of a file of this machine's.
+    pub fn mark_here(&self, path: &Path, root: &Path) -> Option<String> {
+        mark_of_file(path, root, &self.kept).ok()
+    }
+
     /// Another document is open.
     pub fn opened(&mut self) {
         self.docs += 1;
@@ -394,6 +406,11 @@ impl App {
 
     /// Play begins on the open map: what that is, before it changes it.
     pub(crate) fn net_play_begins(&mut self) {
+        // (All begin again on the same.)
+        if self.net.play.turns {
+            return;
+        }
+        self.share_when_it_runs();
         let key = self.editor_key();
         let filed = self.ed.path.is_some() && !self.ed.is_modified();
         let marked = |k: Option<&Key>| k == Some(&key);
@@ -638,4 +655,4 @@ impl App {
 
 #[cfg(test)]
 #[path = "net_same_tests.rs"]
-mod tests;
+pub(crate) mod tests;

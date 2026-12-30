@@ -56,6 +56,11 @@ impl Guest {
         self.of_editor
     }
 
+    /// The package's member that is the kit.
+    pub fn kit(&self) -> &str {
+        &self.kit
+    }
+
     /// The map's file.
     pub fn name(&self) -> &str {
         &self.file

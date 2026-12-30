@@ -173,7 +173,11 @@ impl App {
             Item::act("Options", Act::Open(PageKind::Options)),
             exit,
         ];
-        if self.session.as_ref().is_some_and(|s| s.has_own_menu()) {
+        if self.shares_play() {
+            // (The world goes on, and is no one's to save alone.)
+            rows.drain(1..3);
+        }
+        if self.session.as_ref().is_some_and(|s| s.has_own_menu()) && !self.follows_play() {
             rows.insert(1, Item::act(self.game_title(), Act::GameMenu));
         }
         Page::new("Paused", rows)

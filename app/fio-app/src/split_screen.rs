@@ -135,6 +135,9 @@ fn input_of(pad: Option<(State, State)>, turn: f64, held: impl Fn(KeyCode) -> bo
 impl App {
     /// F9, `ss`: a second player in, or out. Entering Play starts with one.
     pub(crate) fn toggle_split_screen(&mut self) {
+        if self.shares_play() {
+            return self.play_toast("No split screen while others play with you".into());
+        }
         self.whole_world();
         let Some(s) = self.session.as_mut() else { return };
         let on = s.players.len() < 2;
@@ -176,7 +179,7 @@ impl App {
     /// Give the second player what they do in the next ticks. While the game
     /// stands still (`run` is false) a press is nothing.
     pub(crate) fn feed_second(&mut self, s: &mut PlaySession, run: bool) {
-        if s.players.len() < 2 {
+        if !s.split() {
             return;
         }
         let pad = self.split.pads.read();
@@ -216,7 +219,7 @@ impl App {
     /// went on.
     pub(crate) fn read_second(&mut self, wobble: Option<&Wobble>, dt: f64) {
         // (A cutscene, and a camera shown, has the whole view.)
-        let Some(s) = self.session.as_ref().filter(|s| s.players.len() > 1 && !s.cutscene.takes_view()) else {
+        let Some(s) = self.session.as_ref().filter(|s| s.split() && !s.cutscene.takes_view()) else {
             self.split.leave();
             return;
         };

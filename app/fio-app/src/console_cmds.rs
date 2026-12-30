@@ -24,6 +24,103 @@ const MAP_COMMANDS_LAST: Duration = Duration::from_millis(100);
 /// (which brings in what it is told to act on): with the far objects on the
 /// disk (`fio_sim::streaming::paging`) they need not come back for these,
 /// which a map's own logic may run often.
+/// What a map asks for that the host's machine does for all who play.
+fn the_hosts(cmd: &str) -> bool {
+    matches!(
+        cmd,
+        "map"
+            | "save"
+            | "savegame"
+            | "quicksave"
+            | "qs"
+            | "load"
+            | "loadgame"
+            | "quickload"
+            | "ql"
+            | "quitgame"
+            | "pause"
+    )
+}
+
+/// What changes nothing of the world, only what is seen or told of it here:
+/// the user may have it while others play in the same.
+fn only_seen(cmd: &str) -> bool {
+    matches!(
+        cmd,
+        "help"
+            | "clear"
+            | "condump"
+            | "stop"
+            | "quit"
+            | "quitgame"
+            | "list"
+            | "ents"
+            | "ls"
+            | "entities"
+            | "ent"
+            | "info"
+            | "get"
+            | "getprop"
+            | "connections"
+            | "list_connections"
+            | "outputs"
+            | "inputs"
+            | "portal_list"
+            | "showcollision"
+            | "collisionvis"
+            | "collision"
+            | "collisions"
+            | "nav_show"
+            | "phys_info"
+            | "saves"
+            | "listsaves"
+            | "missing"
+            | "achievements"
+            | "pos"
+            | "sg"
+            | "hitboxes"
+            | "monsterdebug"
+            | "botbrains"
+            | "botdebug"
+            | "debugsounds"
+            | "bind"
+            | "tip"
+            | "fps"
+            | "message"
+            | "message2"
+            | "message3"
+            | "sound"
+            | "music"
+            | "dice"
+            | "diceroll"
+            | "random"
+    ) || matches!(cmd, c if (c.starts_with("r_") && !c.ends_with("skycycle")) || c.starts_with("hud"))
+        || cmd.starts_with("fog")
+        || cmd.starts_with("cullfog")
+        || matches!(
+            cmd,
+            "viewdistance"
+                | "culldistance"
+                | "farplane"
+                | "distancefog"
+                | "ambient"
+                | "brightness"
+                | "contrast"
+                | "exposure"
+                | "shadows"
+                | "wireframe"
+                | "image_lodbias"
+                | "antialiasing"
+                | "aa"
+                | "vsync"
+                | "waterquality"
+                | "reflections"
+                | "playershadows"
+                | "radiosity"
+                | "decalfade"
+        )
+}
+
 fn leaves_objects_alone(cmd: &str) -> bool {
     cmd.starts_with("phys_")
         || (cmd.starts_with("r_")
@@ -148,6 +245,12 @@ impl App {
         if self.saves.loading() {
             self.saves.hold(line, from_map);
             return;
+        }
+        if from_map && (self.follows_play() && the_hosts(&cmd) || self.shares_play() && cmd == "ss") {
+            return;
+        }
+        if !from_map && self.shares_play() && ACCEPTED.contains(&cmd.as_str()) && !only_seen(&cmd) && (cmd != "map" || self.follows_play()) {
+            return self.log("Warning", format!("'{cmd}' is not possible while others play with you."));
         }
         if from_map && ACCEPTED.contains(&cmd.as_str()) && user_only(&cmd) {
             self.log("Error", format!("'{cmd}' cannot be run by map logic."));
@@ -418,13 +521,18 @@ impl App {
         // (Every one, however long: only a flood of them waits for the next
         // frame, and the next tick for it, so that the user can still press
         // Stop.)
-        while began.elapsed() < MAP_COMMANDS_LAST {
+        // (On several machines none waits: it would be another tick's there.)
+        let shared = self.shares_play();
+        while shared || began.elapsed() < MAP_COMMANDS_LAST {
             // One of them may have ended Play (`load`, `map`): the rest were
             // for that Play, and would change the user's own map.
             if self.session.is_none() {
                 break;
             }
             let Some(line) = queued.next() else { break };
+            if let Some(s) = self.session.as_mut().filter(|s| s.together.is_some()) {
+                s.players.act_as(0);
+            }
             // (What a map says may meet a fault nobody has met: it ends the
             // Play, not Fio with the user's unsaved map.)
             let run = std::panic::AssertUnwindSafe(|| self.console_command(&line, true));
@@ -437,6 +545,9 @@ impl App {
         }
         self.map_command = false;
         if let Some(s) = self.session.as_mut() {
+            if s.together.is_some() {
+                s.players.act_as(s.seat());
+            }
             let state = &mut s.gameplay.state;
             state.commands_held = (s.ticks, state.console_commands.len());
             state.commands_due = queued.len();
@@ -447,7 +558,8 @@ impl App {
             .session
             .as_mut()
             .and_then(|s| s.gameplay.state.level_change.take());
-        if let Some(change) = change {
+        // (Where others lead, the host's machine says when.)
+        if let Some(change) = change.filter(|_| !self.follows_play()) {
             self.follow_level_change(change);
         }
     }

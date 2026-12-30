@@ -425,8 +425,13 @@ impl App {
         if self.watching.dying() {
             // A click is the game's: it brings them back.
             if std::mem::take(&mut self.shot) {
-                s.queue_game_key(0, "Mouse1", true);
-                s.queue_game_key(0, "Mouse1", false);
+                match s.together.is_some() {
+                    true => self.game_input.tap("Mouse1"),
+                    false => {
+                        s.queue_game_key(0, "Mouse1", true);
+                        s.queue_game_key(0, "Mouse1", false);
+                    }
+                }
             }
         } else if !self.watching.on() {
             return;

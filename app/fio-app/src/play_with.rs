@@ -401,7 +401,8 @@ pub(crate) struct Parked {
     /// Its file's name, and where that is (its name again, if it has none).
     file: String,
     map: PathBuf,
-    the_match: Match,
+    /// The game it is played in, if this machine's editor began it.
+    the_match: Option<Match>,
     /// Navigation its file has not: none of it, or this.
     nav: Option<Option<Arc<Navigation>>>,
     nav_filed: Option<Arc<Navigation>>,
@@ -441,6 +442,17 @@ impl OwnMatch {
     /// is.
     pub fn editor(&self) -> Option<(&Editor, u64)> {
         self.parked.as_ref().map(|p| (&p.ed, p.doc))
+    }
+
+    /// Where its file is.
+    pub fn map(&self) -> Option<PathBuf> {
+        self.parked.as_ref()?.ed.path.clone()
+    }
+
+    /// The data file its match's rules are in.
+    pub fn rules(&self) -> Option<String> {
+        let m = self.parked.as_ref()?.the_match.as_ref()?;
+        Some(m.offer.rules.clone())
     }
 }
 
@@ -630,13 +642,15 @@ impl App {
         self.load(source, Then::Match);
     }
 
-    /// The map with the kit in it is read: the editor's goes aside, and the
-    /// match begins.
-    pub(crate) fn own_match_read(&mut self, ed: Editor, source: &Source) -> bool {
-        let (Some(the_match), Source::Guest(package, g)) = (self.own_match.coming.take(), source)
-        else {
-            return false;
-        };
+    /// `ed` is played in place of the editor's map, which goes aside until
+    /// Play stops. `file`: its name, and `map`: where it is.
+    pub(crate) fn park(
+        &mut self,
+        ed: Editor,
+        file: String,
+        map: Option<PathBuf>,
+        the_match: Option<Match>,
+    ) {
         self.sim_home();
         self.editor_stream.stop(&mut self.ed.world);
         self.ui.sections.stop(&mut self.ed.world);
@@ -646,8 +660,8 @@ impl App {
         let parked = Parked {
             ed: std::mem::replace(&mut self.ed, ed),
             doc: self.net.same.doc,
-            file: g.name().into(),
-            map: g.map.clone(),
+            map: map.unwrap_or_else(|| file.clone().into()),
+            file,
             the_match,
             nav,
             nav_filed: ui.nav.filed.clone(),
@@ -665,6 +679,16 @@ impl App {
             windows: std::mem::take(&mut ui.windows),
         };
         self.own_match.parked = Some(Box::new(parked));
+    }
+
+    /// The map with the kit in it is read: the editor's goes aside, and the
+    /// match begins.
+    pub(crate) fn own_match_read(&mut self, ed: Editor, source: &Source) -> bool {
+        let (Some(the_match), Source::Guest(package, g)) = (self.own_match.coming.take(), source)
+        else {
+            return false;
+        };
+        self.park(ed, g.name().into(), Some(g.map.clone()), Some(the_match));
         self.own_match.code = Some(Home::Package(package.clone()));
         self.settle_package(source);
         self.after_load();
@@ -691,6 +715,13 @@ impl App {
     /// Stop Play, to go on in `source` when that is the match's own game.
     pub(crate) fn stop_to_go_to(&mut self, source: Option<&Source>) {
         self.own_match.stays = self.match_goes_on(source);
+        self.toggle_play();
+        self.own_match.stays = false;
+    }
+
+    /// Stop Play, and what is aside stays there if `stays`.
+    pub(crate) fn stop_and_keep(&mut self, stays: bool) {
+        self.own_match.stays = stays && self.own_match.parked.is_some();
         self.toggle_play();
         self.own_match.stays = false;
     }
@@ -733,11 +764,8 @@ impl App {
             .parked
             .as_ref()
             .filter(|p| p.file.eq_ignore_ascii_case(file))?;
-        Some(Guest::of_editor(
-            p.file.clone(),
-            p.map.clone(),
-            p.the_match.offer.kit.clone(),
-        ))
+        let kit = p.the_match.as_ref()?.offer.kit.clone();
+        Some(Guest::of_editor(p.file.clone(), p.map.clone(), kit))
     }
 
     /// That map as it is in the editor, to be read as a file is.
@@ -758,15 +786,16 @@ impl App {
     /// The match's rules, after the package's own; and its map in the list of
     /// those there are.
     pub(crate) fn say_own_match(&self, data: &mut GameData) {
-        let Some(p) = &self.own_match.parked else {
+        let parked = self.own_match.parked.as_ref();
+        let Some(m) = parked.and_then(|p| p.the_match.as_ref()) else {
             return;
         };
-        let rules = &p.the_match.offer.rules;
+        let rules = &m.offer.rules;
         let had = data
             .read(rules)
             .map(|t| String::from_utf8_lossy(&t).into_owned());
         data.say(rules, || {
-            format!("{}\n{}", had.unwrap_or_default(), p.the_match.lines())
+            format!("{}\n{}", had.unwrap_or_default(), m.lines())
         });
     }
 }

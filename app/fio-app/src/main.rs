@@ -185,6 +185,7 @@ mod nav_watch;
 mod nav_watch_tests;
 #[cfg(test)]
 mod nav_ui_tests;
+mod net_play;
 mod net_same;
 mod net_ui;
 mod no_window;
@@ -773,7 +774,8 @@ impl App {
         let freed = before.filter(|_| self.watching.at().is_none());
         let (mut dx, dy) = mouse;
         dx += self.opts.turn;
-        if run {
+        let shared = self.shares_play();
+        if run && !shared {
             s.add_mouse(dx, dy);
             // A click goes in only when the tick can do something with it
             // (`PlaySession::click`: Python's view gate, plus a held body).
@@ -791,8 +793,11 @@ impl App {
             self.leave_watched(freed);
             s = self.session.take().expect("just put there");
         }
-        s.flyer_in_settings = self.scene.looks.map(|l| l.flies());
+        s.flyer_in_settings = self.flyers();
         self.feed_game_keys(&mut s, run);
+        if shared {
+            self.shared_feed(&mut s, held, (dx, dy), dt, ticks);
+        }
         self.feed_second(&mut s, run);
         let away = ticks && self.grabbed;
         if ticks && !away {
@@ -830,7 +835,7 @@ impl App {
         let stage = fio_prof::tally::within("hud");
         let s = self.session.as_ref().unwrap();
         let mode = s.players.camera.mode();
-        let mut cam = play_camera_of(s, 0);
+        let mut cam = play_camera_of(s, s.seat());
         let ears = camera_from_eye(&s.render_eye());
         self.ui.camera_mode = mode;
         // A Shake wobbles the view and nothing else (`ShakeRuntime.apply`).
@@ -841,7 +846,7 @@ impl App {
         }
         let watched = self.watched_camera(if run { dt } else { 0.0 });
         let s = self.session.as_ref().unwrap();
-        self.play_view = hud::View::of(s, 0);
+        self.play_view = hud::View::of(s, s.seat());
         if let Some((theirs, mode)) = watched {
             cam = theirs;
             self.play_view = hud::View {
@@ -902,7 +907,7 @@ impl App {
                 of.and_then(|p| p.get(fio_ai::props::OVERLAY))
                     .and_then(fio_sim::entity_table::glow_of)
             }
-            None => s.players[0].overlay,
+            None => s.players[s.seat()].overlay,
         };
         let lit = lit.filter(|_| !s.cutscene.takes_view());
         self.overlay.frame(if run { dt } else { 0.0 }, lit, seen);
@@ -1023,7 +1028,10 @@ impl App {
             let walked = s.take_nav();
             let said = s.take_game_memory();
             let lasting = self.persistent.is_some().then(|| s.kept_stores(&self.ed.world));
-            let restore = self.ui.settings.prefs.restore_world;
+            // (What others did here too is nobody's work on the map.)
+            let shared = self.shares_play() || self.net.play.turns;
+            let follows = self.follows_play();
+            let restore = self.ui.settings.prefs.restore_world || shared;
             let policy = match restore {
                 true => fio_sim::writes::StopPolicy::RestoreAuthored,
                 false => fio_sim::writes::StopPolicy::KeepPlayChanges,
@@ -1075,11 +1083,16 @@ impl App {
                 true => "Play stopped: the world is back as authored".into(),
                 false => "Play stopped: the world is as Play left it".into(),
             };
-            self.nav_from_play(walked);
-            self.persistence_from_play(lasting);
-            self.persistent = None;
-            self.memory_from_play(said);
+            if follows {
+                self.persistent = None;
+            } else {
+                self.nav_from_play(walked);
+                self.persistence_from_play(lasting);
+                self.persistent = None;
+                self.memory_from_play(said);
+            }
             self.own_match_over();
+            self.shared_play_stopped();
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
         } else {
@@ -1094,19 +1107,21 @@ impl App {
             self.scan_missing_files();
             // The level's speaker sounds and music, decoded as Play starts.
             self.audio.begin_level(&self.ed.world);
-            self.ed.world.physics_off = !self.ui.settings.prefs.physics;
+            let given = self.net.play.given.as_ref();
+            self.ed.world.physics_off = !given.map_or(self.ui.settings.prefs.physics, |g| g.physics);
             // The logic's `debug_log` lines go to the console.
             self.ed.world.log_io = true;
-            self.ed.world.seeding = self.dice.seeding;
-            self.ed.world.play_roll = self.play_roll();
+            self.ed.world.seeding = given.map_or(self.dice.seeding, |g| fio_dice::Seeding::Fixed(g.seed));
+            self.ed.world.play_roll = given.map_or_else(|| self.play_roll(), |g| g.roll);
+            let given = given.is_some();
             self.dice.play_starts();
             // A Play the user starts is a new game, where Stop restores the
             // world; one that goes on in another world never is.
-            if self.ui.settings.prefs.restore_world {
+            if self.ui.settings.prefs.restore_world || given {
                 self.stores = Default::default();
             }
             self.persistence_to_play();
-            let stores = self.next_stores.take();
+            let stores = self.next_stores.take().filter(|_| !given);
             self.rest_for_play();
             // Play streams the world itself, from all of it.
             self.editor_stream.stop(&mut self.ed.world);
@@ -1119,11 +1134,15 @@ impl App {
                 self.next_spawn.take().as_deref(),
                 stores.as_ref().unwrap_or(&self.stores),
             );
-            self.sight_to_play();
-            self.memory_to_play();
-            self.nav_to_play();
-            self.stream_play();
-            if let Some(s) = self.session.as_mut() {
+            if given {
+                self.given_to_play();
+            } else {
+                self.sight_to_play();
+                self.memory_to_play();
+                self.nav_to_play();
+                self.stream_play();
+            }
+            if let Some(s) = self.session.as_mut().filter(|_| !given) {
                 s.set_camera_mode(self.ui.camera_mode);
                 s.gunfire.set_gore_level(self.ui.settings.prefs.gore);
             }
@@ -1359,7 +1378,7 @@ impl App {
             g.last_look = Some(forward);
         }
         // Split screen: the same for the second player's.
-        let second = self.session.as_ref().filter(|s| s.players.len() > 1);
+        let second = self.session.as_ref().filter(|s| s.split());
         self.scene.eye2 = second.map(|s| s.view_of(1).eye.pos);
         self.gui_screens.eye2 = self.scene.eye2;
         // Play's portals, as their views are drawn, and the mirrors it may
@@ -2405,14 +2424,19 @@ impl App {
     /// `world_paused`: Play stands still (the pause menu, a console pick, a
     /// level being read).
     pub(crate) fn world_paused(&self) -> bool {
-        self.pause.is_some()
-            || self.console_pick.is_some()
+        // (Nobody stops the others' world for a menu of their own.)
+        let own = self.pause.is_some() || self.console_pick.is_some();
+        own && !self.shares_play()
+            || self.play_awaits()
             || self.load_pending()
             || self.loading.is_some()
     }
 
     /// F6: the scenery models are solid, or not (`toggle_model_collision`).
     fn toggle_model_collision(&mut self) {
+        if self.not_while_shared() {
+            return;
+        }
         self.whole_world();
         let Some(s) = self.session.as_mut() else {
             return;

@@ -1075,6 +1075,10 @@ impl App {
     /// Play is seen in `mode` from now on (`set_camera_mode`): at once in
     /// Play, else what Play starts with.
     pub(crate) fn set_camera_mode(&mut self, mode: fio_sim::play_camera::CameraMode) {
+        // (Where one aims goes by it, on every machine.)
+        if !self.map_command && self.not_while_shared() {
+            return;
+        }
         self.sim_home();
         self.ui.camera_mode = mode;
         if let Some(s) = self.session.as_mut() {

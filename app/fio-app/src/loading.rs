@@ -59,6 +59,8 @@ pub(crate) enum Then {
     Package,
     /// The editor's map, for a match in a package's game (`play_with.rs`).
     Match,
+    /// A match on several machines, for all of them (`net_play.rs`).
+    Shared,
     /// A level change (`App::change_level`).
     Level {
         spawn: String,
@@ -84,8 +86,25 @@ pub(crate) const LONGEST: Duration = Duration::from_secs(60);
 /// Between two pictures of the panel.
 const BEAT: Duration = Duration::from_millis(33);
 
-fn read(source: &Source, level: Option<fio_json::Value>, root: &Path, say: impl Fn(String)) -> Read {
-    let ed = read_map(source, level, root, &say)?;
+/// The map's level where it is not read from `source` itself.
+enum Level {
+    /// The editor's: what `source` has besides goes into it.
+    Editors(fio_json::Value),
+    /// All there is of it.
+    Whole(fio_json::Value),
+}
+
+fn read(source: &Source, level: Option<Level>, root: &Path, say: impl Fn(String)) -> Read {
+    let ed = match level {
+        Some(Level::Whole(level)) => {
+            say(format!("Reading {}", source.name()));
+            let registry = fio_editor::default_registry(Some(root));
+            let now = fio_editor::editor::now_iso;
+            Editor::load_doc_owned(level, registry, crate::new_context(), now).map_err(|e| said(&e))?
+        }
+        Some(Level::Editors(level)) => read_map(source, Some(level), root, &say)?,
+        None => read_map(source, None, root, &say)?,
+    };
     // The models' GUI screens, which mean reading the models: of a Big World
     // map those round the start, where it will be seen from.
     let things = &ed.world.things;
@@ -284,21 +303,35 @@ impl App {
     /// Open `source`: at once in a test or a scripted run (false: it could
     /// not be), else on a worker, the rest following in [`App::poll_loading`].
     pub(crate) fn load(&mut self, source: Source, then: Then) -> bool {
+        self.load_level(source, then, None)
+    }
+
+    /// What is being read is not wanted any more.
+    pub(crate) fn drop_loading(&mut self) {
+        self.loading = None;
+    }
+
+    /// [`App::load`]; `whole`: the level itself, `source` being what it is of.
+    pub(crate) fn load_level(&mut self, source: Source, then: Then, whole: Option<fio_json::Value>) -> bool {
         if self.loading.is_some() {
             return false;
         }
         let (mut source, mut then) = (source, then);
-        if !matches!(then, Then::Open | Then::Match) {
+        if !matches!(then, Then::Open | Then::Match | Then::Shared) {
             // (Who is in must have the same map. It goes on when they have.)
             match self.net_lets(Go::Load(source, then)) {
                 Some(Go::Load(s, t)) => (source, then) = (s, t),
                 _ => return true,
             }
+            self.hold_others(&source.name());
         }
         self.sim_home();
         let code = self.code_to_prepare(&source, &then);
         let editors = matches!(&source, Source::Guest(_, g) if g.of_the_editor());
-        let level = editors.then(|| self.editors_level());
+        let level = match whole {
+            Some(level) => Some(Level::Whole(level)),
+            None => editors.then(|| Level::Editors(self.editors_level())),
+        };
         if self.window.is_none() || self.opts.max_frames.is_some() {
             let read = read(&source, level, &self.root, |_| {});
             if let Some(home) = code.filter(|_| read.is_ok()) {
@@ -398,6 +431,10 @@ impl App {
                 let text = format!("Failed to load world: {e}");
                 self.ui.console.log("Error", text.clone());
                 self.say(ToastLevel::Error, text);
+                if matches!(then, Then::Shared) {
+                    self.shared_failed("the map could not be read");
+                    return false;
+                }
                 if self.playing() {
                     self.over_the_game("That map could not be read");
                 }
@@ -410,6 +447,7 @@ impl App {
                 self.go_to_level(ed, Some(source), name, &spawn, from_game)
             }
             Then::Match => self.own_match_read(ed, &source),
+            Then::Shared => self.shared_read(ed, &source),
             Then::Open => {
                 self.take_up(ed, &source, true);
                 true

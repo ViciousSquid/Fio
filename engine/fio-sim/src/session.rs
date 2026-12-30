@@ -378,6 +378,8 @@ pub struct PlaySession {
     /// How fast the world goes by (Rust only: the console's `speed world`):
     /// the ticks are the same, and come sooner or later.
     pub world_speed: f64,
+    /// Whoever plays besides is at another machine: the view is not divided.
+    pub whole_view: bool,
     /// The game's own code, if the world has any (`crate::game_host`).
     pub game: Option<Box<dyn fio_game::Game>>,
     /// What it is to be told at the end of this tick, in order.
@@ -480,7 +482,7 @@ pub struct PlaySession {
     /// By place: the player is a flyer in Settings. It flies where the map or
     /// its game says to be as chosen there (`Player`), and is only seen as one
     /// elsewhere.
-    pub flyer_in_settings: [bool; 2],
+    pub flyer_in_settings: [bool; MAX_PLAYERS],
     /// Scratch for [`PlaySession::pits`].
     pub(crate) pits: Vec<crate::swallow::Pit>,
     pub(crate) pit_rows: crate::swallow::Pits,
@@ -778,6 +780,7 @@ impl PlaySession {
             together: None,
             frame_ticks: 0,
             world_speed: 1.0,
+            whole_view: false,
             game: None,
             game_events: Vec::new(),
             game_run: Default::default(),

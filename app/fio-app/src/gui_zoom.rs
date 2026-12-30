@@ -127,12 +127,23 @@ impl PlayGui {
         }
     }
 
+    /// The same for a player of a match on several machines: what their hand
+    /// does goes there with the rest.
+    pub(crate) fn hand(&mut self, does: &mut fio_sim::together::SeatInput) {
+        does.input.actions.set(fio_sim::input::Action::Use, std::mem::take(&mut self.use_key));
+        does.leave = std::mem::take(&mut self.leave);
+        does.close = std::mem::take(&mut self.close);
+        does.open = std::mem::take(&mut self.open);
+        (does.point, does.held) = (self.at.take(), self.held);
+        does.arrows.append(&mut self.arrows);
+    }
+
     /// Read what the frame draws from the session.
     pub(crate) fn read(&mut self, s: &PlaySession) {
         self.prompt = s.gui_prompt();
         self.holds = s.gui_holds_player();
-        self.pointer = s.players[0].gui.pointer.is_some();
-        self.opens = s.escape_opens_gui(0);
+        self.pointer = s.players[s.seat()].gui.pointer.is_some();
+        self.opens = s.escape_opens_gui(s.seat());
     }
 
     /// Play stopped.

@@ -90,6 +90,11 @@ pub(crate) fn spare_editor() -> Editor {
 impl App {
     /// Queue an edit: applied after this frame's UI, in order.
     pub(crate) fn edit(&mut self, c: Command) {
+        // (Nor is the map changed on one of the machines that play on it.)
+        if self.shares_play() && self.playing() && !matches!(c, Command::Select(_) | Command::PruneSelection) {
+            self.ui.status = "Not while others play with you".into();
+            return;
+        }
         // A terrain stroke in hand was begun on the map as it is: after an
         // undo its terrain may be another, or gone. It is let go of.
         if matches!(c, Command::Undo | Command::Redo) {

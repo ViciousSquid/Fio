@@ -213,13 +213,17 @@ impl GuiOver {
     /// Take what the players' screens show now; `session` is `None` out of
     /// Play. With no GUI on a screen it costs a look at an empty list.
     pub fn read(&mut self, session: Option<&mut PlaySession>, world: &World) {
-        let players = session.as_ref().map_or(0, |s| s.players.len());
+        // (Of a match on several machines, one's own.)
+        let (first, players) = session.as_ref().map_or((0, 0), |s| match s.together {
+            Some(_) => (s.seat(), 1),
+            None => (0, s.players.len()),
+        });
         self.shown.truncate(players);
         if let Some(s) = session {
             self.now = s.render_clock();
             for place in 0..players {
-                let guis = s.screen_guis(world, place).to_vec();
-                let pointer = s.players[place].gui.pointer.filter(|_| !guis.is_empty());
+                let guis = s.screen_guis(world, first + place).to_vec();
+                let pointer = s.players[first + place].gui.pointer.filter(|_| !guis.is_empty());
                 match self.shown.get_mut(place) {
                     Some(held) => *held = (guis, pointer),
                     None => self.shown.push((guis, pointer)),

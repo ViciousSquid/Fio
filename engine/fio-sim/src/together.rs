@@ -578,6 +578,22 @@ impl PlaySession {
         mine.min(self.players.len() - 1)
     }
 
+    /// Two players at this machine, each with half of the view.
+    pub fn split(&self) -> bool {
+        self.players.len() > 1 && self.together.is_none() && !self.whole_view
+    }
+
+    /// How many frames are to be made for `elapsed` seconds more, besides
+    /// those that wait.
+    pub fn frames_due(&self, elapsed: f64) -> usize {
+        let time = self.accumulator + elapsed.max(0.0) * self.world_speed;
+        let ticks = (time / TICK_DT + 1e-9).floor() as usize;
+        let waiting = self.together.as_ref().map_or(0, |t| t.waiting());
+        ticks
+            .min(crate::session::MAX_TICKS_PER_FRAME as usize)
+            .saturating_sub(waiting)
+    }
+
     /// The next frame, before its tick. False: there is none yet.
     pub(crate) fn take_frame(&mut self, world: &mut World) -> bool {
         let Some(t) = self.together.as_mut() else {

@@ -88,6 +88,17 @@ impl GameInput {
         }
     }
 
+    /// The first player's, for the next tick.
+    pub(crate) fn pressed(&mut self) -> Vec<(&'static str, bool)> {
+        let all = self.waiting.drain(..);
+        all.filter(|w| w.0 == 0).map(|(_, key, down)| (key, down)).collect()
+    }
+
+    /// `key` was pressed and let go of.
+    pub(crate) fn tap(&mut self, key: &'static str) {
+        self.waiting.extend([(0, key, true), (0, key, false)]);
+    }
+
     /// The session these were for was replaced (a load): it is told nothing.
     pub(crate) fn forget(&mut self) {
         self.held.clear();
@@ -136,6 +147,8 @@ impl App {
     fn play_has_keys(&self) -> bool {
         (self.grabbed || self.pointing)
             && !self.world_paused()
+            && self.pause.is_none()
+            && self.console_pick.is_none()
             && !self.typing_over_play()
             && !self.gui_play.holds
             && self.play_hud.state.level_complete.is_none()
@@ -187,7 +200,7 @@ impl App {
         if !self.play_has_keys() {
             self.game_input.let_go();
         }
-        if run {
+        if run && s.together.is_none() {
             self.game_input.feed(s);
         }
     }

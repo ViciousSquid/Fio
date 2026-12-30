@@ -683,6 +683,12 @@ fn unlzma_limited(data: &[u8], limit: u64, end_marker: bool) -> Result<Vec<u8>, 
     }
 }
 
+/// What [`deflate`] made, back again; none: it is no such thing, or more than
+/// `most` bytes.
+pub fn inflate(data: &[u8], most: usize) -> Option<Vec<u8>> {
+    miniz_oxide::inflate::decompress_to_vec_with_limit(data, most).ok()
+}
+
 /// Raw deflate at zlib's default level (6).
 pub fn deflate(data: &[u8]) -> Vec<u8> {
     miniz_oxide::deflate::compress_to_vec(data, 6)

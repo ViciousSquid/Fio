@@ -146,9 +146,11 @@ impl App {
         // And the LogicStates' stores, whatever Stop does with the world.
         let stores = self.session.as_ref().map(|s| s.kept_stores(&self.ed.world).to_next_world());
         let view = self.view_hold.take();
+        self.takes_others(true);
         if was_playing {
             self.stop_to_go_to(source.as_ref());
         }
+        self.net.play.turns = false;
         // A generated level nobody edited holds nothing to keep.
         if !same && !self.untouched_generated() {
             self.keep_unsaved_work();
@@ -180,7 +182,8 @@ impl App {
             self.game_code.carry = carry;
             self.game_code.goes_on = data;
             self.toggle_play();
-            if loadouts.len() > 1 {
+            self.takes_others(false);
+            if loadouts.len() > 1 && self.session.as_ref().is_some_and(|s| s.players.len() < 2) {
                 self.toggle_split_screen();
             }
             if let Some(s) = self.session.as_mut() {
@@ -193,6 +196,9 @@ impl App {
                     }
                 }
             }
+        }
+        if !self.playing() {
+            self.takes_others(false);
         }
         self.view_goes_on(view);
         match (&source, was_playing && !can_start) {

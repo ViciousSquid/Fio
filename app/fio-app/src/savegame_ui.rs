@@ -709,6 +709,9 @@ impl App {
     /// `cmd_save`: the session as it is now, to `saves/<name>.fiosave`.
     /// Whether it was captured; the message comes when it is written.
     pub(crate) fn cmd_save(&mut self, name: &str, from_map: bool, origin: Origin) -> bool {
+        if self.not_while_shared() {
+            return false;
+        }
         if !self.playing() {
             self.log(
                 "Error",
@@ -765,6 +768,9 @@ impl App {
     /// `cmd_load`: into the running session, or from the editor onto the
     /// save's own map. Whether a load began.
     pub(crate) fn cmd_load(&mut self, name: &str, from_map: bool, origin: Origin) -> bool {
+        if self.not_while_shared() {
+            return false;
+        }
         let Some(path) = self.save_path(name, from_map, false) else {
             return false;
         };
