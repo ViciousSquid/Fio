@@ -1,0 +1,186 @@
+diff --git a/app/fio-app/src/multiplayer_tests.rs b/app/fio-app/src/multiplayer_tests.rs
+index 81001c79..b99354b1 100644
+--- a/app/fio-app/src/multiplayer_tests.rs
++++ b/app/fio-app/src/multiplayer_tests.rs
+@@ -3602,3 +3602,181 @@ fn each_at_their_own_machine_reads_their_own_part() {
+     assert_eq!(title(&mut a, 0), "Bob wins with 3");
+     std::fs::remove_dir_all(dir).unwrap();
+ }
++
++// ---- pictures (temporary, only on the drawing machine) ----
++use fio_app::quality::Lighting as PicLight;
++fn pic_env(k: &str) -> String { std::env::var(k).unwrap_or_default() }
++fn pic_out() -> PathBuf { let p = PathBuf::from(pic_env("FILM_OUT")); std::fs::create_dir_all(&p).unwrap(); p }
++fn pic_dress(a: &mut App) {
++    let root = fio_sim::assets::default_project_root();
++    let gfx = crate::gfx::Gfx::make(crate::gfx::Card::open_as(wgpu::Instance::default(), None, None).unwrap_or_else(|e| panic!("{e}")));
++    let mut models = fio_app::models::Models::new(&root);
++    models.blocking = true;
++    a.scene.models = Some(models);
++    a.scene.textures = Some(fio_app::textures::Textures::new(&root));
++    a.scene.terrain.wait = true;
++    a.scene.sky.panoramas.set_root(&root);
++    a.scene.sky.panoramas.wait = true;
++    a.gfx = Some(gfx);
++    a.set_lighting(PicLight::Full);
++    let g = a.gfx.as_mut().unwrap();
++    g.later.make_all(2, |_| true);
++    g.finish_advanced(true);
++    println!("FILM lit {}", g.lighting() == PicLight::Full);
++}
++/// A match in one of the package's arenas.
++fn pic_match(tag: &str, map: &str, mode: &str, bots: usize, mixed: &str, big: bool) -> App {
++    use std::io::Write as _;
++    let dir = folder(tag);
++    let project = dir.join("multiplayer");
++    crate::example_game_tests::copy(&example("multiplayer"), &project);
++    let mut f = std::fs::OpenOptions::new().append(true).open(project.join("game/data/match.txt")).unwrap();
++    write!(f, "\n\nmenu no\nmode {mode}\nskill normal\nbots {bots}\nmixed {mixed}\ntime_limit 0\nfrag_limit 0\ncapture_limit 0\ncountdown 0\n").unwrap();
++    if big {
++        let file = project.join(format!("maps/{map}.json"));
++        let text = std::fs::read_to_string(&file).unwrap();
++        let at = text.find("\"things\"").unwrap() + text[text.find("\"things\"").unwrap()..].find('[').unwrap() + 1;
++        let one = r#"{"type":"bigworld","pos":[0.0,0.0,0.0],"properties":{"type":"bigworld","name":"BigWorld","id":"5d0f7c1e-7b1a-4c55-9d5e-0a4f5a6b7c8d"},"io_connections":[]},"#;
++        std::fs::write(&file, format!("{}{one}{}", &text[..at], &text[at..])).unwrap();
++    }
++    let ed = fio_editor::Editor::open(project.join(format!("maps/{map}.json")), fio_editor::default_registry(None), crate::new_context()).unwrap();
++    let mut a = crate::headless_app(ed, project);
++    a.nav_map_changed();
++    pic_dress(&mut a);
++    a.toggle_play();
++    a.session.as_mut().unwrap().reseed(5);
++    a.grabbed = true;
++    pic_go(&mut a, 30);
++    a
++}
++/// A map by itself, in Play.
++fn pic_map(tag: &str, map: &Path, gore: usize) -> App {
++    let root = fio_sim::assets::default_project_root();
++    let ed = fio_editor::Editor::open(map.to_path_buf(), fio_editor::default_registry(Some(&root)), crate::new_context()).unwrap();
++    let mut a = crate::headless_app(ed, crate::console_tests::temp_root(tag));
++    a.root.clone_from(&root);
++    pic_dress(&mut a);
++    a.toggle_play();
++    let s = a.session.as_mut().unwrap();
++    s.reseed(5);
++    s.gunfire.set_gore_level(gore);
++    a.grabbed = true;
++    pic_go(&mut a, 2);
++    a
++}
++fn pic_go(a: &mut App, n: usize) { for _ in 0..n { a.play_frame(crate::TICK_DT); a.sim_home(); a.sync_scene(); } }
++fn pic_stand(a: &mut App, at: [f32; 5]) {
++    let s = a.session.as_mut().unwrap();
++    let b = &mut s.players[0].body;
++    b.pos = fio_math::Vec3::new(at[0], at[1], at[2]);
++    b.velocity = Default::default();
++    b.angle = std::f64::consts::FRAC_PI_2 - f64::from(at[3]).to_radians();
++    b.pitch = f64::from(at[4]).to_radians();
++}
++fn pic_cam(a: &App, at: [f32; 5], fov: f32) -> crate::gfx::Camera {
++    let mut c = a.play_cam.unwrap();
++    c.pos = [at[0], at[1], at[2]];
++    c.yaw = at[3].to_radians();
++    c.pitch = at[4].to_radians();
++    c.view = None;
++    c.fov_y = fov;
++    c
++}
++fn pic_towards(eye: [f64; 3], to: [f64; 3]) -> [f32; 5] {
++    let d: [f64; 3] = std::array::from_fn(|k| to[k] - eye[k]);
++    [eye[0] as f32, eye[1] as f32, eye[2] as f32, d[2].atan2(d[0]).to_degrees() as f32, d[1].atan2(d[0].hypot(d[2])).to_degrees() as f32]
++}
++fn pic_take(a: &mut App, c: crate::gfx::Camera, w: u32, h: u32, times: usize) -> image::RgbImage {
++    a.sync_scene();
++    a.scene.textures.as_mut().unwrap().wait();
++    a.sync_scene();
++    let p = a.gfx.as_mut().unwrap().bench_3d(&vec![c; times], w, h, true).1.expect("read back");
++    image::load_from_memory(&p.ppm()).unwrap().into_rgb8()
++}
++fn pic_save(p: &image::RgbImage, file: &Path, q: u8) {
++    let f = std::io::BufWriter::new(std::fs::File::create(file).unwrap());
++    image::codecs::jpeg::JpegEncoder::new_with_quality(f, q).encode_image(p).unwrap();
++}
++fn pic_beside(all: &[image::RgbImage], row: usize) -> image::RgbImage {
++    let (w, h) = all[0].dimensions();
++    let rows = all.len().div_ceil(row) as u32;
++    let mut out = image::RgbImage::new(w * row as u32, h * rows);
++    for (i, p) in all.iter().enumerate() { image::imageops::replace(&mut out, p, i64::from(w) * (i % row) as i64, i64::from(h) * (i / row) as i64); }
++    out
++}
++/// Of all the pixels, those that are darker by more than 14, in a thousand, and by how much on average.
++fn pic_differs(off: &image::RgbImage, on: &image::RgbImage) -> (f64, f64) {
++    let (mut n, mut sum) = (0u64, 0u64);
++    for (p, q) in off.pixels().zip(on.pixels()) {
++        let d = (0..3).map(|k| p.0[k].saturating_sub(q.0[k])).max().unwrap();
++        if d > 14 { n += 1; sum += u64::from(d); }
++    }
++    (n as f64 * 1000.0 / f64::from(off.width() * off.height()), sum as f64 / n.max(1) as f64)
++}
++fn pic_lamps(which: &str) -> Vec<(String, [f64; 3])> {
++    // name=x,y,z;name=...
++    which.split(';').filter(|s| !s.is_empty()).map(|s| {
++        let (n, p) = s.split_once('=').unwrap();
++        let v: Vec<f64> = p.split(',').map(|v| v.trim().parse().unwrap()).collect();
++        (n.to_string(), [v[0], v[1], v[2]])
++    }).collect()
++}
++
++
++#[test]
++#[ignore = "FILM"]
++fn pics_bigworld() {
++    use fio_sim::together_link::Lead;
++    let map = "CTF_Hexagon";
++    let secs: usize = pic_env("FILM_SECS").parse().unwrap_or(40);
++    let looks: [(&str, [f32; 5]); 4] = [("orange flag", [-2060.0, 440.0, 60.0, 0.0, -8.0]), ("green flag", [2060.0, 440.0, 60.0, 180.0, -8.0]), ("cave", [578.0, 406.0, -257.0, 175.0, -23.0]), ("falls", [60.0, 40.0, -1500.0, -95.0, -8.0])];
++    let mid = |v: &mut Vec<f64>, q: f64| { v.sort_by(f64::total_cmp); v[((v.len() - 1) as f64 * q) as usize] };
++    for round in 0..2 {
++        for bots in [8usize, 10] {
++            for way in ["off", "on, alone", "on, as a LAN match"] {
++                let mut a = pic_match(&format!("pics-bw-{round}-{bots}-{}", way.len()), map, "flags", bots, "no", way != "off");
++                let mut lead = (way == "on, as a LAN match").then(|| { a.session.as_mut().unwrap().share(0, [9; 16]); Lead::new(1, &[None]) });
++                let (mut ticks, mut syncs, mut parked, mut live_b, mut live_n) = (Vec::new(), Vec::new(), 0usize, 0usize, 0usize);
++                for t in 0..secs * 60 {
++                    let t0 = std::time::Instant::now();
++                    a.run_map_commands();
++                    let s = a.session.as_mut().unwrap();
++                    if let Some(l) = lead.as_mut() { let f = l.make(&fio_sim::together::SeatInput::default()); s.together.as_mut().unwrap().push(f); }
++                    s.advance(&mut a.ed.world, crate::TICK_DT * 1.0001, fio_sim::session::Held::default());
++                    let t1 = std::time::Instant::now();
++                    a.sim_home();
++                    a.sync_scene();
++                    let t2 = std::time::Instant::now();
++                    if t >= 300 { ticks.push((t1 - t0).as_secs_f64() * 1e3); syncs.push((t2 - t1).as_secs_f64() * 1e3); }
++                    if t % 60 == 59 {
++                        let w = &a.ed.world;
++                        live_n += 1;
++                        live_b += (0..w.brushes.len()).filter(|&r| !w.brushes.is_parked(r)).count();
++                        parked += (0..w.things.len()).filter(|&r| &*w.things.kind[r] == "monster" && w.things.is_parked(r)).count();
++                    }
++                }
++                let all = rows(&mut a);
++                let n = all.iter().filter(|r| r.bot).count();
++                let (k, c): (i32, i32) = (all.iter().map(|r| r.deaths).sum(), all.iter().map(|r| r.captures).sum());
++                print!("BW round {round} {bots} bots ({n} there), {way}: step median {:.3} p99 {:.3} worst {:.2} ms; scene {:.3} p99 {:.3} ms; deaths {k} captures {c}; monsters parked {:.1}, brushes live {:.0};", mid(&mut ticks, 0.5), mid(&mut ticks, 0.99), mid(&mut ticks, 1.0), mid(&mut syncs, 0.5), mid(&mut syncs, 0.99), parked as f64 / live_n as f64, live_b as f64 / live_n as f64);
++                for (name, at) in looks {
++                    for _ in 0..12 {
++                        pic_stand(&mut a, at);
++                        a.run_map_commands();
++                        let s = a.session.as_mut().unwrap();
++                        if let Some(l) = lead.as_mut() { let f = l.make(&fio_sim::together::SeatInput::default()); s.together.as_mut().unwrap().push(f); }
++                        s.advance(&mut a.ed.world, crate::TICK_DT * 1.0001, fio_sim::session::Held::default());
++                        a.sim_home();
++                        a.sync_scene();
++                    }
++                    let c = pic_cam(&a, at, 80.0);
++                    let t = a.gfx.as_mut().unwrap().bench_3d(&[c; 40], 1920, 1080, false).0;
++                    let mut t = t[8..].to_vec();
++                    print!(" {name} {:.2} (best {:.2})", mid(&mut t, 0.5), t[0]);
++                    if round == 0 && bots == 8 { pic_save(&pic_take(&mut a, c, 960, 540, 4), &pic_out().join(format!("{}_{}.jpg", name.replace(' ', "_"), way.replace([',', ' '], ""))), 88); }
++                }
++                println!(" ms to draw");
++            }
++        }
++    }
++}
