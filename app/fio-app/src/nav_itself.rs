@@ -190,7 +190,10 @@ impl App {
             self.ui.console.log(CATEGORY, format!("Scouted the map for {who}: there is nowhere to start from"));
             return;
         }
-        let taken = match self.session.as_mut() {
+        // (A match on several machines goes on without: the others have none.
+        // It is in the map, and so in the next that begins.)
+        let shared = self.shares_play();
+        let taken = match self.session.as_mut().filter(|_| !shared) {
             Some(s) => !s.give_meshes(&self.ed.world, std::slice::from_ref(&mesh)).is_empty(),
             None => true,
         };
