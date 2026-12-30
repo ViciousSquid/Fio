@@ -148,7 +148,7 @@ fn lamp_of(world: &World, row: usize) -> Lamp {
     if t.kinds[row] == Kind::LightVolume {
         lamp.off = three(p, "source_offset", [0.0; 3]);
         let size = three(p, "volume_size", [256.0; 3]);
-        let far = |k: usize| (size[k].abs().max(8.0) / 2.0 + lamp.off[k].abs()).powi(2);
+        let far = |k: usize| det::powi(size[k].abs().max(8.0) / 2.0 + lamp.off[k].abs(), 2);
         lamp.reach = (far(0) + far(1) + far(2)).sqrt() + 1.0;
     } else {
         lamp.reach = number(p, "radius", 512.0).abs();
@@ -212,7 +212,7 @@ impl Table {
                 continue;
             }
             let far = far.sqrt();
-            let more = (1.0 - far / l.reach).powi(2) * l.strength;
+            let more = det::powi(1.0 - far / l.reach, 2) * l.strength;
             let outside = |(way, edge): (P3, f64)| {
                 let along: f64 = (0..3).map(|k| d[k] * way[k]).sum();
                 along < edge * far
