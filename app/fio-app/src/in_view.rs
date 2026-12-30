@@ -108,7 +108,8 @@ impl Seen {
         self.planes.iter().all(|(n, d)| dot(*n, p) + d >= 0.0)
     }
 
-    fn meets_ball(&self, at: V, r: f64) -> bool {
+    /// Whether any of a ball is in it.
+    pub fn meets_ball(&self, at: V, r: f64) -> bool {
         let from_eye = sub(at, self.eye);
         let near = dot(from_eye, from_eye).sqrt() - r < self.far;
         let touches = |side: &[V; 4]| distance(at, side) < r;

@@ -4546,6 +4546,10 @@ impl Gfx {
                 // Play's portal views and the mirrors', each into its own
                 // target, before the view that shows them.
                 self.shadows.eye = cam.pos.map(f64::from);
+                let far = self.fog.far;
+                let m = cam.view_proj(size[0] as f32 / size[1] as f32, far);
+                let seen = fio_app::in_view::Seen::new(&m, cam.pos, far);
+                self.shadows.frame = Some((seen, m));
                 self.shadows.through.clear();
                 self.draw_portal_views(enc, slot, cam, size, clear);
                 self.draw_mirror_views(enc, slot, cam, size, clear);
