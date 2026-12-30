@@ -1,13 +1,36 @@
-CTF_Final1Go f_eye 185,-20,230,-112,12 eye
-CTF_Final1Go f_green 640,40,80,-172,6 from_green
-CTF_Final1Go f_orange -560,40,-20,-10,8 from_orange
-CTF_Final1Go f_above 60,330,300,-120,-26 above
-CTF_Final1Go f_crack -980,-20,-60,20,4 crack
-CTF_Final1Go f_wide 640,330,330,-148,-22 wide
-CTF_Final1Go f_chasm 30,150,60,-100,-72 chasm
-CTF_Final1Go f_ceiling 200,10,100,-150,48 ceiling
-CTF_Final1Go f_flag_orange -1640,476,150,199,5 orange_flag
-CTF_Final1Go f_flag_green 1640,476,150,-19,5 green_flag
-CTF_Final1Go f_chasm_white 140,40,-330,-160,-24 chasm_from_white
-CTF_Final1Go f_chasm_black -420,60,-250,-28,-26 chasm_from_black
-CTF_Final1Go f_agate -2300,440,-60,165,-4 orange_flag_room
+CTF_Hole_A A_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_A A_2floor 215,-10,60,-58,24
+CTF_Hole_A A_3above 649.9,395,-383.0,157,-36
+CTF_Hole_B B_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_B B_2floor 215,-10,60,-58,24
+CTF_Hole_B B_3above 649.9,395,-383.0,157,-36
+CTF_Hole_C C_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_C C_2floor 215,-10,60,-58,24
+CTF_Hole_C C_3above 649.9,395,-383.0,157,-36
+CTF_Hole_D D_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_D D_2floor 215,-10,60,-58,24
+CTF_Hole_D D_3above 649.9,395,-383.0,157,-36
+CTF_Hole_E E_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_E E_2floor 215,-10,60,-58,24
+CTF_Hole_E E_3above 649.9,395,-383.0,157,-36
+CTF_Hole_F F_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_F F_2floor 215,-10,60,-58,24
+CTF_Hole_F F_3above 649.9,395,-383.0,157,-36
+CTF_Hole_G G_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_G G_2floor 215,-10,60,-58,24
+CTF_Hole_G G_3above 649.9,395,-383.0,157,-36
+CTF_Hole_H H_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_H H_2floor 215,-10,60,-58,24
+CTF_Hole_H H_3above 649.9,395,-383.0,157,-36
+CTF_Hole_I I_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_I I_2floor 215,-10,60,-58,24
+CTF_Hole_I I_3above 649.9,395,-383.0,157,-36
+CTF_Hole_J J_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_J J_2floor 215,-10,60,-58,24
+CTF_Hole_J J_3above 649.9,395,-383.0,157,-36
+CTF_Hole_K K_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_K K_2floor 215,-10,60,-58,24
+CTF_Hole_K K_3above 649.9,395,-383.0,157,-36
+CTF_Hole_L L_1under 429.9,-8,-193.0,-93,72
+CTF_Hole_L L_2floor 215,-10,60,-58,24
+CTF_Hole_L L_3above 649.9,395,-383.0,157,-36
