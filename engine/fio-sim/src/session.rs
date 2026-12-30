@@ -401,9 +401,6 @@ pub struct PlaySession {
     /// What plays over and over, everywhere, and how loud, 1 as it is (the
     /// console's `music`; Rust only).
     pub music: Option<(String, f64)>,
-    /// The dead player's camera follows their killer: a click is the game's,
-    /// whether the map lists it or not (`deathcam`; Rust only).
-    pub deathcam: bool,
     /// No ? and ! over monsters' heads (`alert_marks off`; Rust only).
     pub no_alert_marks: bool,
     /// What this Play's random numbers come from.
@@ -795,7 +792,6 @@ impl PlaySession {
             voices: Vec::new(),
             music: None,
             no_alert_marks: false,
-            deathcam: false,
             clock: CLOCK_START,
             write_log,
             gameplay,
@@ -1533,6 +1529,7 @@ impl PlaySession {
         self.players.act_as(0);
         if let Some(gone) = self.players.remove(place) {
             self.gameplay.state.gravity.forget_player(gone.id);
+            crate::gui_on_screen::forget(&mut self.gui, &mut gui_cx!(self, world), gone.id);
         }
         true
     }

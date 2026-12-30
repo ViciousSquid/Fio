@@ -194,7 +194,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `gib` | | `<who> [by <whom>]` | See [gib](#gib). |
 | `alert_marks` | | `on` or `off` | In Play: whether ! and ? show over the heads of Monsters. Example: `alert_marks off`. |
 | `damage_numbers` | | `on` or `off` | In Play: shows over whoever is hit what it cost them, the newest on top. Example: `damage_numbers on`. |
-| `deathcam` | | `<killer> [\| what is said]`, or `off` | In Play: the camera follows this Monster and the mouse turns it, as for a player it has killed. Example: `deathcam Gooch \| Killed by Gooch with Pistol`. |
+| `deathcam` | | `<killer> [\| what is said [\| who is dead]]`, or `off [\| who]` | In Play: the camera of the first player, or of the one named (`!player2`), follows this Monster and the mouse turns it, as for a player it has killed. Example: `deathcam Gooch \| Killed by Gooch with Pistol`. |
 | `spectate` | | `<who> ... [\| more]`, or `off` | In Play: left click watches the next of these Monsters and right click the one before, with their health and ammunition on the HUD; Space goes from their eyes to behind them to free flight. What stands after the bar is shown with the controls: `spectate Rook Fern \| V: join`. |
 | `always_run` | | `[on\|off]` | In Play: players run, and walk with Shift held. Off when Play begins; Multiplayer switches it on. |
 | `music` | | `[file] [0 to 1]` | Plays music of `assets/music` over and over, everywhere, until it is another. `music "Track 01.ogg" 0.4` is heard at 40 % of the Music volume. Without a file the music comes to its end. If `Track 01 Intro.ogg` and `Track 01 Ending.ogg` lie beside it, the intro is heard once at first and the ending once at last. Save games do not keep it. |

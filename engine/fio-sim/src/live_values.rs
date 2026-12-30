@@ -234,8 +234,10 @@ impl Host<'_> {
             "prop" if of.starts_with('_') => None,
             "prop" => match player_word(who) {
                 Some(id) => {
-                    let v = &self.players.named(id)?.vitals;
+                    let p = self.players.named(id)?;
+                    let v = &p.vitals;
                     match of {
+                        "name" if !p.name.is_empty() => Some(StateValue::Str(p.name.clone())),
                         "health" => Some(StateValue::Float(v.health)),
                         "armor" | "armour" => Some(StateValue::Float(v.armor)),
                         _ => None,

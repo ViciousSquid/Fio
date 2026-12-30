@@ -170,6 +170,13 @@ pub struct PlayerSlot {
     /// close up when a player leaves, an id is never given twice.
     pub id: u32,
     pub body: Player,
+    /// What they are called, where each is at a machine of their own (else
+    /// empty): the same on all of them. It comes from another computer: text
+    /// to be shown, and nothing else.
+    pub name: String,
+    /// Dead, they watch their killer, and a click is the game's `Mouse1`,
+    /// whether the map lists it or not (`deathcam`; Rust only).
+    pub deathcam: bool,
     /// Where this player begins, and comes back to.
     pub start: [f64; 3],
     /// What the app (or a bot, or the network) wants of this player.
@@ -238,6 +245,8 @@ impl PlayerSlot {
     pub fn new(body: Player, start: [f64; 3], arms: Arms) -> PlayerSlot {
         PlayerSlot {
             id: 0,
+            name: String::new(),
+            deathcam: false,
             prev_eye_pos: crate::session::eye_of(&body).pos,
             passage: None,
             kept: body.pos,
@@ -391,6 +400,15 @@ impl Players {
 
     pub fn get_mut(&mut self, place: usize) -> Option<&mut PlayerSlot> {
         self.list.get_mut(place)
+    }
+
+    /// What the players are called, by place; those there is no name for have
+    /// none.
+    pub fn name_all(&mut self, names: impl IntoIterator<Item = String>) {
+        let mut names = names.into_iter();
+        for p in &mut self.list {
+            p.name = names.next().unwrap_or_default();
+        }
     }
 
     /// Where in the list player `id` is.
