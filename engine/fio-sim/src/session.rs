@@ -249,7 +249,7 @@ pub fn eye_of(p: &Player) -> Eye {
 
 /// `angle` and `pitch` after a look of so many counts and `dt` seconds of a
 /// turn ([`crate::input::PlayerInput`]).
-fn turned(angle: f64, pitch: f64, look: (f64, f64), turn: (f64, f64), dt: f64) -> (f64, f64) {
+pub(crate) fn turned(angle: f64, pitch: f64, look: (f64, f64), turn: (f64, f64), dt: f64) -> (f64, f64) {
     let mut angle = angle - look.0 * MOUSE_SENSITIVITY;
     let mut pitch = (pitch - look.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
     if turn != (0.0, 0.0) {
@@ -380,6 +380,9 @@ pub struct PlaySession {
     pub world_speed: f64,
     /// Whoever plays besides is at another machine: the view is not divided.
     pub whole_view: bool,
+    /// What pulled this machine's player in the last tick (none: the world's
+    /// own), in a match on several.
+    pub(crate) gravity_of_seat: Option<GravityState>,
     /// The game's own code, if the world has any (`crate::game_host`).
     pub game: Option<Box<dyn fio_game::Game>>,
     /// What it is to be told at the end of this tick, in order.
@@ -781,6 +784,7 @@ impl PlaySession {
             frame_ticks: 0,
             world_speed: 1.0,
             whole_view: false,
+            gravity_of_seat: None,
             game: None,
             game_events: Vec::new(),
             game_run: Default::default(),
@@ -1892,6 +1896,9 @@ impl PlaySession {
             }
             Some(state)
         };
+        if self.together.is_some() && self.players.acting() == self.seat() {
+            self.gravity_of_seat = state;
+        }
         // `bodies=self._bodies_near(player)`: the Soma bodies near the
         // player (none while its own physics is off).
         let mut bodies = std::mem::take(&mut self.body_colliders);
@@ -3596,6 +3603,7 @@ impl PlaySession {
         let p = &self.players[place];
         let now = eye_of(&p.body);
         let t = self.tick_part();
+        let ahead = self.eye_ahead(place);
         let mut pos = now.pos;
         // (Between the drawn lift's two places, on a lift.)
         let drawn = self.motion.eye_was(place);
@@ -3610,6 +3618,7 @@ impl PlaySession {
                 *at = was + (*at - was) * t;
             }
         }
+        pos = ahead.unwrap_or(pos);
         let (look, next) = (self.turned_ahead(place), p.input.pending().turn);
         let turn = now.angle - spun * (1.0 - t);
         let (angle, pitch) = turned(turn, now.pitch, look, next, self.accumulator);

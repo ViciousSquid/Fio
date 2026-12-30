@@ -80,6 +80,10 @@ impl PlaySession {
         let mut out = Vec::new();
         for (place, p) in self.players.iter().enumerate() {
             out.push(eye_of(&p.body));
+            // (Where the view is drawn between ticks each machine has its own.)
+            if self.together.is_some() {
+                continue;
+            }
             out.push(self.view_of(place).eye);
             out.extend(self.gui_camera_of(place));
         }

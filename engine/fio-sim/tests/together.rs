@@ -14,14 +14,15 @@ use fio_world::World;
 const KEY: [u8; 16] = [7; 16];
 
 /// A floor with monsters, pickups, a portal pair, loose props and a spawner.
-fn level() -> fio_json::Value {
+/// `calm`: nobody there who hurts anybody, and boxes to run into.
+fn level(calm: bool) -> fio_json::Value {
     let mut things = vec![
         r#"{"type":"playerstart","pos":[0,48,0],"properties":{"name":"Start","id":"start","primary":true,"angle":90,"starting_weapon":"gun2","friendly_fire":true,"game_keys":"R"}}"#.to_string(),
         r#"{"type":"path_node","pos":[-2000,96,-2000],"properties":{"id":"n1","name":"N1"}}"#.into(),
         r#"{"type":"portal","pos":[600,64,-600],"properties":{"id":"pa","name":"PA","angle":0,"target":"PB","width":128,"height":128}}"#.into(),
         r#"{"type":"portal","pos":[-600,64,-600],"properties":{"id":"pb","name":"PB","angle":180,"target":"PA","width":128,"height":128}}"#.into(),
     ];
-    for n in 0..6 {
+    for n in 0..if calm { 0 } else { 6 } {
         let (x, z) = (n * 150 - 400, -500 - n * 40);
         things.push(format!(
             r#"{{"type":"monster","pos":[{x},64,{z}],"properties":{{"id":"m{n}","name":"M{n}","monster_type":"human","health":60,"awake":true}}}}"#
@@ -33,15 +34,28 @@ fn level() -> fio_json::Value {
             n * 80 - 160
         ));
     }
+    let mut boxes = String::new();
+    for n in 0..if calm { 60 } else { 0 } {
+        let (x, z) = (n % 8 * 180 - 600, n / 8 * 180 - 500);
+        let high = 16 + n % 3 * 40;
+        boxes += &format!(
+            r#",{{"pos":[{x},{},{z}],"size":[64,{high},64],"id":"b{n}"}}"#,
+            high / 2
+        );
+    }
     let doc = format!(
-        r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[{}]}}"#,
+        r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}{boxes}],"things":[{}]}}"#,
         things.join(",")
     );
     fio_json::parse(&doc).unwrap()
 }
 
 fn begin(mine: usize) -> (World, PlaySession) {
-    let mut w = World::from_level(&level()).unwrap();
+    begin_on(level(false), mine)
+}
+
+fn begin_on(level: fio_json::Value, mine: usize) -> (World, PlaySession) {
+    let mut w = World::from_level(&level).unwrap();
     let mut s = PlaySession::start(&mut w).unwrap();
     s.add_player(&w).unwrap();
     s.share(mine, KEY);
@@ -57,6 +71,12 @@ impl Hand {
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0
+    }
+
+    fn peaceful(&mut self, tick: u64, calm: bool) -> SeatInput {
+        let mut does = self.does(tick);
+        does.click &= !calm;
+        does
     }
 
     fn does(&mut self, tick: u64) -> SeatInput {
@@ -102,30 +122,68 @@ impl Air {
     }
 }
 
-/// `ticks` of the two playing, `lost` of 100 packets lost, each `far` ticks
-/// under way and up to `jitter` more.
-fn play_together(ticks: u64, lost: u64, far: u64, jitter: u64) {
-    let (mut hw, mut host) = begin(0);
-    let (mut gw, mut guest) = begin(1);
+/// What is between the two: of 100 packets so many are lost, each is `far`
+/// ticks under way and up to `jitter` more, and they arrive in every
+/// `bunch`th tick alone.
+#[derive(Clone, Copy, Debug)]
+struct Way {
+    lost: u64,
+    far: u64,
+    jitter: u64,
+    bunch: u64,
+}
+
+/// How a guest saw it.
+#[derive(Debug, Default)]
+struct Felt {
+    /// Ticks in which the world stood still.
+    stood: u64,
+    /// Ticks until what they did was in their world, on average.
+    late: f64,
+    /// How far the eye was from where what they had done took them, on
+    /// average, and the farthest it went in one tick.
+    off: f64,
+    leap: f64,
+}
+
+/// `ticks` of the two playing; `foresees`: the guest's own steps are shown at
+/// once.
+fn play_together(ticks: u64, way: Way, foresees: bool) -> Felt {
+    play_on(false, ticks, way, foresees)
+}
+
+fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
+    let Way {
+        lost,
+        far,
+        jitter,
+        bunch,
+    } = way;
+    let arrives = |tick: u64| tick.div_ceil(bunch) * bunch;
+    let (mut hw, mut host) = begin_on(level(calm), 0);
+    let (mut gw, mut guest) = begin_on(level(calm), 1);
     assert_eq!(digest(&host, &hw), digest(&guest, &gw));
     let (mut lead, mut follow) = (Lead::new(1, &[None, Some(9)]), Follow::new(1));
     let mut hands = [Hand(0x1234_5678_9abc), Hand(0xfeed_beef_0042)];
     let mut luck = Hand(99);
     let (mut there, mut back) = (Air::default(), Air::default());
     let mut compared = 0;
-    let (mut waited, mut stood, mut longest) = (0u64, 0, 0);
+    guest.together.as_mut().unwrap().foresees = foresees;
+    let mut felt = Felt::default();
+    // By input: where the eye was shown then, and where it took them.
+    let (mut shown, mut true_at, mut late) = (Vec::new(), Vec::new(), 0);
     for tick in 1..=ticks {
         // The host: what came, a frame, its tick.
         for packet in there.come(tick) {
             assert_eq!(lead.hear(9, &packet), Some(None), "apart at tick {tick}");
         }
-        let frame = lead.make(&hands[0].does(tick));
+        let frame = lead.make(&hands[0].peaceful(tick, calm));
         host.together.as_mut().unwrap().push(frame);
         assert_eq!(host.advance(&mut hw, TICK_DT * 1.0001, Held::default()), 1);
         lead.came_to(std::mem::take(&mut host.together.as_mut().unwrap().digests));
         for packet in lead.packets(9) {
             if luck.number() % 100 >= lost {
-                back.send(tick + far + luck.number() % (jitter + 1), packet);
+                back.send(arrives(tick + far + luck.number() % (jitter + 1)), packet);
             }
         }
         // The guest: what came, what its player does, the ticks there are.
@@ -135,20 +193,28 @@ fn play_together(ticks: u64, lost: u64, far: u64, jitter: u64) {
                 assert!(guest.together.as_mut().unwrap().push(f));
             }
         }
-        let does = hands[1].does(tick).as_sent();
+        let does = hands[1].peaceful(tick, calm).as_sent();
         assert!(follow.does(&does));
-        guest.together.as_mut().unwrap().sent(does.input.look);
+        guest.together.as_mut().unwrap().sent(&does);
         let ran = guest.advance(&mut gw, TICK_DT, Held::default());
-        stood = if ran == 0 { stood + 1 } else { 0 };
-        waited += u64::from(ran == 0);
-        longest = longest.max(stood);
+        felt.stood += u64::from(ran == 0);
+        guest.foresee(&gw, 1.0);
+        let place = |at: [f64; 3]| fio_math::DVec3::from_array(at);
+        shown.push(match guest.foreshown() {
+            Some(at) => place(at),
+            None => place(guest.eye_now().pos),
+        });
+        while true_at.len() + guest.together.as_ref().unwrap().on_the_way() < shown.len() {
+            late += shown.len() - 1 - true_at.len();
+            true_at.push(place(guest.eye_now().pos));
+        }
         let t = guest.together.as_mut().unwrap();
         let came = std::mem::take(&mut t.digests);
         compared += came.len();
         follow.came_to(came);
         let packet = follow.packet(t.ran);
         if luck.number() % 100 >= lost {
-            there.send(tick + far + luck.number() % (jitter + 1), packet);
+            there.send(arrives(tick + far + luck.number() % (jitter + 1)), packet);
         }
     }
     // The guest runs what is left, and is where the host is.
@@ -167,8 +233,14 @@ fn play_together(ticks: u64, lost: u64, far: u64, jitter: u64) {
     assert_eq!((host.ticks, guest.ticks), (ticks, ticks));
     assert_eq!(digest(&host, &hw), digest(&guest, &gw));
     assert!(compared as u64 >= ticks / 60 - 4, "{compared}");
+    let both = shown.iter().zip(&true_at);
+    felt.off = both.map(|(a, b)| (*a - *b).length()).sum::<f64>() / true_at.len() as f64;
+    felt.late = late as f64 / true_at.len() as f64;
+    let leaps = shown.windows(2).map(|w| (w[1] - w[0]).length());
+    felt.leap = leaps.filter(|l| *l < 200.0).fold(0.0, f64::max);
     println!(
-        "{ticks} ticks, {lost} % lost, {far} + {jitter} ticks each way: stood still in {waited}"
+        "{ticks} ticks, {way:?}, own steps at once: {foresees}: {felt:.2?} {:.2?}",
+        guest.foreseen()
     );
     // Not only the numbers of the digest: the whole of what a save keeps.
     let whole = |s: &mut PlaySession, w: &World| {
@@ -182,17 +254,54 @@ fn play_together(ticks: u64, lost: u64, far: u64, jitter: u64) {
     let (a, b) = (whole(&mut host, &hw), whole(&mut guest, &gw));
     assert!(a == b, "the saves differ");
     let hurt: f64 = host.players.iter().map(|p| p.vitals.health).sum();
-    assert!(hurt < 200.0, "nobody was even hurt");
+    assert_eq!(hurt < 200.0, !calm, "in a fight somebody is hurt");
+    felt
 }
+
+const CABLE: Way = Way {
+    lost: 0,
+    far: 1,
+    jitter: 0,
+    bunch: 1,
+};
+const BAD: Way = Way {
+    lost: 20,
+    far: 2,
+    jitter: 3,
+    bunch: 1,
+};
+/// As wireless ones do: nothing for a while, and then all of it.
+const BUNCHES: Way = Way {
+    lost: 5,
+    far: 1,
+    jitter: 1,
+    bunch: 6,
+};
 
 #[test]
 fn two_machines_are_one_world() {
-    play_together(3000, 0, 1, 0);
+    play_together(3000, CABLE, true);
 }
 
 #[test]
 fn and_over_a_bad_connection() {
-    play_together(3000, 20, 2, 3);
+    play_together(3000, BAD, true);
+}
+
+/// One's own steps are seen at once, wherever the frames are, and the world
+/// is the same as without.
+#[test]
+fn own_steps_are_shown_before_the_host_has_said_so() {
+    for way in [BAD, BUNCHES] {
+        let without = play_on(true, 3000, way, false);
+        let with = play_on(true, 3000, way, true);
+        assert_eq!((with.stood, with.late), (without.stood, without.late));
+        assert!(with.off < without.off / 3.0, "{with:?} {without:?}");
+        assert!(
+            with.leap < 2.0 * without.leap + 20.0,
+            "{with:?} {without:?}"
+        );
+    }
 }
 
 /// The view turns with the mouse at once, though the tick that takes the turn
@@ -203,9 +312,11 @@ fn the_own_view_turns_at_once() {
     let was = guest.render_eye().angle;
     let t = guest.together.as_mut().unwrap();
     t.unsent = (100.0, 0.0);
+    let mut turn = SeatInput::default();
+    turn.input.look = (100.0, 0.0);
     let turned = guest.render_eye().angle;
     assert!(turned < was - 0.01);
-    guest.together.as_mut().unwrap().sent((100.0, 0.0));
+    guest.together.as_mut().unwrap().sent(&turn);
     assert_eq!(guest.render_eye().angle, turned);
     assert_eq!(guest.render_eye_of(0).angle, was);
 }

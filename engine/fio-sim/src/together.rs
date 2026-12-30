@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 
 use fio_world::World;
 
+use crate::ahead::{Ahead, Open};
 use crate::gui_runtime::ViewShape;
 use crate::input::{Action, Actions, PlayerInput};
 use crate::players::MAX_PLAYERS;
@@ -422,8 +423,12 @@ pub struct Together {
     pub ran: u64,
     /// The turns sent to the host that are in no frame run yet, and what has
     /// been turned since: the view has turned by them already.
-    sent: VecDeque<(f64, f64)>,
+    open: VecDeque<Open>,
     pub unsent: (f64, f64),
+    /// This machine's own player is shown where all that takes them
+    /// (`crate::ahead`; a guest's).
+    pub foresees: bool,
+    pub(crate) ahead: Ahead,
     /// What it all came to, with how many frames had been run then.
     pub digests: Vec<(u64, Digest)>,
 }
@@ -443,9 +448,25 @@ impl Together {
     }
 
     /// This machine's input has gone to the host.
-    pub fn sent(&mut self, look: (f64, f64)) {
+    pub fn sent(&mut self, does: &SeatInput) {
         self.unsent = (0.0, 0.0);
-        self.sent.push_back(look);
+        self.open.push_back(Open::of(&does.input));
+        self.ahead.fresh += 1;
+    }
+
+    /// What it sent that is in no frame run yet.
+    pub(crate) fn open(&mut self) -> &[Open] {
+        self.open.make_contiguous()
+    }
+
+    /// How many inputs of this machine's are in no frame run yet.
+    pub fn on_the_way(&self) -> usize {
+        self.open.len()
+    }
+
+    /// Another machine makes the frames.
+    pub(crate) fn follows(&self) -> bool {
+        self.pace.is_some()
     }
 
     /// The time that goes by in the world in `elapsed` seconds.
@@ -465,7 +486,7 @@ impl Together {
     }
 
     fn ahead(&self) -> (f64, f64) {
-        let all = self.sent.iter();
+        let all = self.open.iter().map(|o| o.look);
         all.fold(self.unsent, |a, l| (a.0 + l.0, a.1 + l.1))
     }
 }
@@ -562,6 +583,7 @@ impl PlaySession {
         self.together = Some(Box::new(Together {
             mine,
             pace: (mine > 0).then(Pace::new),
+            foresees: true,
             ..Together::default()
         }));
         self.accumulator = 0.0;
@@ -618,8 +640,8 @@ impl PlaySession {
         }
         for (place, (used, seat)) in frame.seats.into_iter().enumerate() {
             if let Some(t) = self.together.as_mut().filter(|t| t.mine == place) {
-                let used = usize::from(used).min(t.sent.len());
-                t.sent.drain(..used);
+                let used = usize::from(used).min(t.open.len());
+                t.open.drain(..used);
             }
             self.take_seat(place, seat);
         }

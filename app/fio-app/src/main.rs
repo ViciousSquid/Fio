@@ -822,6 +822,7 @@ impl App {
         // Where what moves is this frame, and where it is seen from.
         let stage = fio_prof::tally::within("what moves placed");
         s.place_things(&self.ed.world);
+        s.foresee(&self.ed.world, self.net.play.part());
         for place in 0..s.players.len() {
             s.place_camera_of(place, &self.ed.world);
         }

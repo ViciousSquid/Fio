@@ -1120,6 +1120,12 @@ impl Motion {
         Some((began.pos, self.owed[place], self.spun[place]))
     }
 
+    /// Where the mover `h` is drawn between ticks.
+    pub(crate) fn mover_drawn(&self, h: Handle) -> Option<V3> {
+        self.part?;
+        Some(self.between.get(&h)?.centre)
+    }
+
     /// The things drawn on their way this frame.
     pub fn things(&self) -> impl Iterator<Item = (Handle, &Drawn)> + '_ {
         let rows = self.rows.iter().zip(&self.drawn);

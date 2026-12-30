@@ -402,6 +402,14 @@ impl NetPlay {
         seat.map_or(NOBODY.into(), |s| s.name.clone())
     }
 
+    /// How much of this player's next tick has gone by, at a guest's.
+    pub fn part(&self) -> f64 {
+        match &self.side {
+            Some(Side::Follow(f)) => f.clock / TICK_DT,
+            _ => 1.0,
+        }
+    }
+
     /// A key that moves the game is pressed and let go of, as this player.
     pub fn hears(&mut self, machine: u8, packet: Vec<u8>) {
         if self.side.is_some() && self.inbox.len() < 4096 {
@@ -1356,7 +1364,7 @@ impl App {
                         *own = does.goes_on();
                         if f.follow.does(&does) {
                             if let Some(t) = play.together.as_mut() {
-                                t.sent(does.input.look);
+                                t.sent(&does);
                             }
                         }
                         news = true;
