@@ -1,8 +1,8 @@
 CTF_Final9 1_orange_crystal -1250,60,-250,180,8
-CTF_Final9 2_orange_crystal_near -1290,50,-400,150,14
+CTF_Final9 2_orange_crystal_near -1240,40,-440,142,18
 CTF_Final9 3_orange_flag -2100,475,-100,180,2
 CTF_Final9 4_orange_from_flag -2400,475,-100,0,-10
-CTF_Final9 5_orange_stairs -1700,300,-150,180,8
+CTF_Final9 5_orange_crystal_below -1310,0,-290,205,44
 CTF_Final9 6_green_flag 2100,475,-100,0,2
 CTF_Final9 7_green_from_flag 2400,475,-100,180,-10
 CTF_Final9 8_green_way_up 1250,60,-250,0,8
