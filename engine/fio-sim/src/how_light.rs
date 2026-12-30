@@ -8,7 +8,9 @@
 //! light that comes round corners, and a panorama's, is not in it.
 //!
 //! The lamps are kept in a table of numbers. Each look compares their
-//! revisions and reads only the records that changed.
+//! revisions and reads only the records that changed. No answer is kept: one
+//! from a moment ago would make it matter who asked first, and a world put
+//! back from a save, or a second player's, would play on otherwise.
 
 use std::sync::Mutex;
 
@@ -41,6 +43,8 @@ type P3 = [f64; 3];
 struct Lamp {
     thing: Handle,
     revision: u32,
+    /// Its record is away (streaming): read once that is back.
+    away: bool,
     /// From the thing to where its light comes from.
     off: P3,
     reach: f64,
@@ -66,8 +70,6 @@ struct Table {
     /// The Player Starts' revisions, which the map's sky is on.
     starts: Vec<(Handle, u32)>,
     sky: Sky,
-    /// What was asked this tick: many look at one player.
-    asked: Vec<(P3, f64)>,
 }
 
 #[derive(Debug, Default)]
@@ -125,11 +127,15 @@ fn lamp_of(world: &World, row: usize) -> Lamp {
     let mut lamp = Lamp {
         thing: t.handle(row),
         revision: t.revision[row],
+        away: t.is_away(row),
         off: [0.0; 3],
         reach: 0.0,
         strength: 0.0,
         cone: None,
     };
+    if lamp.away {
+        return lamp;
+    }
     if t.kinds[row] == Kind::Effect {
         let look = EffectLook::of(p);
         if look.authored_family != FAMILY_EXPLOSION && look.light_enabled {
@@ -176,9 +182,9 @@ impl Table {
         let kinds = [Kind::Light, Kind::LightVolume, Kind::Effect];
         let mut n = 0;
         for row in kinds.into_iter().flat_map(|k| t.of_kind(k)) {
-            let is = (t.handle(row), t.revision[row]);
+            let is = (t.handle(row), t.revision[row], t.is_away(row));
             match self.lamps.get_mut(n) {
-                Some(l) if (l.thing, l.revision) == is => {}
+                Some(l) if (l.thing, l.revision, l.away) == is => {}
                 Some(l) => *l = lamp_of(world, row),
                 None => self.lamps.push(lamp_of(world, row)),
             }
@@ -251,10 +257,8 @@ fn lets_light_through(world: &World, brush: Handle) -> bool {
 }
 
 impl HowLight {
-    /// The sky cycle's moment, once a tick: what was asked before is over.
+    /// The sky cycle's moment, once a tick.
     pub fn follow(&mut self, cycle: &crate::sky_cycle::SkyCycleRuntime) {
-        let table = self.table.get_mut().unwrap_or_else(|e| e.into_inner());
-        table.asked.clear();
         if self.version != cycle.look_version() {
             self.version = cycle.look_version();
             let sky = cycle.frame().and_then(|f| f.hd_sky.as_ref());
@@ -266,18 +270,13 @@ impl HowLight {
     pub fn at(&self, world: &World, grid: &SpatialGrid, p: P3) -> f64 {
         fio_prof::scope!("how light");
         let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, light)) = table.asked.iter().find(|a| a.0 == p) {
-            return *light;
-        }
         table.look(world);
         let v = |p: P3| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
         let clear = |a, b| grid.sight_past(v(a), v(b), true, |h| lets_light_through(world, h));
         let sky = self.cycle.unwrap_or(table.sky);
         let t = (table.at(world, &sky, p, clear) * sky.gain - DARK) / (LIT - DARK);
         let t = t.clamp(0.0, 1.0);
-        let light = t * t * (3.0 - 2.0 * t);
-        table.asked.push((p, light));
-        light
+        t * t * (3.0 - 2.0 * t)
     }
 }
 
@@ -325,6 +324,11 @@ mod tests {
             at(&mut s, &w, 1500.0) > 0.9 && at(&mut s, &w, -100.0) < 0.05,
             "moved"
         );
+        // Asked before or not, in the same tick: the same answer.
+        let here = [-100.0, 60.0, 0.0];
+        let dark = s.gameplay.state.how_light.at(&w, &s.grid, here);
+        w.set_thing_pos(lamp, fio_math::DVec3::new(-100.0, 300.0, 0.0));
+        assert!(dark < 0.05 && s.gameplay.state.how_light.at(&w, &s.grid, here) > 0.9);
         s.stop(&mut w);
     }
 

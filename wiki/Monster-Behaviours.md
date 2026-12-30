@@ -34,15 +34,15 @@ To see how light it is somewhere, ask a [LogicState](https://github.com/ViciousS
 Without it a monster knows where its enemy is as long as they are within 1024 units, walls or not. With it:
 
 - It must see or hear them.
-- Out of sight, it goes to where they were last, or a little further along the way they went.
+- The moment they are behind a wall it no longer knows where they go. It goes to where they were last, or a little further along the way they went.
 - After 10 seconds that is forgotten.
 - It remembers other monsters it fights in the same way.
 
 ## Flees when weak
 
 - It runs with a third of the health it began with, or less.
-- With **Collects health** on, it runs to health it can reach. Without, or when there is none, it runs to a place where its enemy cannot see it.
-- It runs for 6 seconds at the most, rests for 3, and fights on. It does not run again for 20 seconds.
+- With **Collects health** on, it runs to health it can reach. Without, or when there is none, it runs to a place where its enemy cannot see it, also round a corner.
+- It runs for 8 seconds at the most, rests for 3, and fights on. It does not run again for 20 seconds.
 
 ## Hunts
 

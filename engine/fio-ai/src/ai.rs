@@ -2103,6 +2103,15 @@ impl MonsterAi {
             let eyes = (monster_eye, target_eye);
             self.makes_out(cx, thing, thing_pos, target_pos, eyes)
         };
+        // One that does not see them just now makes for where they were.
+        let was = match f.thinks && !told {
+            true => self.only_knows(thing),
+            false => None,
+        };
+        let (target_pos, distance_sq, has_los) = match was {
+            Some(at) => (at, gdot(thing_pos - at, thing_pos - at) as f64, false),
+            None => (target_pos, distance_sq, has_los),
+        };
         if distance_sq <= SIGHT_SQ && sees {
             let to = target_pos - thing_pos;
             if f.skill < 1.0 && !place {
@@ -2203,26 +2212,11 @@ impl MonsterAi {
                         self.chase_stuck_pop(thing);
                     }
                     Some(direction) if dir_len > 0.001 => {
-                        let stuck = self.is_stuck.contains(&thing);
-                        let rec = self.chase_stuck.iter().find(|e| stuck && e.0 == thing);
-                        let rec = rec.map(|e| e.1);
-                        let out = self.stuck_step(
-                            cx,
-                            thing,
-                            rec,
-                            thing_pos,
-                            direction,
-                            &[MONSTER_MOVE_SPEED * pace, delta],
-                            flying,
-                            distance_sq.sqrt(),
-                            self.pace.steps(delta),
-                        );
-                        self.chase_stuck_pop(thing);
-                        if let Some(rec) = out.rec {
-                            self.chase_stuck.push((thing, rec));
-                            self.is_stuck.insert(thing);
-                        }
-                        if let Some(moved) = out.moved {
+                        let factors = [MONSTER_MOVE_SPEED * pace, delta];
+                        let far = distance_sq.sqrt();
+                        let moved =
+                            self.steps_round(cx, thing, thing_pos, direction, factors, flying, far);
+                        if let Some(moved) = moved {
                             let moved = self.landed(cx, thing, flying, thing_pos, moved);
                             set_pos_v(cx.world, thing, moved);
                         }
@@ -2382,7 +2376,10 @@ impl MonsterAi {
         if aggro_monster.is_some() {
             self.forgives(cx.world, thing);
         }
-        self.chase_stuck_pop(thing);
+        // (One with a mind of its own goes round corners on its way too.)
+        if !self.fact(cx.world, thing).thinks {
+            self.chase_stuck_pop(thing);
+        }
         if self.fact(cx.world, thing).remembers {
             self.recalls(cx, thing);
         }
@@ -3194,6 +3191,31 @@ impl MonsterAi {
         let way = [new_pos, slide_x, slide_z];
         let way = way.into_iter().filter(|_| !wall.refused).find(out);
         (way, wall.refused)
+    }
+
+    /// A step of `thing` toward what is `far` off, or aside where it is held
+    /// up ([`Self::stuck_step`]). `factors`: its speed, and the step's time.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn steps_round(
+        &mut self,
+        cx: &Cx,
+        thing: Handle,
+        pos: Vec3,
+        direction: Vec3,
+        factors: [f64; 2],
+        flyer: bool,
+        far: f64,
+    ) -> Option<Vec3> {
+        let stuck = self.is_stuck.contains(&thing);
+        let rec = self.chase_stuck.iter().find(|e| stuck && e.0 == thing);
+        let (rec, turns) = (rec.map(|e| e.1), self.pace.steps(factors[1]));
+        let out = self.stuck_step(cx, thing, rec, pos, direction, &factors, flyer, far, turns);
+        self.chase_stuck_pop(thing);
+        if let Some(rec) = out.rec {
+            self.chase_stuck.push((thing, rec));
+            self.is_stuck.insert(thing);
+        }
+        out.moved
     }
 
     /// `_stuck_step(store, key, pos, direction, factors, flyer, dist)` with

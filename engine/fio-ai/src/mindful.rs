@@ -51,10 +51,15 @@ const FLASH_NEAR: f64 = 96.0;
 const WEAK: f64 = 1.0 / 3.0;
 /// for so many ticks at the most, rests so many, and then stands its ground
 /// for so many.
-const RUNS: u32 = 6 * 60;
+const RUNS: u32 = 8 * 60;
 const RESTS: u32 = 3 * 60;
 const STANDS: u32 = 20 * 60;
 const THERE: f64 = 48.0;
+/// Without navigation it looks round so many corners for a place to hide, and
+/// so far.
+const CORNERS: usize = 12;
+const CORNER: f64 = 450.0;
+const SLACK: f64 = 3.0;
 const STUCK_SECONDS: f64 = 1.0;
 
 /// So many places are searched, for so many ticks in all, so far from where
@@ -78,6 +83,8 @@ const AIMS_WITHIN: f64 = 30.0;
 /// Getting out of a fight.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flight {
+    /// Where to from there, if it goes round a corner.
+    pub then: Option<P3>,
     pub to: P3,
     pub best: f64,
     pub stuck: f64,
@@ -91,6 +98,9 @@ pub struct Flight {
 pub struct Mindful {
     /// It makes out whom it is after; when it looks again.
     pub sees: bool,
+    /// Since it last saw them it has looked in vain: it knows only where they
+    /// were.
+    pub unseen: bool,
     pub looks_at: u32,
     /// The monster it is after, of those it sees, and when it looks round for
     /// one again. (Whom, a save keeps with its errand, by their id.)
@@ -131,6 +141,18 @@ fn narrow(p: P3) -> Vec3 {
 fn apart(a: P3, b: P3) -> f64 {
     let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+}
+
+/// Whether a walker's body gets from `a` to `b` in a straight line.
+fn passes(cx: &Cx, a: P3, b: P3) -> bool {
+    let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+    let far = (dx * dx + dz * dz).sqrt().max(1.0);
+    let half = (MONSTER_WALL_MARGIN + SLACK) * (dx.abs() + dz.abs()) / far;
+    let side = [-dz / far * half, dx / far * half];
+    [-1.0, 1.0].into_iter().all(|s| {
+        let by = |p: P3| narrow([p[0] + side[0] * s, p[1], p[2] + side[1] * s]);
+        cx.grid.has_line_of_sight(by(a), by(b), true)
+    })
 }
 
 /// How far it is from heading `a` to `b`, -180 to 180.
@@ -188,6 +210,13 @@ impl MonsterAi {
         let m = self.mind(cx.world, thing);
         let (saw, first) = (m.sees, m.looks_at == 0);
         if now < m.looks_at {
+            // (Whoever goes behind a wall is gone from view at once.)
+            if saw && !m.unseen && f.needs_a_clear_view() {
+                match cx.grid.has_line_of_sight(eyes.0, eyes.1, true) {
+                    true => self.saw_them(cx.world, thing, wide(at)),
+                    false => self.mind(cx.world, thing).unseen = true,
+                }
+            }
             return saw;
         }
         let sees = self.can_see(cx, &f, here, at, eyes, saw);
@@ -228,25 +257,40 @@ impl MonsterAi {
         let saw = m.sees;
         // (Each at a time of its own.)
         m.looks_at = now + again;
-        if let Some(at) = at.map(wide) {
-            let since = m.last.map_or(0, |l| now.saturating_sub(l.tick));
-            if let Some(l) = m.last.filter(|_| (1..=2 * LOOKS).contains(&since)) {
-                let k = 60.0 / f64::from(since);
-                m.going = [0, 1, 2].map(|i| (at[i] - l.at[i]) * k);
-            } else if since != 0 || m.last.is_none() {
-                m.going = [0.0; 3];
-            }
-            m.last = Some(Last { at, tick: now });
-            m.looked = false;
-            m.spots.clear();
-            m.goes = None;
+        m.unseen = at.is_none();
+        if let Some(at) = at {
+            self.saw_them(world, thing, wide(at));
         }
+        let m = self.mind(world, thing);
         let kept = |l: Last| l.within(now, KEEPS / 2);
         m.sees = at.is_some() || (saw && m.last.is_some_and(kept));
         if !m.sees {
             (m.clear_since, m.aims) = (None, None);
         }
         m.sees
+    }
+
+    /// It sees its enemy `at`: where they are, and which way they go.
+    fn saw_them(&mut self, world: &World, thing: Handle, at: P3) {
+        let now = self.clock();
+        let m = self.mind(world, thing);
+        let since = m.last.map_or(0, |l| now.saturating_sub(l.tick));
+        if let Some(l) = m.last.filter(|_| (1..=2 * LOOKS).contains(&since)) {
+            let k = 60.0 / f64::from(since);
+            m.going = [0, 1, 2].map(|i| (at[i] - l.at[i]) * k);
+        } else if since != 0 || m.last.is_none() {
+            m.going = [0.0; 3];
+        }
+        m.last = Some(Last { at, tick: now });
+        m.looked = false;
+        m.spots.clear();
+        m.goes = None;
+    }
+
+    /// Where whom it still goes for was, if it does not see them just now.
+    pub(crate) fn only_knows(&self, thing: Handle) -> Option<Vec3> {
+        let m = self.states.get(&thing)?.mind.as_ref()?;
+        m.last.filter(|_| m.unseen).map(|l| narrow(l.at))
     }
 
     /// The monster `thing` goes for: the nearest of its enemies, or of those
@@ -517,7 +561,6 @@ impl MonsterAi {
         };
         let here = pos32(cx.world, thing);
         if let Some(mut run) = m.flight {
-            self.chase_stuck_pop(thing);
             self.shoots(cx.world, thing, false);
             if run.rests {
                 let found = now % LOOKS < 2 && {
@@ -545,8 +588,21 @@ impl MonsterAi {
             } else if moved.is_some() {
                 run.stuck += delta;
             }
-            if far <= THERE || run.stuck >= STUCK_SECONDS || now >= run.until {
+            // (Round a corner only from where it said: a step early, and it
+            // is held up there.)
+            let step = MONSTER_MOVE_SPEED * self.fact(cx.world, thing).speed * delta;
+            let there = far <= if run.then.is_some() { step } else { THERE };
+            if let Some(then) = run.then.filter(|_| there && now < run.until) {
+                run = Flight {
+                    to: then,
+                    then: None,
+                    best: f64::INFINITY,
+                    stuck: 0.0,
+                    ..run
+                };
+            } else if there || run.stuck >= STUCK_SECONDS || now >= run.until {
                 (run.rests, run.until) = (true, now + RESTS);
+                self.chase_stuck_pop(thing);
             }
             self.mind(cx.world, thing).flight = Some(run);
             return true;
@@ -587,12 +643,14 @@ impl MonsterAi {
                 return false; // (the errand goes on from here)
             }
         }
-        let Some(to) = self.hideout(cx, thing, here) else {
+        let Some((to, then)) = self.hideout(cx, thing, here) else {
             return false; // nowhere to go: it fights
         };
         self.note(|| format!("{} runs away", name_of(cx.world, thing)));
+        self.chase_stuck_pop(thing);
         self.mind(cx.world, thing).flight = Some(Flight {
             to,
+            then,
             best: f64::INFINITY,
             stuck: 0.0,
             until: now + RUNS,
@@ -615,9 +673,10 @@ impl MonsterAi {
         Some(self.eye_line(cx, thing, here, at, foe).1)
     }
 
-    /// The nearest place its enemy does not see, not past them; or, where
-    /// there is none, one that is far from them.
-    fn hideout(&mut self, cx: &mut Cx, thing: Handle, here: Vec3) -> Option<P3> {
+    /// The nearest place its enemy does not see, not past them, and past which
+    /// corner it gets there (without navigation, which knows that itself). Or,
+    /// where there is none, one that is far from them.
+    fn hideout(&mut self, cx: &mut Cx, thing: Handle, here: Vec3) -> Option<(P3, Option<P3>)> {
         let foe = self.foes_eye(cx, thing)?;
         let (me, them) = (wide(here), wide(foe));
         let mut all = self.places(cx, thing, here, TO);
@@ -625,11 +684,26 @@ impl MonsterAi {
         all.retain(|p| away(p) > 0.0 && apart(*p, me) > THERE);
         all.sort_by(|a, b| apart(*a, me).total_cmp(&apart(*b, me)));
         let hidden = |p: &&P3| !cx.grid.has_line_of_sight(foe, narrow(**p), true);
-        if let Some(p) = all.iter().take(RAYS / 2).find(hidden) {
-            return Some(*p);
+        let by_nav = self.nav_has(cx.world, thing);
+        let gets_to = |p: &&P3| hidden(p) && (by_nav || passes(cx, me, **p));
+        if let Some(p) = all.iter().take(RAYS / 2).find(gets_to) {
+            return Some((*p, None));
+        }
+        if !by_nav {
+            let round = all.iter().take(CORNERS).find_map(|&by| {
+                let mut on = self.places(cx, thing, narrow(by), CORNER);
+                on.retain(|p| away(p) > 0.0);
+                let p = on.iter().find(|p| hidden(p) && passes(cx, by, **p))?;
+                passes(cx, me, by).then_some((by, Some(*p)))
+            });
+            if round.is_some() {
+                return round;
+            }
         }
         let far = |p: &P3| apart(*p, them);
-        all.into_iter().max_by(|a, b| far(a).total_cmp(&far(b)))
+        all.into_iter()
+            .max_by(|a, b| far(a).total_cmp(&far(b)))
+            .map(|p| (p, None))
     }
 
     // -- skill ---------------------------------------------------------------
@@ -721,6 +795,7 @@ impl Mindful {
         };
         let whole = |n: u32| Value::Int(i64::from(n));
         put("sees", self.sees.then_some(Value::Bool(true)));
+        put("unseen", self.unseen.then_some(Value::Bool(true)));
         put("looks_at", Some(whole(self.looks_at)));
         put("foe_at", (self.foe_at > 0).then(|| whole(self.foe_at)));
         put("last", self.last.map(|l| floats(l.at)));
@@ -739,6 +814,9 @@ impl Mindful {
         if let Some(run) = self.flight {
             let mut f = Map::new();
             f.insert("to", floats(run.to));
+            if let Some(then) = run.then {
+                f.insert("then", floats(then));
+            }
             f.insert("stuck", Value::Float(run.stuck));
             f.insert("until", whole(run.until));
             f.insert("rests", Value::Bool(run.rests));
@@ -773,6 +851,7 @@ impl Mindful {
         let run = |f: &Map| {
             Some(Flight {
                 to: point(f.get("to")?)?,
+                then: f.get("then").and_then(point),
                 best: number(f, "best").unwrap_or(f64::INFINITY),
                 stuck: number(f, "stuck")?,
                 until: tick(f, "until")?,
@@ -781,6 +860,7 @@ impl Mindful {
         };
         Mindful {
             sees: flag("sees"),
+            unseen: flag("unseen"),
             looks_at: tick(m, "looks_at").unwrap_or(0),
             foe: None,
             foe_at: tick(m, "foe_at").unwrap_or(0),

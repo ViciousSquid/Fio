@@ -705,10 +705,10 @@ batch as before and asks one bool of its `Fact`; the recorded traces against Pyt
   that where the one looked at stands (`fio_sim::how_light`: Lights, LightVolumes, burning Effects and the sun or moon, each with
   one ray against the solid world; not bounced light, glowing brushes, panoramas or the ambient strength). Whoever fired in the last half
   second is seen as by day; within 96 units everybody is.
-* `remembers`: sight needs a clear line, looked along five times a second. Lost: it goes to where they were or, if that is in view
+* `remembers`: sight needs a clear line, looked along at every step while it sees them, else five times a second. Lost: it goes to where they were or, if that is in view
   from there, on along their way; ten seconds later it is forgotten.
 * `flees`: at a third of its first health or less, to health it takes (`supplies`), else to the nearest place its enemy does not
-  see; 6 s at the most, 3 s of rest, then 20 s without another flight.
+  see (round one corner, if it has no navigation); 8 s at the most, 3 s of rest, then 20 s without another flight.
 * `hunts`: when a look round found nobody, up to 6 places within 200 to 1,200 units of there, the likeliest first, for 30 s in all.
 * `ai_skill` 0 to 100: reaction 0.9 s to none, 35 % to all of the shots meet, 90 to 720 degrees a second. (Not `skill`: Multiplayer's bots
   have a word there.)

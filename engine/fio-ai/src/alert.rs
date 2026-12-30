@@ -1239,12 +1239,17 @@ impl MonsterAi {
         // Blocked is `False` (the investigation counts it as stuck); only a
         // wait at a door is `None`.
         let pace = self.fact(cx.world, monster).speed;
-        let Some(moved) = self.try_step(
-            cx,
-            monster,
-            here,
-            direction * ((MONSTER_MOVE_SPEED * pace) as f32) * (delta as f32),
-        ) else {
+        let moved = match self.fact(cx.world, monster).thinks {
+            false => {
+                let step = direction * ((MONSTER_MOVE_SPEED * pace) as f32) * (delta as f32);
+                self.try_step(cx, monster, here, step)
+            }
+            true => {
+                let factors = [MONSTER_MOVE_SPEED * pace, delta];
+                self.steps_round(cx, monster, here, direction, factors, flying, length as f64)
+            }
+        };
+        let Some(moved) = moved else {
             return Some(false);
         };
         let moved = self.landed(cx, monster, flying, here, moved); // never into the floor

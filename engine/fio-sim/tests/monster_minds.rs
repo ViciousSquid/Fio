@@ -50,6 +50,21 @@ fn run(s: &mut PlaySession, w: &mut World, seconds: f64) {
     }
 }
 
+/// The first shot (of 50 damage) that meets the player in so many seconds, and
+/// how many do. (What is over 100 health runs out by itself, 1 a second.)
+fn shots(s: &mut PlaySession, w: &mut World, seconds: f64) -> (Option<f64>, usize) {
+    let (mut first, mut met) = (None, 0);
+    for i in 0..(seconds * 10.0) as usize {
+        let had = s.players.vitals.health;
+        run(s, w, 0.1);
+        if had - s.players.vitals.health > 25.0 {
+            first = first.or(Some(i as f64 * 0.1));
+            met += 1;
+        }
+    }
+    (first, met)
+}
+
 /// Until `is`, and how long that took.
 fn until(
     s: &mut PlaySession,
@@ -193,7 +208,9 @@ fn it_remembers_monsters_too() {
 #[test]
 fn it_gets_out_of_a_fight_it_is_losing_and_comes_back() {
     let walls = wall("wall", [600, 400], [16, 400]);
-    let (mut w, mut s) = play(&[monster("M", [500, 100], r#","flees":true"#)], &walls);
+    let more = r#","flees":true"#;
+    let it = monster("M", [500, 100], more).replace("\"damage\":1,", "\"damage\":50,");
+    let (mut w, mut s) = play(&[it], &walls);
     run(&mut s, &mut w, 1.0);
     let hidden = |s: &PlaySession, w: &World| {
         let [x, y, z] = place(w, "M").map(|v| v as f32);
@@ -207,11 +224,8 @@ fn it_gets_out_of_a_fight_it_is_losing_and_comes_back() {
         "{:?}",
         place(&w, "M")
     );
-    let shots = s.players.vitals.health;
-    run(&mut s, &mut w, 1.0);
-    assert_eq!(s.players.vitals.health, shots, "it lies low");
-    let back = |s: &PlaySession, _: &World| s.players.vitals.health < shots;
-    assert!(until(&mut s, &mut w, 20.0, back).is_some());
+    assert_eq!(shots(&mut s, &mut w, 1.0).1, 0, "it lies low");
+    assert!(shots(&mut s, &mut w, 20.0).1 > 0, "it comes back");
 }
 
 #[test]
@@ -262,14 +276,9 @@ fn it_searches_where_they_may_have_gone() {
 
 /// Seconds until its first shot, and shots that met in a minute.
 fn shoots(skill: &str) -> (f64, usize) {
-    let (mut w, mut s) = play(&[monster("M", [500, 0], skill)], "");
-    let first = until(&mut s, &mut w, 10.0, |s, _| s.players.vitals.health < 1e6);
-    let mut met = 0;
-    for _ in 0..600 {
-        let had = s.players.vitals.health;
-        run(&mut s, &mut w, 0.1);
-        met += usize::from(s.players.vitals.health < had);
-    }
+    let it = monster("M", [500, 0], skill).replace("\"damage\":1,", "\"damage\":50,");
+    let (mut w, mut s) = play(&[it], "");
+    let (first, met) = shots(&mut s, &mut w, 60.0);
     (first.unwrap(), met)
 }
 
@@ -316,7 +325,7 @@ fn it_is_the_same_every_time() {
         assert!(map.contains("mind"), "{map}");
     }
     let mind = st(
-        r#"{"mind":{"sees":true,"looks_at":7,"last":[1.0,2.0,3.0],"last_tick":5,"going":[0.5,0.0,0.0],"spots":[[1.0,2.0,3.0],[4.0,5.0,6.0]],"been":[9,0],"goes":1,"goes_since":3,"search_ends":99,"flight":{"to":[1.0,1.0,1.0],"stuck":0.25,"until":50,"rests":false,"best":12.5},"stands_until":70,"clear_since":4,"aims":33.5}}"#,
+        r#"{"mind":{"sees":true,"unseen":true,"looks_at":7,"last":[1.0,2.0,3.0],"last_tick":5,"going":[0.5,0.0,0.0],"spots":[[1.0,2.0,3.0],[4.0,5.0,6.0]],"been":[9,0],"goes":1,"goes_since":3,"search_ends":99,"flight":{"to":[1.0,1.0,1.0],"then":[2.0,1.0,1.0],"stuck":0.25,"until":50,"rests":false,"best":12.5},"stands_until":70,"clear_since":4,"aims":33.5}}"#,
     );
     let read = |m: &Value| fio_ai::state::MonsterState::from_map(m.as_object().unwrap(), Some);
     let once = read(&mind);
