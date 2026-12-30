@@ -18,11 +18,15 @@ use std::collections::VecDeque;
 
 use crate::players::MAX_PLAYERS;
 use crate::together::{Digest, Frame, In, Out, SeatInput, MOST_FRAMES, PARTS};
+use crate::together_bodies::Told;
 
 /// What fits a packet that no network cuts in two.
 const PACKET: usize = 1100;
 /// Packets of frames to one guest at a time.
 const AT_ONCE: usize = 4;
+/// While more than so many bytes of frames are still to come to a guest, no
+/// bodies are told of: a slow or a long line has room for the players.
+const FULL: usize = 2 * PACKET;
 /// Inputs a guest repeats at most, and those that a host keeps of one.
 const MOST_INPUTS: usize = 120;
 /// Ticks a player goes on with what they held when nothing more comes.
@@ -254,11 +258,26 @@ impl Lead {
         self.guests.iter().any(|g| g.machine == machine)
     }
 
+    /// Whether there is room for bodies in the next frame.
+    pub fn roomy(&self) -> bool {
+        let had = self.guests.iter().map(|g| g.has).min().unwrap_or(self.made);
+        let first = self.made - self.log.len() as u64;
+        let late = self.log.iter().skip(had.saturating_sub(first) as usize);
+        late.map(Vec::len).sum::<usize>() < FULL
+    }
+
     /// The next frame, with what the host's own player does.
     pub fn make(&mut self, own: &SeatInput) -> Frame {
+        self.make_with(own, Vec::new())
+    }
+
+    /// [`make`](Self::make), with those of the host's bodies that are told of
+    /// ([`crate::session::PlaySession::bodies_to_tell`]).
+    pub fn make_with(&mut self, own: &SeatInput, bodies: Vec<Told>) -> Frame {
         let mut frame = Frame {
             gone: std::mem::take(&mut self.leaves),
             seats: Vec::with_capacity(self.seats.len()),
+            bodies,
         };
         for seat in &mut self.seats {
             frame.seats.push(match seat.machine {

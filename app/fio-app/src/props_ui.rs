@@ -1785,6 +1785,7 @@ mod tests {
         mut textures: egui::TexturesDelta,
         size: [u32; 2],
     ) -> crate::gfx::Capture {
+        use fio_app::drawn::{draw_ui, Begin as _};
         let card = crate::gfx::Card::open(crate::gfx::instance(), None).expect("a graphics card");
         let (device, queue) = (&card.device, &card.queue);
         let format = wgpu::TextureFormat::Rgba8Unorm;
@@ -1818,7 +1819,7 @@ mod tests {
         let mut enc = device.create_command_encoder(&Default::default());
         let user = egui.update_buffers(device, queue, &mut enc, prims, &screen);
         {
-            let pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,
@@ -1830,7 +1831,7 @@ mod tests {
                 })],
                 ..Default::default()
             });
-            egui.render(&mut pass.forget_lifetime(), prims, &screen);
+            draw_ui(&egui, &mut pass.forget_lifetime(), prims, &screen, true);
         }
         let row = (size[0] * 4).div_ceil(256) * 256;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {

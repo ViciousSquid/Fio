@@ -70,6 +70,7 @@ A game in a `.fiopak` cannot open a connection itself. A button on its GUI can a
 ## Good to know
 
 - Nothing is sent and no port is open until you host, join or look for games.
+- Barrels, boxes and everything else that is pushed about is where the host has it, on all machines. If something got out of step on one of them, it is put right within a second or two, and the match goes on.
 - A code holds your address on the Internet, so give it only to people you trust.
 - What goes between the machines is not encrypted.
 - To learn your address on the Internet, Fio asks a public server (`stun.l.google.com`), only when you use the Internet.

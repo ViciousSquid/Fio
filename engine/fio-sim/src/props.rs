@@ -1678,6 +1678,32 @@ impl PropPhysics {
         done
     }
 
+    /// The body in `row` is as the host of the match says; its thing is
+    /// written where it is.
+    pub(crate) fn take_state(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        row: usize,
+        to: &fio_physics::soma::told::BodyState,
+    ) {
+        let mut writes = std::mem::take(&mut self.writes);
+        let intact = Self::intact(world, &self.things, &self.written);
+        self.soma.take_state(row, to, intact, &mut writes);
+        self.apply(world, log, &mut writes);
+        self.writes = writes;
+    }
+
+    /// Whether `h` has a body, one that is parked too.
+    pub(crate) fn has_body(&self, h: Handle) -> bool {
+        h != NO_THING && !matches!(self.place_of(h), Place::None)
+    }
+
+    /// Whose body is in `row`: a thing's ([`NO_THING`]: none's), or a brush's.
+    pub(crate) fn whose(&self, row: usize) -> (Handle, Option<Handle>) {
+        (self.things[row], self.brushes[row])
+    }
+
     /// `stand(entity)`: a lying body stood up again, its thing written.
     pub fn stand(&mut self, world: &mut World, log: &mut WriteLog, h: Handle) -> bool {
         let Some(row) = self.row_of(h) else {

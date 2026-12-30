@@ -17,7 +17,7 @@ use crate::zip::ZipEntry;
 use std::path::{Path, PathBuf};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::RwLock;
 
 /// `ASSET_CATEGORIES`, in search order.
 pub const CATEGORIES: [&str; 7] = ["editor", "sprites", "textures", "models", "fonts", "music", "sounds"];
@@ -263,10 +263,23 @@ pub fn mounted(root: &Path) -> Vec<(Kind, PathBuf)> {
     out
 }
 
-/// The played package and the project it plays over.
-static PACKAGE: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
-/// The played package's assets, case-folded; `ANY_OWN`: there are some.
-static OWN: RwLock<Option<HashSet<String>>> = RwLock::new(None);
+/// A played package and the project it plays over.
+struct Played {
+    root: PathBuf,
+    package: PathBuf,
+    /// Its assets, case-folded.
+    own: HashSet<String>,
+}
+
+impl Played {
+    fn over(&self, root: &Path) -> bool {
+        self.root == root || self.root == resolved(root)
+    }
+}
+
+/// The played packages, one a project: two Fios in one process (a host and a
+/// guest under test) have each their own. `ANY_OWN`: one has assets.
+static PLAYED: RwLock<Vec<Played>> = RwLock::new(Vec::new());
 static ANY_OWN: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -278,15 +291,18 @@ fn resolved(p: &Path) -> PathBuf {
 /// members, read in place, to every reader of `root`'s assets, before
 /// anything of the same name ([`is_own`]); `None` ends it.
 pub fn set_package(root: &Path, package: Option<&Path>) {
-    let new = package.map(|p| (resolved(root), resolved(p)));
-    let mut held = PACKAGE.lock().unwrap_or_else(|e| e.into_inner());
-    if *held != new {
-        let own = new.as_ref().and_then(|(_, p)| own_assets(p)).filter(|o| !o.is_empty());
-        ANY_OWN.store(own.is_some(), Ordering::Release);
-        *OWN.write().unwrap_or_else(|e| e.into_inner()) = own;
-        *held = new;
-        changed();
+    let (root, package) = (resolved(root), package.map(resolved));
+    let mut all = PLAYED.write().unwrap_or_else(|e| e.into_inner());
+    if all.iter().find(|p| p.root == root).map(|p| &p.package) == package.as_ref() {
+        return;
     }
+    all.retain(|p| p.root != root);
+    if let Some(package) = package {
+        let own = own_assets(&package).unwrap_or_default();
+        all.push(Played { root, package, own });
+    }
+    ANY_OWN.store(all.iter().any(|p| !p.own.is_empty()), Ordering::Release);
+    changed();
 }
 
 /// The `assets/...` members of the package at `package`, case-folded.
@@ -301,15 +317,18 @@ pub(crate) fn own_assets(package: &Path) -> Option<HashSet<String>> {
 /// made, whatever this Fio has under the same names (Rust only; Python's
 /// loose files come first).
 pub fn is_own(root: &Path, rel: &str) -> bool {
-    ANY_OWN.load(Ordering::Acquire)
-        && OWN.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|o| o.contains(&casefold(rel)))
-        && package_for(root).is_some()
+    if !ANY_OWN.load(Ordering::Acquire) {
+        return false;
+    }
+    let rel = casefold(rel);
+    let all = PLAYED.read().unwrap_or_else(|e| e.into_inner());
+    all.iter().any(|p| p.own.contains(&rel) && p.over(root))
 }
 
 /// The package played over `root`, if any.
 pub fn package_for(root: &Path) -> Option<PathBuf> {
-    let held = PACKAGE.lock().unwrap_or_else(|e| e.into_inner());
-    held.as_ref().filter(|(r, _)| r == root || *r == resolved(root)).map(|(_, p)| p.clone())
+    let all = PLAYED.read().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|p| p.over(root)).map(|p| p.package.clone())
 }
 
 /// The set of archives changed: a reader holding an older [`generation`]
@@ -320,4 +339,26 @@ pub fn changed() {
 
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Acquire)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host and a guest in one process: neither's package is the other's,
+    /// and one that ends leaves the other's.
+    #[test]
+    fn each_project_has_its_own_package() {
+        let (a, b) = (Path::new("/no such folder/a"), Path::new("/no such folder/b"));
+        set_package(a, Some(Path::new("/no such folder/one.fiopak")));
+        set_package(b, Some(Path::new("/no such folder/two.fiopak")));
+        assert_eq!(package_for(a), Some(PathBuf::from("/no such folder/one.fiopak")));
+        set_package(b, None);
+        assert_eq!((package_for(a).is_some(), package_for(b)), (true, None));
+        let was = generation();
+        set_package(a, Some(Path::new("/no such folder/one.fiopak")));
+        assert_eq!(generation(), was);
+        set_package(a, None);
+        assert_eq!(package_for(a), None);
+    }
 }
