@@ -354,6 +354,34 @@ fn a_bad_connection_keeps_them_in_one_world() {
     assert!(agree(&a, &b) >= 13);
     assert_eq!(a.app.net.play.epoch, 1);
     assert!(still * 8 < frames, "{still} of {frames}");
+    // Both know how bad the way is.
+    let guest = a.app.net.play.seats[1].machine.unwrap();
+    let lost = [
+        a.app.net.play.lost(guest, false),
+        b.app.net.play.lost(0, true),
+    ];
+    assert!(
+        lost.iter()
+            .flatten()
+            .filter(|n| (5..=30).contains(*n))
+            .count()
+            == 2,
+        "{lost:?}"
+    );
+    // The host's game says nothing for a while: that is shown, and is over
+    // with the first word.
+    assert!(!b.app.net.play.stuck());
+    let from = Instant::now();
+    while !b.app.net.play.stuck() {
+        frame(&mut [&mut b]);
+        std::thread::sleep(Duration::from_millis(16));
+        assert!(from.elapsed() < Duration::from_secs(5));
+    }
+    frame(&mut [&mut b]);
+    assert!(b.app.play_hud.stuck);
+    frames_until("it goes on", &mut [&mut a, &mut b], |d| {
+        !d[1].app.net.play.stuck()
+    });
 }
 
 /// Somebody comes while it is played, leaves, and the match goes on; then
