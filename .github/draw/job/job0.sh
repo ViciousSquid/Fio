@@ -1,0 +1,1 @@
+sysctl -n hw.ncpu hw.memsize; uptime; df -h . | tail -1; python3 -c "import sys;print(sys.version)"; python3 -c "import numpy;print('numpy',numpy.__version__)"; ls "$CARGO_TARGET_DIR/release" | head; ls .github/draw/job/files; cargo --version
