@@ -8,6 +8,13 @@ Every figure below was measured, on the machine described (the container, unless
 build with nothing else running. Where something was only read in the code
 it says so.
 
+## The rule: the same look for less
+
+The owner's standing rule for every map and every change: if it can look the
+same and cost less, it does. So each map gets Autocaulk with **Same light with
+less overlap**, and the pictures before and after are compared. Where a
+difference can be seen, the look wins and that part stays as it was.
+
 ## The machine
 
 A cloud container. It decides what the figures below can and cannot say.
