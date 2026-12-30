@@ -60,7 +60,8 @@ jobs:
   test:
     name: Format, compile and test (Ubuntu)
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # (82 minutes on 2026-12-29.)
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@v7
         with:
@@ -177,7 +178,8 @@ jobs:
     # for a pull request: this repository is public, and a stranger's code must
     # not run on it. One machine: its jobs wait for each other, and for it.
     runs-on: ${{ matrix.os == 'macos-latest' && github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    timeout-minutes: 90
+    # (88 minutes on Windows on 2026-12-30.)
+    timeout-minutes: 130
     steps:
       # Maps and recordings exactly as committed (no CRLF on Windows).
       - run: git config --global core.autocrlf false
