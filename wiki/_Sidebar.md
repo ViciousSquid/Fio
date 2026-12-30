@@ -62,6 +62,7 @@
   - [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal)
 - **Actors and items**
   - [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
+  - [Monster Behaviours](https://github.com/ViciousSquid/Fio/wiki/Monster-Behaviours)
   - [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
   - [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
   - [Multiplayer](https://github.com/ViciousSquid/Fio/wiki/Multiplayer)

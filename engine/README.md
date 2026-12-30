@@ -26,6 +26,7 @@ lists its files.
 | `fio-logic/` | Connections between objects, timers, triggers and stored values. |
 | `fio-net/` | Machines connected by a friend code, an address or the own network. |
 | `fio-dice/` | Random numbers from a seed, dice in words (`2d6+3`) and the odds of a roll. |
+| `fio-mind/` | What any mind in a game goes by, as plain sums: memory that fades, reaction and aim, how well the dark hides, where to look next. Monsters and Multiplayer's bots think with it. |
 | `fio-ai/` | What monsters perceive, decide and do. |
 | `fio-nav/` | Navigation meshes and the routes monsters take over them. |
 | `fio-inside/` | Which parts of a map are inside and which are void. |
