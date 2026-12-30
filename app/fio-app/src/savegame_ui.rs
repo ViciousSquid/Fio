@@ -40,10 +40,6 @@ const MAX_MAP_WAITING: usize = MAX_GAME_SAVES;
 const MAX_MAP_HELD: usize = 1024;
 /// The pause menu's slots (`MainWindow.SAVE_SLOTS`).
 const SAVE_SLOTS: u8 = 3;
-/// And one more while the first official extension is played, that is only
-/// its own (owner, 2026-12-26).
-const OWN_SLOT: u8 = 0;
-const HAS_OWN_SLOT: &str = "Multiplayer";
 
 /// Who asked: the console (or map logic), or a slot of the pause menu.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -508,17 +504,11 @@ fn file_name(path: &Path) -> String {
 
 /// The save that is slot `n` of the pause menu.
 fn slot_file(n: u8) -> String {
-    match n {
-        OWN_SLOT => format!("slot-{HAS_OWN_SLOT}"),
-        n => format!("slot{n}"),
-    }
+    format!("slot{n}")
 }
 
 fn slot_title(n: u8) -> String {
-    match n {
-        OWN_SLOT => HAS_OWN_SLOT.into(),
-        n => format!("Slot {n}"),
-    }
+    format!("Slot {n}")
 }
 
 fn has_ext(name: &str) -> bool {
@@ -1156,11 +1146,7 @@ impl App {
     pub(crate) fn slots_page(&self, save: bool) -> Page {
         use fio_app::pause_menu::Act;
         let dir = saves_dir(&self.root);
-        let own = matches!(self.game(), Some(Game::Package(p)) if p.title.trim() == HAS_OWN_SLOT);
-        let items = own
-            .then_some(OWN_SLOT)
-            .into_iter()
-            .chain(1..=SAVE_SLOTS)
+        let items = (1..=SAVE_SLOTS)
             .map(|n| {
                 let file = dir.join(slot_file(n) + SAVE_EXT);
                 let when = std::fs::metadata(file).and_then(|m| m.modified()).ok();

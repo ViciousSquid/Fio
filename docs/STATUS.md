@@ -20,7 +20,8 @@ player, a monster's is its property).
 **Players' own shadows (on trial, off), Rust only:** `playershadows` (row "Player shadows", Off at every level): the 12 nearest players
 and monsters within 1,800 units throw their picture as a shadow, away from each lamp and the sun (`passes/sprites.rs`, `shade_fs`,
 `MOST_SHADES`). It takes away light that is there already, so it shows most where one lamp is much the brightest, and hardly at all where
-many light the same place. The round shadow under everybody's feet is another thing and is always there (`sprites.rs`, `blob`).
+many light the same place, or none does. Measured in `DM_Retro` (M5, 1920x1080, full lighting): one fighter near the camera costs 1.1 to
+1.6 ms a frame, eight together 10.5 to 12.8 ms, on top of about 10. The round shadow under everybody's feet is another thing and is always there (`sprites.rs`, `blob`).
 
 **Blood and spit go along with the brush they are on (2026-12-29), Rust only:** `combat.rs`, `LiesOn`: a mark keeps the brush and
 where that was when it was made, and is drawn carried from there. Test: `a_mark_goes_along_with_its_brush`.
@@ -4081,8 +4082,8 @@ Tests: `multiplayer_tests::{everybody_flies_in_the_flying_modes, bots_can_get_ev
 - Owner: it is the first official extension and tests refer to it. Whatever a test of `multiplayer_tests` does not need other rules for is played from the file
   that is shipped; `it_plays_from_the_packages_folder` double clicks it in the Packages list; `package_edges::every_pack_fio_ships_is_of_its_version` looks at `packages` too.
 - Owner: by default no frag limit, 15 minutes, 10 captures.
-- Owner: it has a save slot of its own, besides the pause menu's three: `savegame_ui::OWN_SLOT`, `slot-Multiplayer.fiosave`, the first row of Save Game and
-  Load Game while it is played. Slots 1 to 3 are as they were.
+- Owner (2026-12-30): a match is not saved or loaded. `play_ui::NOT_SAVED` leaves Save Game and Load Game out of the pause menu; the slot of its own is gone. The console's
+  `save` and `load` still work, and a match over the network still begins from the host's state.
 - Owner: the bots' memory must not grow without end. It is totals only (`lessons::Book`); 16 grudges a bot, and past 128 KB the arena played least is forgotten.
 - Two faults of the monsters' own found by its tests, both older: a save now has what a monster is off to fetch and when it looks round again (`errands`; it looked
   at another moment after a load), and a monster hurt by another for the first time knows in that same tick what it began with (it took its hurt health for all
