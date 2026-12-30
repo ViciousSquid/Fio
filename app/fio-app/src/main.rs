@@ -1324,6 +1324,8 @@ impl App {
         drop(stage);
         self.preview_frame();
         let swapped = self.swap_show();
+        let eye = self.seen_from();
+        self.scene.sync_bubble(self.session.as_ref(), eye);
         self.scene.sync(&mut self.ed.world, &selection);
         self.scene.entities.set_preview(self.ui.previews.turn());
         // (A lift with a scout on it, while its way is shown.)

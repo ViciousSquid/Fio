@@ -39,7 +39,12 @@ impl App {
             return;
         }
         let play = self.session.as_ref().filter(|_| self.playing());
-        let [mut limit, mut second] = [0, 1].map(|place| play.and_then(|s| s.view_limit(place)));
+        // (In a match on several machines, whoever plays at this one.)
+        let places = match play.filter(|s| s.together.is_some()) {
+            Some(s) => [s.seat(); 2],
+            None => [0, 1],
+        };
+        let [mut limit, mut second] = places.map(|p| play.and_then(|s| s.view_limit(p)));
         if !self.playing() {
             limit = self.editor_stream.view_limit();
             second = limit;

@@ -22,9 +22,12 @@ use crate::portals::MOST_FAR_SIDES;
 use crate::session::PlaySession;
 use crate::writes::WriteLog;
 
+/// The bots of a match the world is live round, at most.
+pub const MOST_BOTS: usize = 32;
+
 /// The players and a cutscene's camera, and where each of them stands to the
-/// far side of the portals about.
-pub(super) const MOST_PLACES: usize = (MAX_PLAYERS + 1) * (1 + MOST_FAR_SIDES);
+/// far side of the portals about; and a match's bots.
+pub(super) const MOST_PLACES: usize = (MAX_PLAYERS + 1) * (1 + MOST_FAR_SIDES) + MOST_BOTS;
 
 impl Streaming {
     /// Follow what Play does to `world` from now on.
@@ -131,7 +134,7 @@ fn bounds_of_body(
 
 /// Where who is at `at` stands to what the open portals near them show, into
 /// `far`; how many.
-fn seen_through(
+pub(super) fn seen_through(
     portals: &crate::portals::Portals,
     cells: &super::Cells,
     at: [f64; 3],
@@ -149,8 +152,11 @@ impl PlaySession {
     /// cutscene that plays. (Python has the players alone: a camera far from
     /// them films an empty place.) What is seen through an open portal is as
     /// far away as the portal is and on from its partner: it is live round
-    /// where they stand to it, which is where they are once through.
-    pub(crate) fn streamed_places(&self) -> ([[f64; 3]; MOST_PLACES], usize) {
+    /// where they stand to it, which is where they are once through. In a
+    /// match on several machines its bots play on with nobody near, so it is
+    /// live round each of them too: all of it is the match's shared state, so
+    /// every machine parks and wakes the same in the same tick.
+    pub(crate) fn streamed_places(&self, world: &World) -> ([[f64; 3]; MOST_PLACES], usize) {
         let (at, mut n) = self.players.positions();
         let mut places = [[0.0; 3]; MOST_PLACES];
         places[..n].copy_from_slice(&at[..n]);
@@ -172,7 +178,39 @@ impl PlaySession {
                 }
             }
         }
+        for &bot in self.together.iter().flat_map(|t| &t.bots) {
+            let at = world
+                .things
+                .row(bot)
+                .map(|r| world.things.pos[r].to_array());
+            if let Some(at) = at.filter(|at| fio_world::reach::in_world(*at)) {
+                places[n] = at;
+                n += 1;
+            }
+        }
         (places, n)
+    }
+
+    /// Who the bots of a match on several machines in a Big World are, once
+    /// a tick: the monsters of a team that nothing but the streaming has
+    /// switched off, dead ones too (they start again). None in other Play.
+    fn find_bots(&mut self, world: &World) {
+        use fio_world::store::thing_flags::{DISABLED_ITSELF, HIDDEN_ITSELF};
+        let Some(match_) = self.together.as_mut().filter(|_| self.streaming.is_some()) else {
+            return;
+        };
+        let t = &world.things;
+        let is_bot = |h: &&Handle| {
+            t.row(**h).is_some_and(|r| {
+                // (A record on the disk keeps its team here:
+                // `paging::MONSTER_KEEPS`.)
+                t.flags[r] & (HIDDEN_ITSELF | DISABLED_ITSELF) == 0
+                    && fio_ai::props::team(&t.props[r]).is_some()
+            })
+        };
+        let all = self.monsters.handles().iter().filter(is_bot);
+        match_.bots.clear();
+        match_.bots.extend(all.take(MOST_BOTS));
     }
 
     /// How far the player at `place` can see: as far as the world round
@@ -189,7 +227,7 @@ impl PlaySession {
     /// The streaming's own place in the tick: what the players' movement
     /// (and a cutscene's camera) switches on and off.
     pub(crate) fn stream(&mut self, world: &mut World) {
-        let (at, n) = self.streamed_places();
+        let (at, n) = self.streamed_places(world);
         let Some(streaming) = self.streaming.as_mut() else {
             return;
         };
@@ -247,7 +285,8 @@ impl PlaySession {
     /// when it is over, have what is round them live.
     pub(crate) fn stream_moved(&mut self, world: &mut World) {
         self.follow_sections(world);
-        let (at, n) = self.streamed_places();
+        self.find_bots(world);
+        let (at, n) = self.streamed_places(world);
         let at = &at[..n];
         let Some(streaming) = self.streaming.as_mut() else {
             return;
@@ -271,7 +310,7 @@ impl PlaySession {
     /// own code): the place is live before anything meets it, and drawn.
     pub(crate) fn stream_put(&mut self, world: &mut World) {
         self.follow_sections(world);
-        let (at, n) = self.streamed_places();
+        let (at, n) = self.streamed_places(world);
         let crossed = |s: &Streaming| s.cells.crossed(&at[..n]);
         if self.streaming.as_ref().is_some_and(crossed) {
             self.stream(world);
@@ -280,7 +319,7 @@ impl PlaySession {
 
     /// The bodies that crossed a cell on the step just taken.
     pub(crate) fn stream_bodies(&mut self, world: &mut World, bodies: &[ObjectRef]) {
-        let (at, n) = self.streamed_places();
+        let (at, n) = self.streamed_places(world);
         let at = &at[..n];
         let Some(streaming) = self.streaming.as_mut() else {
             return;
@@ -309,7 +348,8 @@ impl PlaySession {
     /// residents), then the cells round the players are switched on.
     pub(crate) fn stream_restored(&mut self, world: &mut World) {
         self.fit_streaming();
-        let (at, n) = self.streamed_places();
+        self.find_bots(world);
+        let (at, n) = self.streamed_places(world);
         let Some(streaming) = self.streaming.as_mut() else {
             return;
         };
