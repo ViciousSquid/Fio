@@ -759,6 +759,8 @@ impl App {
         while play.players.len() > 1 {
             play.remove_player(&mut self.ed.world, 1);
         }
+        // (Nobody has a name where one plays at one computer.)
+        play.players.name_all(std::iter::empty());
         self.scene.chosen.clear();
         self.net.play.seats.clear();
     }
@@ -1194,6 +1196,9 @@ impl App {
         while play.players.len() < had.min(MAX_PLAYERS) {
             play.add_player(&self.ed.world);
         }
+        // (The game may ask for the names as soon as it goes on.)
+        let names = || seats.iter().map(|s| s.name.clone());
+        play.players.name_all(names());
         play.restore_save(&mut self.ed.world, plan);
         while play.players.len() < seats.len() {
             play.add_player(&self.ed.world);
@@ -1202,6 +1207,7 @@ impl App {
         (state.commands_held, state.commands_due) = ((play.ticks, b.commands.len()), 0);
         state.console_commands = b.commands;
         play.share(me, b.key);
+        play.players.name_all(names());
         self.scene.sprites.forget_bodies();
         self.clear_play_input();
         self.net.play.own = SeatInput::default();

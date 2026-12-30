@@ -422,6 +422,11 @@ fn who_comes_late_is_in_and_who_leaves_ends_nothing() {
     let mut hands = [Hand(6), Hand(7)];
     plays_until(400, &mut a, &mut b, &mut hands);
     assert!(agree(&a, &b) >= 5);
+    let names = |d: &Desk| -> Vec<String> {
+        let players = d.app.session.as_ref().unwrap().players.iter();
+        players.map(|p| p.name.clone()).collect()
+    };
+    assert_eq!([names(&a), names(&b)], [["Ada", "Bob"], ["Ada", "Bob"]]);
 
     // Bob stops: Ada plays on, alone.
     b.app.toggle_play();
@@ -461,6 +466,7 @@ fn who_comes_late_is_in_and_who_leaves_ends_nothing() {
     frames_until("she plays on alone", &mut [&mut a], |d| {
         d[0].app.playing() && !d[0].app.shares_play()
     });
+    assert_eq!(names(&a), [""], "at one computer nobody is told apart by name");
     assert_eq!(b.app.ed.level_data(), own);
 }
 
