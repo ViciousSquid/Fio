@@ -53,6 +53,10 @@ pub(crate) struct PauseFx {
     pub no: Option<(Instant, bool)>,
 }
 
+/// The game whose pause menu has no Save Game and Load Game (owner,
+/// 2026-12-30): the first official extension.
+const NOT_SAVED: &str = "Multiplayer";
+
 /// How long after a No a game may not ask again.
 pub(crate) const ASK_AGAIN: Duration = Duration::from_secs(10);
 
@@ -172,8 +176,10 @@ impl App {
             Item::act("Options", Act::Open(PageKind::Options)),
             exit,
         ];
-        if self.shares_play() {
-            // (The world goes on, and is no one's to save alone.)
+        let matches = self.package.as_ref().is_some_and(|p| p.title.trim() == NOT_SAVED);
+        if matches || self.shares_play() {
+            // (A match is played, not kept; and a shared world is no one's to
+            // save alone.)
             rows.drain(1..3);
         }
         if self.session.as_ref().is_some_and(|s| s.has_own_menu()) && !self.follows_play() {
