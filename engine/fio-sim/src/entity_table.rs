@@ -1513,6 +1513,36 @@ mod tests {
         t
     }
 
+    #[test]
+    fn a_prop_fades_for_the_eye_it_is_drawn_for() {
+        const SIGN: &str = r#"{"type":"prop","pos":[0,270,0],"properties":{"name":"S","id":"n","render_mode":"model",
+            "model_path":"a.obj","sight_fade":true,"sight_side":"below","sight_angle":40,"sight_time":0.5,"sight_opacity":0.8}}"#;
+        let w = world(&[START, SIGN, KEY].join(","));
+        let mut one = of(&w, None);
+        let mut two = one.clone();
+        let row = 1;
+        let (below, above) = ([0.0, 0.0, 0.0], [0.0, 400.0, 0.0]);
+        // Each player's table is their own.
+        one.fade_by_sight(below, 1.0, true);
+        two.fade_by_sight(above, 1.0, true);
+        assert_eq!((one.render_alpha(row), two.render_alpha(row)), (0.8, 0.0));
+        assert_eq!(one.render_alpha(2), 1.0, "the others do not fade");
+        // Half its time on, half of it is gone, and the row was written.
+        let seen = one.version();
+        one.fade_by_sight(above, 1.25, true);
+        assert_eq!(one.render_alpha(row), 0.4);
+        assert_eq!(one.changes_since(seen), Some(&[row as u32][..]));
+        one.fade_by_sight(above, 1.5, true);
+        assert_eq!(one.render_alpha(row), 0.0);
+        // Nothing more to write while it stays so.
+        let seen = one.version();
+        one.fade_by_sight(above, 1.6, true);
+        assert_eq!(one.changes_since(seen), Some(&[][..]));
+        // As placed while editing.
+        one.fade_by_sight(above, 2.0, false);
+        assert_eq!(one.render_alpha(row), 0.8);
+    }
+
     /// What a row draws, by name (`{:?}` tells `-0.0` from `0.0`): the names
     /// of the fields in which two tables differ, over all rows.
     fn differs(a: &EntityTable, b: &EntityTable) -> Vec<&'static str> {
