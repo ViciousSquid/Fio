@@ -1,6 +1,8 @@
-CTF_Final9 1_from_the_lane 1090,50,-400,0,0
-CTF_Final9 2_from_the_north 1330,45,-640,73,-4
-CTF_Final9 3_from_the_south 1390,40,-90,-90,0
-CTF_Final9 4_from_the_stairs 1590,110,-340,188,-14
-CTF_Final9 5_toward_the_middle 1472,40,-224,200,0
-CTF_Final9 6_across 1168,40,-80,-40,4
+CTF_Final9 1_from_the_cave_side 1330,45,-640,73,4
+CTF_Final9 2_from_the_south 1390,40,-90,-90,6
+CTF_Final9 3_from_the_flag_stairs 1590,110,-340,188,-10
+CTF_Final9 4_close 1260,20,-500,38,16
+CTF_Final9 5_up_through_the_gap 1330,-10,-250,-52,48
+CTF_Final9 6_upper_lane 1290,285,-620,58,-8
+CTF_Final9 7_upper_lane_other_way 1300,280,-120,-60,-10
+CTF_Final9 8_down_through_the_gap 1390,300,-300,-35,-58
