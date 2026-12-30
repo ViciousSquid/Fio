@@ -19,6 +19,7 @@ Fio's first official extension: five kinds of match on six arenas, or on maps of
 | **DM Retro** | Deathmatch | 7 | An office tower of 1976, two floors |
 | **DM Fan** | Deathmatch | 7 | A building site over a bottomless pit, before a giant fan |
 | **CTF Tunnel** | Capture the Flag | 7 | A boring machine broke into a cave |
+| **CTF Hexagon** | Capture the Flag | 7 | Three routes, most of them through a crystal cave |
 | **Crossfire** | Capture the Flag | 5 | Small, a flag at each end |
 | **CTF Fortress** | Flying Capture the Flag | 7 | Two nests in orbit round a black hole, a flag in each, and a ring planet that turns between them |
 

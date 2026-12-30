@@ -1,0 +1,655 @@
+newmtl Ink
+Kd 0.02 0.02 0.03
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0.0113 0.0094 0.0196
+newmtl cw_flow_w14
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w14.webp
+newmtl cw_flow_w15
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w15.webp
+newmtl cw_flow_w16
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w16.webp
+newmtl cw_flow_w17
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w17.webp
+newmtl cw_flow_w18
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w18.webp
+newmtl cw_flow_w20
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w20.webp
+newmtl cw_flow_w21
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w21.webp
+newmtl cw_flow_w23
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w23.webp
+newmtl cw_flow_f2
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_f2.webp
+newmtl cw_flow_w24
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w24.webp
+newmtl cw_flow_f3
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_f3.webp
+newmtl cw_flow_f5
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_f5.webp
+newmtl cw_flow_w25
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w25.webp
+newmtl cw_flow_f6
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_f6.webp
+newmtl cw_flow_f7
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_f7.webp
+newmtl cw_flow_f4
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_f4.webp
+newmtl cw_flow_w22
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w22.webp
+newmtl cw_flow_w19
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w19.webp
+newmtl cw_flow_w26
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w26.webp
+newmtl cw_flow_w27
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w27.webp
+newmtl cw_fall_sheet
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_fall_sheet.webp
+newmtl cw_flow_d01
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d01.webp
+newmtl cw_flow_d02
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d02.webp
+newmtl cw_flow_d03
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d03.webp
+newmtl cw_flow_d04
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d04.webp
+newmtl cw_flow_d05
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d05.webp
+newmtl cw_flow_d06
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d06.webp
+newmtl cw_flow_d07
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d07.webp
+newmtl cw_flow_d08
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d08.webp
+newmtl cw_flow_d09
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d09.webp
+newmtl cw_flow_d10
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d10.webp
+newmtl cw_flow_d11
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d11.webp
+newmtl cw_flow_d12
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d12.webp
+newmtl cw_flow_d13
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d13.webp
+newmtl cw_flow_d14
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d14.webp
+newmtl cw_flow_d15
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d15.webp
+newmtl cw_flow_d16
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d16.webp
+newmtl cw_flow_d17
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d17.webp
+newmtl cw_flow_d18
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d18.webp
+newmtl cw_flow_d19
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d19.webp
+newmtl cw_flow_d20
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d20.webp
+newmtl cw_flow_d21
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d21.webp
+newmtl cw_flow_d22
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d22.webp
+newmtl cw_flow_d23
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d23.webp
+newmtl cw_flow_d24
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d24.webp
+newmtl cw_flow_d25
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d25.webp
+newmtl cw_flow_d26
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d26.webp
+newmtl cw_flow_d27
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d27.webp
+newmtl cw_flow_d28
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d28.webp
+newmtl cw_flow_d29
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d29.webp
+newmtl cw_flow_d30
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d30.webp
+newmtl cw_flow_d31
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d31.webp
+newmtl cw_flow_d32
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d32.webp
+newmtl cw_flow_d33
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d33.webp
+newmtl cw_flow_d34
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d34.webp
+newmtl cw_flow_d35
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d35.webp
+newmtl cw_flow_d36
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_d36.webp
+newmtl cw_fall_streak
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_fall_streak.webp
+newmtl cw_fall_edge
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_fall_edge.webp
+newmtl cw_fall_edge_deep
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_fall_edge_deep.webp
+newmtl cw_flow_w05
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w05.webp
+newmtl cw_flow_w06
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w06.webp
+newmtl cw_flow_w07
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w07.webp
+newmtl cw_flow_w08
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w08.webp
+newmtl cw_flow_w09
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w09.webp
+newmtl cw_flow_w10
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w10.webp
+newmtl cw_flow_w11
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w11.webp
+newmtl cw_flow_w12
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w12.webp
+newmtl cw_flow_w13
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_w13.webp
+newmtl cw_flow_f1
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_flow_f1.webp
+newmtl cw_fall_strand
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_fall_strand.webp
+newmtl cw_fall_strand_deep
+Kd .1 .1 .1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 1
+Ke 0 0 0
+d 1
+map_Kd assets/textures/cel/cw_fall_strand_deep.webp
