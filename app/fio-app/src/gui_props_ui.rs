@@ -207,9 +207,9 @@ fn screen_rows(ui: &mut egui::Ui, face: &str, held: Option<OnScreen>, wanted: &m
         for (label, tip, on) in [
             ("Shown at the start", gui_props::START_TIP, &mut s.at_start),
             ("Takes the pointer", gui_props::POINTER_TIP, &mut s.pointer),
-            ("Escape opens it", gui_props::ESCAPE_TIP, &mut s.escape),
+            ("In the pause menu", gui_props::ESCAPE_TIP, &mut s.escape),
         ] {
-            if label == "Escape opens it" && !points {
+            if label == "In the pause menu" && !points {
                 continue;
             }
             row(ui, "", &mut |ui| {

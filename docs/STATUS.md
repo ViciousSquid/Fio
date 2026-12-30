@@ -3498,8 +3498,7 @@ screen with it pinned was looked at.
 the flyer's paler lips by 253 down to 246, each step a tenth less of the colour (`monster_looks::marks_of`). `flying/` and
 `flying/variant1/` are still the names the renderer asks for; their files are Python's and not read here.
 
-**Menu tabs (owner, 2026-12-26):** `fio-app::menu_tabs` draws `<game> | Fio` on the top edge of a GUI that Escape opens
-(`gui_over.rs`) and of the pause window (`play_ui.rs`). In Play the mouse is the GUI's own pointer, so `App::fio_tab_click` asks where that is.
+**Menu tabs (owner, 2026-12-26):** gone since 2026-12-30: see "Escape and a game's own menu".
 
 **The Default human's pictures (owner, 2026-12-23):** in `human/custom`: the hood (`helmet_variant2`) redrawn as part of the suit,
 in the body's pixels; gloves to the forearm and clean arms, made again from the Brute's; no white rim on the muzzle flash; the
@@ -4123,6 +4122,10 @@ Tests: `fio-nav` `heat::tests`, `fio-sim/tests/navigation.rs` (the last three), 
 `multiplayer_tests::bots_learn_where_an_arena_is_busy` (with a restart) and `a_bot_fetches_what_it_lacks`, `persistence`, and the example's own.
 
 ## Escape and a game's own menu (2026-12-26)
+
+- **2026-12-30, owner:** Escape opens Fio's pause menu, and the game's menu is a button on it by the game's name; never both at once. The GUI's
+  tick (`escape_opens`) is now called **In the pause menu**; `gui_over::GuiOver::paused` keeps it undrawn under the pause menu; no tabs. What
+  follows is how it was.
 
 - Owner: Escape hid Multiplayer's menu, and from then on opened Fio's pause menu only. A GUI on the player's screen has `escape_opens` (off by
   default): Escape shows it when no GUI has the pointer. Its buttons reach Fio's pause menu by the option `pause`; Shift+Escape always does.

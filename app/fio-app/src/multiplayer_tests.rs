@@ -10,6 +10,7 @@ use crate::example_game_tests::{
 use crate::files_tests::one_package;
 use crate::net_ui::Wish;
 use crate::App;
+use fio_app::pause_menu::Act;
 use fio_format::package_session::PackageSession;
 use fio_json::Value;
 use fio_world::ObjectRef;
@@ -184,84 +185,69 @@ fn escape(a: &mut App) {
     run(a, 3);
 }
 
-/// The owner pressed Escape in the menu and never got it back: Fio's own
-/// came instead, each time. Escape is the game's menu's, both ways, and Fio's
-/// is a button on it, or Shift+Escape.
+/// Fio's pause menu is what Escape opens, with a button for the game's own
+/// menu, and only ever one of the two is up (the owner, 2026-12-30).
 #[test]
-fn escape_never_loses_the_menu() {
+fn escape_pauses_and_the_games_menu_is_a_button_there() {
     let _one = one_package();
     let dir = folder("multiplayer-escape");
     let mut a = package(&dir, "courtyard", &[]);
     run(&mut a, 5);
     let up = |a: &App| a.session.as_ref().unwrap().players[0].gui.pointer.is_some();
+    // Its first screen is as it was, and Escape puts it away.
+    assert!(up(&a) && a.pause.is_none());
+    escape(&mut a);
+    assert!(!up(&a) && a.pause.is_none());
+    let title = a.package.as_ref().unwrap().title.clone();
     for _ in 0..3 {
-        assert!(up(&a) && a.pause.is_none());
+        escape(&mut a);
+        assert!(!up(&a) && a.pause.is_some(), "the pause menu alone");
+        let rows = &a.pause.as_ref().unwrap().page().items;
+        let row = rows.iter().position(|r| r.label == title).unwrap();
+        let act = a.pause.as_mut().unwrap().activate(Some(row)).unwrap();
+        a.pause_act(act);
+        a.gui_play.feed(a.session.as_mut().unwrap(), None, 60.0);
+        run(&mut a, 3);
+        assert!(up(&a) && a.pause.is_none(), "the game's alone");
         escape(&mut a);
         assert!(!up(&a) && a.pause.is_none());
-        escape(&mut a);
     }
+    // Its own button to Fio's menu, and Shift+Escape, open that over it.
+    escape(&mut a);
+    a.pause_act(Act::GameMenu);
+    a.gui_play.feed(a.session.as_mut().unwrap(), None, 60.0);
+    run(&mut a, 3);
     press(&mut a, "Settings");
     press(&mut a, "Leave");
     a.take_options();
     assert!(a.pause.is_some());
-    // Out of Fio's menu, the game's is as it was.
     escape(&mut a);
-    assert!(up(&a) && a.pause.is_none());
-    escape(&mut a);
+    assert!(up(&a) && a.pause.is_none(), "it is as it was");
     a.mods = ModifiersState::SHIFT;
     escape(&mut a);
-    assert!(!up(&a) && a.pause.is_some());
-    // Fio's own menu has a row for the game's.
-    let title = a.package.as_ref().unwrap().title.clone();
-    let rows = &a.pause.as_ref().unwrap().page().items;
-    let row = rows.iter().position(|r| r.label == title).unwrap();
-    let act = a.pause.as_mut().unwrap().activate(Some(row)).unwrap();
-    a.pause_act(act);
-    assert!(a.pause.is_none());
-    a.mods = ModifiersState::empty();
-    a.gui_play.feed(a.session.as_mut().unwrap(), None, 60.0);
-    run(&mut a, 3);
-    assert!(up(&a));
+    assert!(a.pause.is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// Fio's own menu is a tab on the game's, and the game's one on Fio's (owner).
+/// Under the pause menu the game's own is not drawn.
 #[test]
-fn fios_menu_is_a_tab_on_the_games() {
+fn the_games_menu_is_not_seen_under_the_pause_menu() {
     let _one = one_package();
-    let dir = folder("multiplayer-tabs");
+    let dir = folder("multiplayer-under");
     let mut a = package(&dir, "courtyard", &[]);
     run(&mut a, 5);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
-    let draw = |a: &mut App| {
+    let mut shapes = |paused: bool| {
         a.gui_over.read(a.session.as_mut(), &a.ed.world);
-        a.gui_over.game = a.game_title();
+        a.gui_over.paused = paused;
         let (ctx, root) = (a.egui_ctx.clone(), a.root.clone());
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            ..Default::default()
-        };
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
         let mut out = ctx.run_ui(input, |ui| a.gui_over.draw(ui.painter(), 0, screen, &root));
         out.textures_delta.clear();
+        out.shapes.len()
     };
-    draw(&mut a);
-    assert!(!a.fio_tab_click(), "the pointer is in the middle");
-    // Up to the top edge, the tab is somewhere along it.
-    let mut found = false;
-    for step in 0..90 {
-        a.session.as_mut().unwrap().players[0].gui.pointer =
-            Some((f64::from(step) * 0.02 - 0.88, 0.015));
-        draw(&mut a);
-        found = a.fio_tab_click();
-        if found {
-            break;
-        }
-    }
-    assert!(found && a.pause.is_some());
-    assert!(!a.fio_tab_click(), "it is up");
-    // Escape is back in the game's menu, which stayed.
-    escape(&mut a);
-    assert!(a.pause.is_none() && a.session.as_ref().unwrap().players[0].gui.pointer.is_some());
+    let (seen, under) = (shapes(false), shapes(true));
+    assert!(under < seen, "{under} of {seen}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

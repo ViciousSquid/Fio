@@ -30,7 +30,7 @@ pub(crate) struct PlayGui {
     leave: bool,
     /// Escape pressed: the GUI with the pointer is hidden.
     close: bool,
-    /// Escape pressed: the GUI it opens is shown.
+    /// The pause menu's row for the game's own menu: that is shown.
     open: bool,
     /// As of the last hand-off: a GUI on the screen has the pointer.
     pointer: bool,
@@ -40,7 +40,7 @@ pub(crate) struct PlayGui {
     pub(crate) held: bool,
     /// Arrow keys: right and down.
     arrows: Vec<(i8, i8)>,
-    /// As of the last hand-off: Escape opens the game's own menu.
+    /// As of the last hand-off: the game has its own menu, and it is not up.
     opens: bool,
     /// As of the last hand-off: the use prompt, and whether a Zoom screen
     /// holds the player.
@@ -65,8 +65,8 @@ impl PlayGui {
         self.pointer
     }
 
-    /// Escape, when the game has its own menu for it and it is not up: that
-    /// is shown. False when there is none: it pauses then.
+    /// The pause menu's row for the game's own menu: that is shown, where it
+    /// is not up. Whether there was one to show.
     pub(crate) fn open(&mut self) -> bool {
         self.open |= self.opens;
         self.opens

@@ -41,8 +41,8 @@ pub const START_TIP: &str = "On: it is on the screen when Play starts. Off: GuiO
 pub const POINTER_TIP: &str = "While it is shown the mouse moves a pointer over the screen and presses its \
     buttons; the player does not look, walk or shoot. Escape hides it.";
 
-pub const ESCAPE_TIP: &str = "Escape shows this GUI in Play, and hides it again: for a game's own menu, such as a \
-    title screen with START and SETTINGS. Off: Escape opens Fio's pause menu. Shift+Escape always does.";
+pub const ESCAPE_TIP: &str = "This GUI is the game's own menu, such as a title screen with START and SETTINGS: \
+    the pause menu, which Escape opens in Play, gets a button for it, by the game's name. Escape hides it again.";
 
 /// The Place combo's choices, in `gui_on_screen::ANCHORS`' order.
 pub const PLACES: [&str; 10] = [

@@ -2199,8 +2199,7 @@ impl ApplicationHandler for App {
                 ..
             } if play_look => {
                 // A dead player's click does nothing (`mousePressEvent`).
-                if !self.fio_tab_click()
-                    && !self.hud_click()
+                if !self.hud_click()
                     && (!self.play_hud.state.dead
                         || self.gui_play.points()
                         || self.watching.dying())
@@ -2328,14 +2327,14 @@ impl App {
             // Escape hides the GUI on the screen that has the pointer.
             let free = self.pause.is_none() && self.play_hud.state.level_complete.is_none();
             if k == KeyCode::Escape && !repeat && free {
-                // With Shift it is always Fio's own menu.
+                // With Shift it is Fio's own menu even then. A game's menu
+                // comes back by the row it has there (the owner, 2026-12-30:
+                // never both at once).
                 if self.mods.shift_key() {
                     self.open_pause();
                     return true;
                 }
-                // Hidden, a game's own menu comes back by Escape.
-                let alive = self.play_hud.state.death.is_none();
-                if self.gui_play.close() || (alive && self.gui_play.open()) {
+                if self.gui_play.close() {
                     return true;
                 }
             }
