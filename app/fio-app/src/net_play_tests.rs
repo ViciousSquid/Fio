@@ -567,6 +567,50 @@ fn a_world_that_differs_is_put_right() {
     assert_eq!(a.app.net.play.epoch, 2);
 }
 
+/// Loose things that lie elsewhere on the guest's machine are put right in the
+/// same match: nothing is begun anew, and nobody is put out.
+#[test]
+fn loose_things_out_of_place_are_put_right_in_the_same_match() {
+    let hall = hall();
+    let prop = |n: u32| {
+        format!(
+            r#",{{"type":"prop_physics","pos":[{},20,900],"properties":{{"id":"7d444840-9dc0-41d1-b245-5ffdce75{n:04x}","name":"P{n}","model_path":"m.obj","physics_enabled":true,"collision_size":[32,32,32],"mass":8}}}}"#,
+            n * 90
+        )
+    };
+    let props: String = (0..12).map(prop).collect();
+    let hall = format!("{}{props}]}}", hall.strip_suffix("]}").unwrap());
+    let (mut a, mut b) = two("play-loose", &[("Hall", &hall)], |p| p);
+    a.app.play_or_open();
+    let mut most = 0;
+    for round in 1..=5u64 {
+        frames_until("they lie still", &mut [&mut a, &mut b], |d| {
+            ran(d[0]) > round * 200 && ran(d[1]) > round * 200
+        });
+        let rows = &mut b.app.session.as_mut().unwrap().props.soma.rows;
+        assert_eq!(rows.position.len(), 12);
+        for r in round as usize..round as usize + 4 {
+            rows.position[r][2] += 40.0;
+            rows.velocity[r] = [50.0, 200.0, 0.0];
+            (rows.awake[r], rows.still[r]) = (true, 0.0);
+        }
+        b.app.net.play.digests.clear();
+        a.app.net.play.digests.clear();
+        most = round * 200 + 400;
+    }
+    assert!(a.said("they are put right"), "{}", warnings(&a));
+    frames_until("a while more", &mut [&mut a, &mut b], |d| ran(d[0]) > most);
+    [&mut a, &mut b]
+        .into_iter()
+        .for_each(|d| d.app.net.play.digests.clear());
+    frames_until("and more", &mut [&mut a, &mut b], |d| {
+        ran(d[0]) > most + 400
+    });
+    assert!(agree(&a, &b) >= 5);
+    assert_eq!(a.app.net.play.epoch, 1, "{}", warnings(&a));
+    assert!(b.app.playing());
+}
+
 /// Another map on the host's machine is another map for both, with what they
 /// carry; and what one of them alone would do to the world is not done.
 #[test]
@@ -825,7 +869,15 @@ fn bots_that_come_and_go_and_the_end_are_the_same_on_both() {
         d.app.keys.clear();
         (d.app.mouse, d.app.shot, d.app.slot) = ((0.0, 0.0), false, None);
     }
-    let menu = |a: &mut Desk, b: &mut Desk| {
+    // (From the pause menu: its first page is over the match. M closes it.)
+    let opens = |a: &mut Desk, b: &mut Desk| {
+        a.app.gui_play.open();
+        let to = ran(a) + 8;
+        while ran(a) < to {
+            frame(&mut [&mut *a, &mut *b]);
+        }
+    };
+    let closes = |a: &mut Desk, b: &mut Desk| {
         let m = || crate::game_input::Press::Key(KeyCode::KeyM);
         a.app.game_press(m(), false);
         let to = ran(a) + 4;
@@ -838,7 +890,7 @@ fn bots_that_come_and_go_and_the_end_are_the_same_on_both() {
             frame(&mut [&mut *a, &mut *b]);
         }
     };
-    menu(&mut a, &mut b);
+    opens(&mut a, &mut b);
     for (button, left) in [
         ("AddBot", 4),
         ("RemoveBot", 3),
@@ -850,14 +902,14 @@ fn bots_that_come_and_go_and_the_end_are_the_same_on_both() {
         assert_eq!([bots(&mut a), bots(&mut b)], [left; 2], "{button}");
     }
     // They fight on for a while, and then it is over.
-    menu(&mut a, &mut b);
+    closes(&mut a, &mut b);
     let on = ran(&a) + 300;
     plays_until(on, &mut a, &mut b, &mut hands);
     for d in [&mut a, &mut b] {
         d.app.keys.clear();
         (d.app.mouse, d.app.shot, d.app.slot) = ((0.0, 0.0), false, None);
     }
-    menu(&mut a, &mut b);
+    opens(&mut a, &mut b);
     clicks(&mut [&mut a, &mut b], "Exit", 0.5);
     one_moment(&mut a, &mut b);
     assert_eq!([bots(&mut a), bots(&mut b)], [0; 2]);
@@ -876,9 +928,16 @@ fn bots_that_come_and_go_and_the_end_are_the_same_on_both() {
 fn one_moment(a: &mut Desk, b: &mut Desk) {
     let end = Instant::now() + Duration::from_secs(20);
     let at = |d: &Desk| d.app.session.as_ref().unwrap().ticks;
+    let mut turns = 0;
     while at(a) != at(b) {
         assert!(Instant::now() < end, "{} {}", at(a), at(b));
-        frame(&mut [&mut *a, &mut *b]);
+        // (Who is behind goes on alone: both together may stay one tick apart
+        // for ever. Now and then both, for what was lost.)
+        turns += 1;
+        match at(b) < at(a) && turns % 100 != 0 {
+            true => frame(&mut [&mut *b]),
+            false => frame(&mut [&mut *a, &mut *b]),
+        }
     }
     let of = |d: &Desk| fio_sim::together::digest(d.app.session.as_ref().unwrap(), &d.app.ed.world);
     let apart = fio_sim::together::differs(&of(a), &of(b));

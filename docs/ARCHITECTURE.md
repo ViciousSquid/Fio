@@ -489,6 +489,23 @@ in the scene's table and `--bench-suite` milliseconds of work: neither is a
 frame that was presented. Terrain's Edit panel counts one terrain's chunks in view for
 whoever shapes it, on the CPU and not of a frame.
 
+## Matches over the network
+
+Every machine has the whole world and runs the same ticks (`fio-sim/src/together.rs`). What goes to and fro is what each
+player does. The host makes a **frame** of everybody's for each tick, and all machines run the frames in order, bots and
+monsters included. A match, and each new beginning in it, starts from one save of the host's, the host too.
+
+- **Loose things are told of besides** (`together_bodies.rs`). A frame also says how some of the host's moving bodies are
+  before its tick: place, turn, speed, spin, and whether they rest and on what. All machines, the host too, go on from
+  exactly those numbers. At most 6 bodies are in a frame, each again after 4 ticks at the earliest, whoever waited longest
+  first. One that comes to rest is told of once more. That is up to 23 KB/s for each guest, plus what is repeated, and
+  nothing where nothing moves. A line with 2.2 KB of frames still to come gets none until it has caught up.
+- **Worlds are compared** once a second by `digest`, in six parts. Where only `bodies` differ, the host tells of all its
+  bodies, one after the other, and the match goes on. Where anything else does, all begin again from the host's world; the
+  fourth time in three minutes the guest is out.
+- **What must hold:** a tick may ask for nothing that is this machine's own: not the clock, not whose eyes it is seen
+  through, not a file that the others may not have, not what another thread has done by now.
+
 ## Verification
 
 1. **Each crate's own tests**, in its `tests` folder and beside the code, with what is expected written in the test.

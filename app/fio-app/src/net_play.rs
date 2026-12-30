@@ -57,6 +57,8 @@ const SCOUTS: Duration = Duration::from_secs(20);
 /// Worlds that differ so often in so long do not go together.
 const MENDS: usize = 3;
 const MENDS_IN: Duration = Duration::from_secs(180);
+/// That loose things are put right is said so often at most.
+const BODIES_TOLD: Duration = Duration::from_secs(10);
 /// Ticks the host's world runs by itself first: what a map does as it starts
 /// is over then.
 const ALONE: u64 = 3;
@@ -171,6 +173,8 @@ pub(crate) struct NetPlay {
     own: SeatInput,
     view: Option<fio_sim::gui_runtime::ViewShape>,
     mended: Vec<Instant>,
+    /// When it was last said that a guest's loose things were put right.
+    bodies_told: Option<Instant>,
     /// As guest: the package that was open before.
     back: Option<Arc<PackageSession>>,
     /// What was open as the match ended, of which that is to take the place.
@@ -1312,7 +1316,12 @@ impl App {
             for (machine, packet) in inbox {
                 apart.extend(l.lead.hear(machine, &packet).flatten());
             }
-            apart.into_iter().for_each(|a| self.worlds_differ(&a));
+            for a in apart {
+                match fio_sim::together::bodies_alone(&a.parts) {
+                    true => self.bodies_differ(play, &a),
+                    false => self.worlds_differ(&a),
+                }
+            }
         } else if let Some(f) = self.net.play.follow() {
             let mut came = false;
             for (_, packet) in inbox {
@@ -1359,7 +1368,14 @@ impl App {
                     if i == 0 {
                         *own = does.goes_on();
                     }
-                    let frame = l.lead.make(&does);
+                    // (Those that move, as they are before this frame's
+                    // tick: none for a frame that others wait before.)
+                    let next = play.together.as_ref().is_some_and(|t| t.waiting() == 0);
+                    let bodies = match next && l.lead.roomy() {
+                        true => play.bodies_to_tell(&self.ed.world),
+                        false => Vec::new(),
+                    };
+                    let frame = l.lead.make_with(&does, bodies);
                     if let Some(t) = play.together.as_mut() {
                         t.push(frame);
                     }
@@ -1448,6 +1464,18 @@ impl App {
     fn net_quick(&self, to: Option<u8>, packet: Vec<u8>) {
         if let Some(net) = &self.net.net {
             net.act(Do::Quick(to, packet));
+        }
+    }
+
+    /// Nothing but some loose things is not the same at a guest's: they are
+    /// all told of, and nobody notices.
+    fn bodies_differ(&mut self, play: &mut PlaySession, a: &Apart) {
+        play.tell_all_bodies();
+        let told = &mut self.net.play.bodies_told;
+        if !told.is_some_and(|t| t.elapsed() < BODIES_TOLD) {
+            *told = Some(Instant::now());
+            let name = self.net.play.name_of(a.machine);
+            self.log("Info", format!("Networking: loose things were not where they are here at {name}'s at tick {}: they are put right", a.frame));
         }
     }
 

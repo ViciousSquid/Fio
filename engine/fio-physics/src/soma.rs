@@ -291,6 +291,7 @@ pub mod monsters;
 pub mod player;
 pub mod query;
 pub mod stow;
+pub mod told;
 
 /// Whether any row's flag is set: the whole column, with no way out at the
 /// first found, so that it is read many flags at a time (5,000 of them in

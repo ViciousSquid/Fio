@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, VecDeque};
 use fio_logic::pystr::py_str;
 use fio_sim::input::{Action, PlayerInput};
 use fio_sim::session::{Held, PlaySession, TICK_DT};
-use fio_sim::together::{digest, SeatInput};
+use fio_sim::together::{bodies_alone, differs, digest, SeatInput};
 use fio_sim::together_link::{Follow, Lead};
 use fio_world::World;
 
@@ -205,7 +205,7 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
     let mut hands = [Hand(0x1234_5678_9abc), Hand(0xfeed_beef_0042)];
     let mut luck = Hand(99);
     let (mut there, mut back) = (Air::default(), Air::default());
-    let mut compared = 0;
+    let (mut compared, mut most, mut bytes) = (0, 0, 0);
     guest.together.as_mut().unwrap().foresees = foresees;
     let mut felt = Felt::default();
     let (mut pieces, mut theirs) = (BTreeSet::new(), BTreeSet::new());
@@ -216,12 +216,18 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
         for packet in there.come(tick) {
             assert_eq!(lead.hear(9, &packet), Some(None), "apart at tick {tick}");
         }
-        let frame = lead.make(&hands[0].peaceful(tick, calm));
+        let bodies = match lead.roomy() {
+            true => host.bodies_to_tell(&hw),
+            false => Vec::new(),
+        };
+        most = most.max(bodies.len());
+        let frame = lead.make_with(&hands[0].peaceful(tick, calm), bodies);
         host.together.as_mut().unwrap().push(frame);
         assert_eq!(host.advance(&mut hw, TICK_DT * 1.0001, Held::default()), 1);
         lead.came_to(std::mem::take(&mut host.together.as_mut().unwrap().digests));
         burst(&hw, &mut pieces);
         for packet in lead.packets(9) {
+            bytes += packet.len();
             if luck.number() % 100 >= lost {
                 back.send(arrives(tick + far + luck.number() % (jitter + 1)), packet);
             }
@@ -298,7 +304,9 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
         (bodies[n][0] - from[0]).abs() + (bodies[n][2] - from[1]).abs() > 8.0
     });
     let (moved, bodies) = (moved.count(), bodies.len());
-    println!("{moved} of {bodies} loose things were moved");
+    let kb = bytes as f64 / 1000.0 / (ticks as f64 * TICK_DT);
+    println!("{moved} of {bodies} loose things were moved, at most {most} told of at once; {kb:.1} KB/s to the guest");
+    assert!(most > 0);
     assert!(bodies >= 30, "{bodies}");
     assert_eq!(pieces.is_empty(), calm, "something burst");
     assert_eq!(pieces, theirs, "pieces have one id on both machines");
@@ -412,6 +420,78 @@ fn a_player_leaves_on_every_machine() {
     // With no frame it stands still.
     assert_eq!(s.advance(&mut w, 1.0, Held::default()), 0);
     assert!(!s.unfinished());
+}
+
+/// Loose things that are somewhere else on one machine, however that came, are
+/// put right by the frames alone: those that move at once, those that lie
+/// still once the worlds were compared.
+#[test]
+fn loose_things_are_put_right() {
+    let (mut hw, mut host) = begin_on(level(true), 0);
+    let (mut gw, mut guest) = begin_on(level(true), 1);
+    let (mut lead, mut follow) = (Lead::new(1, &[None, Some(9)]), Follow::new(1));
+    let (mut luck, mut back) = (Hand(5), Air::default());
+    let push = |s: &mut PlaySession, row: usize, by: f64| {
+        let rows = &mut s.props.soma.rows;
+        rows.position[row][0] += by;
+        rows.velocity[row] = [by, 300.0, -by];
+        (rows.awake[row], rows.still[row]) = (true, 0.0);
+    };
+    let (mut apart, mut empty) = (0, 0);
+    for tick in 1..=1500u64 {
+        // One falls otherwise there as all fall; one that lies is thrown
+        // about there alone; and one is thrown about on both, not alike.
+        match tick {
+            20 => push(&mut guest, 25, 9.0),
+            500 => push(&mut guest, 3, 40.0),
+            800 => {
+                push(&mut host, 12, 30.0);
+                push(&mut guest, 12, -50.0);
+            }
+            _ => {}
+        }
+        if let Some(packet) = follow.packet(guest.together.as_ref().unwrap().ran) {
+            if let Some(a) = lead.hear(9, &packet).unwrap() {
+                assert!(bodies_alone(&a.parts), "{:?}", a.parts);
+                host.tell_all_bodies();
+                apart += 1;
+            }
+        }
+        let bodies = host.bodies_to_tell(&hw);
+        empty += u32::from(bodies.is_empty());
+        let frame = lead.make_with(&SeatInput::default(), bodies);
+        host.together.as_mut().unwrap().push(frame);
+        assert_eq!(host.advance(&mut hw, TICK_DT * 1.0001, Held::default()), 1);
+        lead.came_to(std::mem::take(&mut host.together.as_mut().unwrap().digests));
+        for packet in lead.packets(9) {
+            if luck.number() % 100 >= 20 {
+                back.send(tick + 1 + luck.number() % 4, packet);
+            }
+        }
+        for packet in back.come(tick) {
+            for f in follow.hear(&packet).expect("a packet of the host's") {
+                guest.together.as_mut().unwrap().push(f);
+            }
+        }
+        follow.does(&SeatInput::default());
+        guest.advance(&mut gw, TICK_DT, Held::default());
+        follow.came_to(std::mem::take(
+            &mut guest.together.as_mut().unwrap().digests,
+        ));
+        if tick == 700 || tick == 1400 {
+            // (A box that lies askew on another rocks for good, told of or not.)
+            assert!(host.props.soma.going().count() <= 2, "they lie still");
+        }
+    }
+    while guest.together.as_ref().unwrap().ran < 1500 {
+        for f in lead.packets(9).iter().flat_map(|p| follow.hear(p).unwrap()) {
+            guest.together.as_mut().unwrap().push(f);
+        }
+        guest.advance(&mut gw, TICK_DT, Held::default());
+    }
+    assert_eq!(differs(&digest(&host, &hw), &digest(&guest, &gw)), [""; 0]);
+    assert!(apart > 0 && apart < 6, "{apart}");
+    assert!(empty > 600, "nothing is told of what lies still: {empty}");
 }
 
 /// After a hiccup things are soon as quick as they were before it.

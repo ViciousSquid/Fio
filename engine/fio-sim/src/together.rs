@@ -20,6 +20,7 @@ use crate::gui_runtime::ViewShape;
 use crate::input::{Action, Actions, PlayerInput};
 use crate::players::MAX_PLAYERS;
 use crate::session::{PlaySession, TICK_DT};
+use crate::together_bodies::{Told, Turns, MOST_BODIES};
 
 /// Ticks from one comparison to the next.
 pub const COMPARED_EVERY: u64 = 60;
@@ -64,6 +65,8 @@ pub struct Frame {
     /// By place: how many of the inputs that player's machine sent are in it,
     /// and what they come to.
     pub seats: Vec<(u8, SeatInput)>,
+    /// How some of the host's bodies are before it, and so everybody's.
+    pub bodies: Vec<Told>,
 }
 
 /// Bytes being written.
@@ -350,6 +353,8 @@ impl Frame {
             out.byte(*used);
             seat.write(out);
         }
+        out.byte(self.bodies.len() as u8);
+        self.bodies.iter().for_each(|b| b.write(out));
     }
 
     pub fn read(from: &mut In) -> Option<Frame> {
@@ -359,6 +364,9 @@ impl Frame {
         }
         for _ in 0..from.count(MAX_PLAYERS)? {
             f.seats.push((from.byte()?, SeatInput::read(from)?));
+        }
+        for _ in 0..from.count(MOST_BODIES)? {
+            f.bodies.push(Told::read(from)?);
         }
         Some(f)
     }
@@ -463,6 +471,8 @@ pub struct Together {
     pub(crate) ahead: Ahead,
     /// What it all came to, with how many frames had been run then.
     pub digests: Vec<(u64, Digest)>,
+    /// The host's: which bodies are to be told of.
+    pub(crate) turns: Turns,
 }
 
 impl Together {
@@ -567,7 +577,11 @@ pub fn digest(s: &PlaySession, world: &World) -> Digest {
         players.add(p.id.into());
         players.add(p.arms.shots_left() as u64);
     }
-    for at in &world.things.pos {
+    for (r, at) in world.things.pos.iter().enumerate() {
+        // (Where a body is it is itself, and compared as one.)
+        if s.props.has_body(world.things.handle(r)) {
+            continue;
+        }
         at.to_array()
             .iter()
             .for_each(|v| things.add(v.to_bits().into()));
@@ -612,6 +626,12 @@ pub fn digest(s: &PlaySession, world: &World) -> Digest {
         }
     }
     all.map(Fold::end)
+}
+
+/// Whether nothing but where loose things are is not the same: the frames put
+/// that right (`crate::together_bodies`).
+pub fn bodies_alone(parts: &[&str]) -> bool {
+    parts == ["bodies"]
 }
 
 /// The parts in which two worlds are not one, by name; none: they are.
@@ -675,6 +695,10 @@ impl PlaySession {
             return false;
         };
         self.players.act_as(0);
+        self.take_bodies(world, &frame.bodies);
+        let Some(t) = self.together.as_mut() else {
+            return true;
+        };
         if t.ran.is_multiple_of(COMPARED_EVERY) {
             let came_to = (t.ran, digest(self, world));
             if let Some(t) = self.together.as_mut() {
@@ -798,6 +822,7 @@ mod tests {
         let f = Frame {
             gone: vec![2],
             seats: vec![(1, busy()), (0, SeatInput::default())],
+            ..Frame::default()
         };
         let mut out = Out::default();
         f.write(&mut out);
