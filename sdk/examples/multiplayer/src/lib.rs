@@ -998,6 +998,8 @@ impl Multiplayer {
             };
             fio.set_property(f.who, "team", of);
             fio.set_property(f.who, "careful_fire", "true");
+            // Whoever keeps to the shadows is seen late.
+            fio.set_property(f.who, "fooled_by_dark", "true");
             // The better, the more often by a rocket up to a ledge.
             let jumps = f.skill.rocket_jumps();
             fio.set_property(f.who, "rocket_jumps", jumps);
@@ -2671,7 +2673,8 @@ impl Multiplayer {
     }
 
     /// What the bots see and hear now: with no wall between, and to be seen
-    /// it has to be before them. `near` has who is about.
+    /// it has to be before them, and the nearer the darker it is where it
+    /// stands. `near` has who is about.
     fn sense(&mut self, fio: &Fio, bots: &[usize], here: &[usize]) {
         let who = |list: &[usize]| -> Vec<Object> {
             list.iter().map(|&i| self.fighters[i].who).collect()
@@ -2697,6 +2700,15 @@ impl Multiplayer {
             let (sin, cos) = faces[n];
             dx * sin + dz * cos >= VIEW * f64::from(far)
         };
+        // How far each is to be seen, asked when it matters.
+        let mut shows: Vec<Option<f32>> = vec![None; here.len()];
+        let mut shows = |to: usize| {
+            *shows[to].get_or_insert_with(|| {
+                let light = fio.value(all[to], "light");
+                let light = light.and_then(|l| l.trim().parse().ok()).unwrap_or(1.0);
+                (SIGHT * fio_mind::seen_in(light)) as f32
+            })
+        };
         let near = std::mem::take(&mut self.near);
         let mut noticed = Vec::new();
         for s in &near {
@@ -2707,7 +2719,8 @@ impl Multiplayer {
             let mind = &self.fighters[i].mind;
             let watched = mind.where_was(o, now, mind::KEEPS).is_some();
             let heard = s.distance < STEPS || shoots[s.to as usize];
-            if heard || watched || turned || sees(n, self.fighters[o].at, s.distance) {
+            let faces = watched || turned || sees(n, self.fighters[o].at, s.distance);
+            if heard || (faces && s.distance <= shows(s.to as usize)) {
                 noticed.push((i, o, self.fighters[o].floor()));
             }
         }
