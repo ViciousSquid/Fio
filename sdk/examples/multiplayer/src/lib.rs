@@ -543,6 +543,9 @@ struct Multiplayer {
     arenas: Vec<Arena>,
     /// The list of them is open, from so many on.
     listed: Option<usize>,
+    /// The page of the characters is a tab of the settings now, not the way
+    /// into a match.
+    picking: bool,
     // What a saved game keeps besides.
     phase: Phase,
     /// Ticks of the match so far, or since it was over.
@@ -1101,7 +1104,7 @@ impl Multiplayer {
 
     /// Teams, colours and how good they are, for as many bots as are to play.
     fn line_up(&mut self, fio: &Fio) {
-        let (teams, side) = (self.settings.teams(), self.settings.side);
+        let side = self.settings.side;
         let mut sizes = [0; 2];
         for f in self.fighters.iter_mut().filter(|f| !f.bot) {
             f.team = side;
@@ -1109,7 +1112,11 @@ impl Multiplayer {
         }
         let mut guards = [0; 2];
         let mut left = self.settings.bots;
-        for f in self.fighters.iter_mut().filter(|f| f.bot) {
+        for i in 0..self.fighters.len() {
+            let f = &mut self.fighters[i];
+            if !f.bot {
+                continue;
+            }
             f.out = left == 0;
             if f.out {
                 fio.input(f.who, "Disable", "");
@@ -1120,49 +1127,8 @@ impl Multiplayer {
             f.team = usize::from(sizes[1] < sizes[0]);
             sizes[f.team] += 1;
             guards[f.team] += 1;
-            f.guard = guards[f.team] % GUARDS == 0;
-            f.skill = match self.settings.skill {
-                Skill::Normal => {
-                    let own = fio.property(f.who, "skill").unwrap_or_default();
-                    Skill::of(&own).unwrap_or(Skill::Normal)
-                }
-                all => all,
-            };
-            // Each a side of its own, unless there are teams.
-            let of = match (teams, f.team == side) {
-                (false, _) => f.title.as_str(),
-                (true, true) => OURS,
-                (true, false) => THEIRS,
-            };
-            fio.set_property(f.who, "team", of);
-            fio.set_property(f.who, "careful_fire", "true");
-            // Whoever keeps to the shadows is seen late.
-            fio.set_property(f.who, "fooled_by_dark", "true");
-            // The better, the more often by a rocket up to a ledge.
-            let jumps = f.skill.rocket_jumps();
-            fio.set_property(f.who, "rocket_jumps", jumps);
-            let easy = self.settings.skill == Skill::Easy;
-            let every = f.skill.shoots_every() / if easy { HANDICAP } else { 1.0 };
-            fio.set_property(f.who, "shoots_every", &format!("{every:.2}"));
-            // They use a map's lifts as players do.
-            fio.set_property(f.who, "calls_lifts", "true");
-            fio.set_property(f.who, "moves_props", "true");
-            // Mixed, every other one of a side flies.
-            let mixed = self.settings.mixed && guards[f.team] % 2 == 1;
-            f.flies = self.settings.mode.flies() || mixed;
-            let angel = f.flies && fio.random() * ANGELS < 1.0;
-            let [kind, variant, wide, high] = BODIES[usize::from(f.flies) + usize::from(angel)];
-            for (key, value) in [
-                ("monster_type", kind),
-                ("sprite_width", wide),
-                ("sprite_height", high),
-                ("variant", variant),
-            ] {
-                fio.set_property(f.who, key, value);
-            }
-            if f.flies {
-                fio.set_property(f.who, "damage", MOUTH);
-            }
+            let of = guards[f.team];
+            self.make_ready(fio, i, of);
         }
         for i in 0..self.fighters.len() {
             if self.fighters[i].bot && !self.fighters[i].out {
@@ -1170,6 +1136,167 @@ impl Multiplayer {
             }
         }
         self.show_whom(fio);
+    }
+
+    /// Bot `i`, the `of`th of its side, as the rules have it.
+    fn make_ready(&mut self, fio: &Fio, i: usize, of: usize) {
+        let (teams, side) = (self.settings.teams(), self.settings.side);
+        let f = &mut self.fighters[i];
+        f.guard = of % GUARDS == 0;
+        f.skill = match self.settings.skill {
+            Skill::Normal => {
+                let own = fio.property(f.who, "skill").unwrap_or_default();
+                Skill::of(&own).unwrap_or(Skill::Normal)
+            }
+            all => all,
+        };
+        // Each a side of its own, unless there are teams.
+        let whose = match (teams, f.team == side) {
+            (false, _) => f.title.as_str(),
+            (true, true) => OURS,
+            (true, false) => THEIRS,
+        };
+        fio.set_property(f.who, "team", whose);
+        fio.set_property(f.who, "careful_fire", "true");
+        // Whoever keeps to the shadows is seen late.
+        fio.set_property(f.who, "fooled_by_dark", "true");
+        // The better, the more often by a rocket up to a ledge.
+        let jumps = f.skill.rocket_jumps();
+        fio.set_property(f.who, "rocket_jumps", jumps);
+        let easy = self.settings.skill == Skill::Easy;
+        let every = f.skill.shoots_every() / if easy { HANDICAP } else { 1.0 };
+        fio.set_property(f.who, "shoots_every", &format!("{every:.2}"));
+        // They use a map's lifts as players do.
+        fio.set_property(f.who, "calls_lifts", "true");
+        fio.set_property(f.who, "moves_props", "true");
+        // Mixed, every other one of a side flies.
+        let mixed = self.settings.mixed && of % 2 == 1;
+        f.flies = self.settings.mode.flies() || mixed;
+        let angel = f.flies && fio.random() * ANGELS < 1.0;
+        let [kind, variant, wide, high] = BODIES[usize::from(f.flies) + usize::from(angel)];
+        for (key, value) in [
+            ("monster_type", kind),
+            ("sprite_width", wide),
+            ("sprite_height", high),
+            ("variant", variant),
+        ] {
+            fio.set_property(f.who, key, value);
+        }
+        if f.flies {
+            fio.set_property(f.who, "damage", MOUTH);
+        }
+    }
+
+    /// How many bots play, or would.
+    fn bots_in(&self) -> usize {
+        match self.phase {
+            Phase::Fighting | Phase::Counting => {
+                self.fighters.iter().filter(|f| f.bot && !f.out).count()
+            }
+            _ => self.settings.bots,
+        }
+    }
+
+    /// One bot more, on the side that has fewer, or one fewer, of the side
+    /// that has more. The match goes on, and the next has as many.
+    fn change_bots(&mut self, fio: &Fio, more: bool) {
+        let mut sizes = [0; 2];
+        for f in self.fighters.iter().filter(|f| !f.out) {
+            sizes[f.team] += 1;
+        }
+        let playing = matches!(self.phase, Phase::Fighting | Phase::Counting);
+        let is = |f: &Fighter| f.bot && f.out == more;
+        let there = self.fighters.iter().filter(|f| f.bot).count();
+        let now = self.bots_in();
+        if if more { now >= there } else { now == 0 } {
+            return;
+        }
+        if playing && more {
+            let Some(i) = self.fighters.iter().position(is) else {
+                return;
+            };
+            let team = usize::from(sizes[1] < sizes[0]);
+            let f = &mut self.fighters[i];
+            (f.out, f.team) = (false, team);
+            (f.frags, f.deaths, f.captures, f.round) = (0, 0, 0, (0, 0));
+            let of = self
+                .fighters
+                .iter()
+                .filter(|f| f.bot && !f.out && f.team == team)
+                .count();
+            self.make_ready(fio, i, of);
+            self.pace(fio, i);
+            fio.input(self.fighters[i].who, "Enable", "");
+            self.bring_back(fio, i);
+            if self.phase == Phase::Counting {
+                self.hold(fio, i);
+            }
+            self.tell(fio, format!("{} has joined", self.fighters[i].title));
+        } else if playing {
+            let larger = self
+                .settings
+                .teams()
+                .then(|| usize::from(sizes[1] > sizes[0]));
+            let last = |team: Option<usize>| {
+                self.fighters
+                    .iter()
+                    .rposition(|f| is(f) && team.is_none_or(|t| f.team == t))
+            };
+            let Some(i) = last(larger).or_else(|| last(None)) else {
+                return;
+            };
+            self.calm(fio, i);
+            self.settle(fio, i);
+            self.leave(fio, i);
+            fio.input(self.fighters[i].who, "Disable", "");
+            fio.input(self.fighters[i].who, "Hide", "");
+            self.tell(fio, format!("{} has left", self.fighters[i].title));
+        }
+        let now = if more { now + 1 } else { now - 1 };
+        (self.settings.bots, self.chosen.bots) = (now, now);
+        self.show_whom(fio);
+        self.show_scores(fio);
+        self.show_status(fio);
+    }
+
+    /// The match is given up: the arena is as before the first, with the menu
+    /// over it.
+    fn quit_match(&mut self, fio: &Fio) {
+        for &camera in &self.ends {
+            fio.input(camera, "EndView", "");
+        }
+        (self.phase, self.ticks, self.going) = (Phase::Waiting, 0, None);
+        self.watch(fio, false);
+        for i in 0..self.fighters.len() {
+            self.calm(fio, i);
+            self.settle(fio, i);
+            let f = &mut self.fighters[i];
+            (f.frags, f.deaths, f.captures, f.round) = (0, 0, 0, (0, 0));
+            if f.bot {
+                (f.out, f.away, f.safe) = (true, None, 0);
+            } else if !f.out {
+                self.bring_back(fio, i);
+                let id = &self.fighters[i].id;
+                fio.command(&format!("take {id} all"));
+                fio.command(&format!("speed {id} 1"));
+            }
+        }
+        self.flags.iter_mut().for_each(|f| f.at = At::Home);
+        self.line_up_none(fio);
+        for state in self.told {
+            fio.input(state, "ClearAll", "");
+        }
+        self.music(fio, false);
+        self.calls.clear();
+        self.feed.clear();
+        self.quiet = 0;
+        self.look_at_scores(fio, None, false);
+        self.show(fio, BOARD, false);
+        self.show(fio, CLOCK, false);
+        // (`chosen` is still what was played: START has it all again.)
+        fio.input(self.screens[MENU], "SetGuiPage", "Start");
+        self.show_all(fio);
+        self.show(fio, MENU, true);
     }
 
     /// Each second: a bot that only looks about for somebody may walk a
@@ -1658,6 +1785,11 @@ impl Multiplayer {
             .collect();
         let spot = spots::choose(&spots, team, &others, fio.random());
         let safe = ticks(self.settings.protection);
+        if !self.fighters[i].bot {
+            // (Chosen while it was in the match: `restyle`.)
+            self.settings.looks = self.chosen.looks;
+            self.settings.colours = self.chosen.colours;
+        }
         let flies = self.is_flyer(i);
         let f = &mut self.fighters[i];
         (f.away, f.safe, f.arms, f.wants) = (None, safe, 0, Want::Fight);
@@ -2442,13 +2574,39 @@ impl Multiplayer {
     fn show_start(&self, fio: &Fio) {
         let menu = self.screens[MENU];
         let on = self.phase != Phase::Waiting;
-        for element in ["Resume", "Restart", "LeaveMatch", "Now"] {
+        for element in [
+            "Resume",
+            "Restart",
+            "AddBot",
+            "RemoveBot",
+            "MatchSettings",
+            "Exit",
+            "Now",
+        ] {
             let input = if on { "ShowElement" } else { "HideElement" };
             fio.input(menu, input, element);
         }
+        // (Only one who plays alone can watch.)
+        let watch = on && fio.find("player").len() < 2;
+        let input = if watch { "ShowElement" } else { "HideElement" };
+        fio.input(menu, input, "Spectate");
+        let text = if self.watching { "PLAY" } else { "SPECTATE" };
+        self.write(fio, MENU, "Spectate", text);
         let places = match on {
-            true => ["Host,100,448,520,96", "Join,366,560,254,76"],
-            false => ["Host,100,380,520,140", "Join,100,556,520,140"],
+            true => [
+                "Host,100,410,520,68",
+                if watch {
+                    "Restart,366,566,254,68"
+                } else {
+                    "Restart,100,566,520,68"
+                },
+                "Join,366,644,254,68",
+            ],
+            false => [
+                "Host,100,380,520,140",
+                "Restart,366,566,254,68",
+                "Join,100,556,520,140",
+            ],
         };
         for place in places {
             fio.input(menu, "MoveElement", place);
@@ -2456,7 +2614,11 @@ impl Multiplayer {
         self.write(fio, MENU, "Host", if on { "NEW MATCH" } else { "START" });
         let arena = self.arenas.get(self.settings.arena);
         let arena = arena.map_or("This map", |a| &a.title);
-        let now = format!("{arena}   {}", self.settings.mode.title());
+        let bots = match self.bots_in() {
+            1 => "1 bot".into(),
+            n => format!("{n} bots"),
+        };
+        let now = format!("{arena}   {}   {bots}", self.settings.mode.title());
         self.write(fio, MENU, "Now", &now.to_uppercase());
     }
 
@@ -2511,7 +2673,34 @@ impl Multiplayer {
             whose = format!("Player {}: {whose}", self.whose + 1);
         }
         self.write(fio, MENU, "Whose", &whose);
+        for (elements, on) in [
+            ("CharacterStep1 CharacterLine1 CharacterStep2 CharacterLine2 CharacterTitle Play CharacterBack", !self.picking),
+            (
+                "CharacterDone CharacterSettings TabCharacterSettings TabCharacterSound TabCharacterGame \
+                 TabCharacterCharacter",
+                self.picking,
+            ),
+        ] {
+            let input = if on { "ShowElement" } else { "HideElement" };
+            for element in elements.split_whitespace() {
+                fio.input(menu, input, element);
+            }
+        }
+        let me = self
+            .fighters
+            .iter()
+            .position(|f| !f.bot && f.place() == self.whose);
+        // (Another way to move is not for the middle of a life.)
+        let later = self.picking
+            && self.phase != Phase::Waiting
+            && me.is_some_and(|i| {
+                let who = Self::character(chosen, self.whose, look, None).to_lowercase();
+                let flies = chosen.mode.flies()
+                    || ["flyer", "angel"].iter().any(|kind| who.starts_with(kind));
+                flies != self.is_flyer(i)
+            });
         let hint = match names[look].0 {
+            _ if later => "You are this fighter from when you come back next.",
             "Flyer" | "Angel" => "Look where you want to go. Space up, C down. Touch to bite.",
             _ => "",
         };
@@ -2587,8 +2776,35 @@ impl Multiplayer {
                 self.chosen.arena = self.settings.arena;
                 return self.begin_match(fio);
             }
+            "AddBot" | "RemoveBot" => {
+                self.change_bots(fio, button == "AddBot");
+                self.show_menu(fio);
+                return self.light(fio, "Now");
+            }
+            "Spectate" => {
+                // (There is to be a fight to see.)
+                while !self.watching && self.bots_in() < FIGHT {
+                    let had = self.bots_in();
+                    self.change_bots(fio, true);
+                    if self.bots_in() == had {
+                        break;
+                    }
+                }
+                self.watch(fio, !self.watching);
+                self.show_menu(fio);
+                return self.show(fio, MENU, false);
+            }
+            "Exit" => return self.quit_match(fio),
             "Other" => self.whose = 1 - self.whose,
-            "Next" | "NextLocal" | "NextInternet" => self.whose = 0,
+            "Next" | "NextLocal" | "NextInternet" => (self.whose, self.picking) = (0, false),
+            tab if tab.starts_with("Tab") && tab.ends_with("Character") => {
+                (self.whose, self.picking) = (0, true);
+                if self.phase != Phase::Waiting {
+                    // (Of those who play here now, whatever the next match is.)
+                    self.chosen.mode = self.settings.mode;
+                    self.chosen.side = self.settings.side;
+                }
+            }
             "Watch" => {
                 self.show(fio, MENU, false);
                 // (There is to be a fight to see.)
@@ -2612,6 +2828,7 @@ impl Multiplayer {
             if let Some(k) = Self::kind(self.chosen.cast(), look) {
                 self.chosen.colours[k][self.whose] = n.clamp(1, COLOURS.len()) - 1;
             }
+            self.restyle(fio);
             return self.show_menu(fio);
         }
         if let Some(n) = button
@@ -2619,6 +2836,7 @@ impl Multiplayer {
             .and_then(|n| n.parse::<usize>().ok())
         {
             self.chosen.choose_look(self.whose, n.max(1) - 1);
+            self.restyle(fio);
             return self.show_menu(fio);
         }
         for end in ["Less", "More"] {
@@ -2634,6 +2852,28 @@ impl Multiplayer {
             }
         }
         self.show_menu(fio);
+    }
+
+    /// Who the players chose to be in a match that goes on: at once, or, who
+    /// is to fly now or no more, from when they are next brought back.
+    fn restyle(&mut self, fio: &Fio) {
+        if !self.picking || self.phase == Phase::Waiting {
+            return;
+        }
+        let me = self
+            .fighters
+            .iter()
+            .position(|f| !f.bot && f.place() == self.whose);
+        let Some(i) = me else { return };
+        let was = self.settings.clone();
+        let flew = self.is_flyer(i);
+        self.settings.looks = self.chosen.looks;
+        self.settings.colours = self.chosen.colours;
+        if self.is_flyer(i) == flew {
+            self.dress(fio, i);
+        } else {
+            self.settings = was;
+        }
     }
 
     /// What was just changed is green for a while.
@@ -3798,6 +4038,10 @@ impl Game for Multiplayer {
             // The menu lies over the line that says how things are.
             "OnGuiShown" | "OnGuiHidden" if source == self.screens[MENU] => {
                 self.menu = output == "OnGuiShown";
+                if !self.menu {
+                    // (It opens at its first page again.)
+                    fio.input(self.screens[MENU], "SetGuiPage", "Start");
+                }
                 match self.apart() {
                     true => self.keep_screens(fio),
                     false => self.show(fio, STATUS, !self.menu),

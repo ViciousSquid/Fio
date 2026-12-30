@@ -746,6 +746,78 @@ fn a_match_is_set_up_in_the_menu() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Over a match the menu has a bot more and one fewer at once, spectating,
+/// the settings with their tabs, and the way back to where it began.
+#[test]
+fn the_menu_over_a_match_changes_bots_and_ends_it() {
+    let _one = one_package();
+    let dir = folder("multiplayer-over");
+    let mut a = package(&dir, "courtyard", &[("menu", "no"), ("bots", "3"), ("mode", "teams")]);
+    run(&mut a, 5 * SECOND);
+    let bots = |a: &mut App| rows(a).iter().filter(|r| r.bot && !r.out).count();
+    let teams = |a: &mut App| {
+        let all = rows(a);
+        [0, 1].map(|t| all.iter().filter(|r| !r.out && r.team == t).count())
+    };
+    let up = |a: &mut App, element: &str| on_screen(a, "Menu", element);
+    let open = |a: &mut App| {
+        command(a, "fire Menu GuiOn");
+        run(a, 3);
+    };
+    assert_eq!(bots(&mut a), 3);
+    open(&mut a);
+    press(&mut a, "AddBot");
+    press(&mut a, "AddBot");
+    run(&mut a, 5);
+    assert_eq!((bots(&mut a), teams(&mut a)), (5, [3, 3]));
+    assert!(up(&mut a, "Now").unwrap().ends_with("5 BOTS"));
+    for left in [4, 3, 2, 1, 0, 0] {
+        press(&mut a, "RemoveBot");
+        run(&mut a, 2);
+        assert_eq!(bots(&mut a), left);
+        let [one, two] = teams(&mut a);
+        assert!(one.abs_diff(two) < 2, "{one} and {two}");
+    }
+    // To watch there is to be a fight; and it goes on where it was.
+    press(&mut a, "Spectate");
+    run(&mut a, 5);
+    assert_eq!((bots(&mut a), up(&mut a, "Resume")), (2, None));
+    assert!(row(&mut a, "You").out);
+    open(&mut a);
+    assert_eq!(up(&mut a, "Spectate").as_deref(), Some("PLAY"));
+    press(&mut a, "Spectate");
+    run(&mut a, 5);
+    assert!(!row(&mut a, "You").out);
+    // Settings, and who one is, in the match.
+    open(&mut a);
+    press(&mut a, "MatchSettings");
+    for tab in ["TabSettingsSound", "TabSoundGame", "TabGameCharacter"] {
+        press(&mut a, tab);
+    }
+    let was = character(&a, "character");
+    assert_eq!((up(&mut a, "Play"), up(&mut a, "CharacterBack")), (None, None));
+    press(&mut a, "Look3");
+    run(&mut a, 2);
+    assert_ne!(character(&a, "character"), was);
+    press(&mut a, "CharacterDone");
+    assert!(up(&mut a, "Resume").is_some());
+    // The end of it: nobody plays, and it can begin again.
+    press(&mut a, "Exit");
+    run(&mut a, 5);
+    assert_eq!(up(&mut a, "Host").as_deref(), Some("START"));
+    assert_eq!((up(&mut a, "Exit"), up(&mut a, "AddBot"), bots(&mut a)), (None, None, 0));
+    run(&mut a, 3 * SECOND);
+    assert_eq!(bots(&mut a), 0);
+    press(&mut a, "Host");
+    press(&mut a, "Next");
+    assert!(up(&mut a, "Play").is_some() && up(&mut a, "CharacterDone").is_none());
+    press(&mut a, "Play");
+    run(&mut a, 5 * SECOND);
+    assert_eq!(bots(&mut a), 2);
+    assert!(rows(&mut a).iter().filter(|r| !r.out).count() == 3);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The cog's page changes the player's own settings, by the player's own
 /// press; the game, and the console, press its buttons in vain.
 #[test]
@@ -759,18 +831,25 @@ fn the_settings_page_is_the_player_s_alone() {
     let shown = |a: &mut App| {
         a.take_options();
         run(a, 2);
-        ["Quality", "Music", "Sound", "Shadows", "Fullscreen"]
-            .map(|e| on_screen(a, "Menu", e).unwrap())
+        // (On two of its tabs.)
+        ["Quality", "Music", "Sound", "Shadows", "Fullscreen"].map(|e| {
+            let tab = if ["Music", "Sound"].contains(&e) { "Sound" } else { "Settings" };
+            command(a, &format!("fire Menu SetGuiPage {tab}"));
+            run(a, 2);
+            on_screen(a, "Menu", e).unwrap()
+        })
     };
     a.choose_quality(Some(fio_app::quality::Quality::Low));
     assert_eq!(shown(&mut a), ["Low", "100 %", "100 %", "On", "On"]);
     press(&mut a, "QualityMore");
+    press(&mut a, "ShadowsMore");
+    press(&mut a, "TabSettingsSound");
     press_at(&mut a, "MusicSlider", 0.88);
     press_at(&mut a, "SoundSlider", 0.0);
-    press(&mut a, "ShadowsMore");
     assert!(!a.ui.settings.prefs.female_announcer);
     press(&mut a, "AnnouncerMore");
-    shown(&mut a);
+    a.take_options();
+    run(&mut a, 2);
     assert_eq!(on_screen(&mut a, "Menu", "Announcer").as_deref(), Some("Female"));
     assert!(a.ui.settings.prefs.female_announcer);
     assert_eq!(shown(&mut a), ["Medium", "90 %", "0 %", "Off", "On"]);
@@ -781,8 +860,9 @@ fn the_settings_page_is_the_player_s_alone() {
     }
     run(&mut a, 5);
     assert_eq!(shown(&mut a), ["Medium", "90 %", "0 %", "Off", "On"]);
+    press(&mut a, "TabSettingsSound");
     assert_eq!(along(&mut a, "MusicSlider"), Some(0.9));
-    press(&mut a, "SettingsBack");
+    press(&mut a, "SoundBack");
     assert_eq!(on_screen(&mut a, "Menu", "Host").as_deref(), Some("START"));
     std::fs::remove_dir_all(dir).unwrap();
 }

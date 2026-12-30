@@ -34,7 +34,7 @@ CTF Fortress is for Flying CTF alone: it is in the list when that is the **MODE*
 | **Tab** | The scores, while held |
 | **R** | Begin the match again |
 | **V** | Spectate, and come back |
-| **Escape** | Fio's pause menu. Its **Multiplayer** button opens the match's menu: resume, a new match, restart |
+| **Escape** | Fio's pause menu. Its **Multiplayer** button opens the match's menu: **Add bot** and **Remove bot** at once, **Spectate**, **Settings** with the tabs Video, Sound, Game and Character, a new match, restart, and **Exit** back to the first screen |
 | **M** | The match page, to change the match |
 
 Over a network **R** and **M** are the host's, and nobody spectates.

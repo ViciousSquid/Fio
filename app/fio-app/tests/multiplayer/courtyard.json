@@ -1434,6 +1434,30 @@
        "page": "Settings"
       },
       {
+       "type": "image",
+       "name": "FrameSound",
+       "rect": [
+        0,
+        0,
+        1600,
+        900
+       ],
+       "image": "multiplayer/frame.png",
+       "page": "Sound"
+      },
+      {
+       "type": "image",
+       "name": "FrameGame",
+       "rect": [
+        0,
+        0,
+        1600,
+        900
+       ],
+       "image": "multiplayer/frame.png",
+       "page": "Game"
+      },
+      {
        "type": "text",
        "name": "Now",
        "rect": [
@@ -1461,11 +1485,11 @@
         100,
         332,
         520,
-        100
+        68
        ],
        "text": "RESUME",
        "font": "VT323",
-       "size": 84,
+       "size": 78,
        "align": "center",
        "visible": false,
        "fill": [
@@ -1489,10 +1513,10 @@
        "type": "button",
        "name": "Restart",
        "rect": [
-        100,
-        560,
+        366,
+        566,
         254,
-        76
+        68
        ],
        "text": "RESTART",
        "font": "VT323",
@@ -1518,19 +1542,17 @@
       },
       {
        "type": "button",
-       "name": "LeaveMatch",
+       "name": "AddBot",
        "rect": [
         100,
-        652,
-        520,
-        64
+        488,
+        254,
+        68
        ],
-       "text": "SAVE OR LEAVE",
+       "text": "ADD BOT",
        "font": "VT323",
-       "size": 38,
+       "size": 44,
        "align": "center",
-       "option": "pause",
-       "visible": false,
        "fill": [
         43,
         28,
@@ -1546,6 +1568,132 @@
         205,
         150
        ],
+       "visible": false,
+       "page": "Start"
+      },
+      {
+       "type": "button",
+       "name": "RemoveBot",
+       "rect": [
+        366,
+        488,
+        254,
+        68
+       ],
+       "text": "REMOVE BOT",
+       "font": "VT323",
+       "size": 44,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "visible": false,
+       "page": "Start"
+      },
+      {
+       "type": "button",
+       "name": "Spectate",
+       "rect": [
+        100,
+        566,
+        254,
+        68
+       ],
+       "text": "SPECTATE",
+       "font": "VT323",
+       "size": 44,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "visible": false,
+       "page": "Start"
+      },
+      {
+       "type": "button",
+       "name": "MatchSettings",
+       "rect": [
+        100,
+        644,
+        254,
+        68
+       ],
+       "text": "SETTINGS",
+       "font": "VT323",
+       "size": 44,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "visible": false,
+       "goto": "Settings",
+       "page": "Start"
+      },
+      {
+       "type": "button",
+       "name": "Exit",
+       "rect": [
+        100,
+        722,
+        520,
+        68
+       ],
+       "text": "EXIT",
+       "font": "VT323",
+       "size": 44,
+       "align": "center",
+       "fill": [
+        96,
+        24,
+        14
+       ],
+       "border": [
+        190,
+        70,
+        40
+       ],
+       "colour": [
+        255,
+        220,
+        200
+       ],
+       "visible": false,
        "page": "Start"
       },
       {
@@ -1794,12 +1942,12 @@
       },
       {
        "type": "text",
-       "name": "PlateLeft",
+       "name": "PlateWide",
        "rect": [
         84,
-        156,
-        696,
-        580
+        176,
+        1432,
+        560
        ],
        "text": "",
        "font": "VT323",
@@ -1816,15 +1964,65 @@
         8
        ],
        "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "PlateSound",
+       "rect": [
+        84,
+        176,
+        1432,
+        560
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 8,
+       "colour": [
+        255,
+        225,
+        190
+       ],
+       "align": "center",
+       "fill": [
+        14,
+        11,
+        8
+       ],
+       "page": "Sound"
+      },
+      {
+       "type": "text",
+       "name": "PlateLeft",
+       "rect": [
+        84,
+        176,
+        696,
+        560
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 8,
+       "colour": [
+        255,
+        225,
+        190
+       ],
+       "align": "center",
+       "fill": [
+        14,
+        11,
+        8
+       ],
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "PlateRight",
        "rect": [
         824,
-        156,
+        176,
         696,
-        580
+        560
        ],
        "text": "",
        "font": "VT323",
@@ -1840,40 +2038,20 @@
         11,
         8
        ],
-       "page": "Settings"
-      },
-      {
-       "type": "text",
-       "name": "VideoLabel",
-       "rect": [
-        100,
-        166,
-        600,
-        44
-       ],
-       "text": "VIDEO",
-       "font": "VT323",
-       "size": 40,
-       "colour": [
-        240,
-        150,
-        60
-       ],
-       "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "QualityLabel",
        "rect": [
-        100,
-        216,
-        270,
-        48
+        300,
+        366,
+        440,
+        64
        ],
-       "text": "QUALITY",
+       "text": "RENDER QUALITY",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         240,
         150,
@@ -1886,14 +2064,14 @@
        "type": "button",
        "name": "QualityLess",
        "rect": [
-        376,
-        216,
-        56,
-        48
+        800,
+        366,
+        72,
+        64
        ],
        "text": "<",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "quality less",
        "fill": [
@@ -1917,14 +2095,14 @@
        "type": "text",
        "name": "Quality",
        "rect": [
-        436,
-        216,
-        264,
-        48
+        880,
+        366,
+        340,
+        64
        ],
        "text": "{options.quality}",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         255,
         225,
@@ -1937,14 +2115,14 @@
        "type": "button",
        "name": "QualityMore",
        "rect": [
-        704,
-        216,
-        56,
-        48
+        1228,
+        366,
+        72,
+        64
        ],
        "text": ">",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "quality more",
        "fill": [
@@ -1968,14 +2146,14 @@
        "type": "text",
        "name": "ResolutionLabel",
        "rect": [
-        100,
-        272,
+        300,
         270,
-        48
+        440,
+        64
        ],
        "text": "RESOLUTION",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         240,
         150,
@@ -1988,14 +2166,14 @@
        "type": "button",
        "name": "ResolutionLess",
        "rect": [
-        376,
-        272,
-        56,
-        48
+        800,
+        270,
+        72,
+        64
        ],
        "text": "<",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "resolution less",
        "fill": [
@@ -2019,14 +2197,14 @@
        "type": "text",
        "name": "Resolution",
        "rect": [
-        436,
-        272,
-        264,
-        48
+        880,
+        270,
+        340,
+        64
        ],
        "text": "{options.resolution}",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         255,
         225,
@@ -2039,14 +2217,14 @@
        "type": "button",
        "name": "ResolutionMore",
        "rect": [
-        704,
-        272,
-        56,
-        48
+        1228,
+        270,
+        72,
+        64
        ],
        "text": ">",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "resolution more",
        "fill": [
@@ -2070,14 +2248,14 @@
        "type": "text",
        "name": "FullscreenLabel",
        "rect": [
-        100,
-        328,
-        270,
-        48
+        300,
+        462,
+        440,
+        64
        ],
        "text": "FULLSCREEN",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         240,
         150,
@@ -2090,14 +2268,14 @@
        "type": "button",
        "name": "FullscreenLess",
        "rect": [
-        376,
-        328,
-        56,
-        48
+        800,
+        462,
+        72,
+        64
        ],
        "text": "<",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "fullscreen less",
        "fill": [
@@ -2121,14 +2299,14 @@
        "type": "text",
        "name": "Fullscreen",
        "rect": [
-        436,
-        328,
-        264,
-        48
+        880,
+        462,
+        340,
+        64
        ],
        "text": "{options.fullscreen}",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         255,
         225,
@@ -2141,14 +2319,14 @@
        "type": "button",
        "name": "FullscreenMore",
        "rect": [
-        704,
-        328,
-        56,
-        48
+        1228,
+        462,
+        72,
+        64
        ],
        "text": ">",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "fullscreen more",
        "fill": [
@@ -2172,14 +2350,14 @@
        "type": "text",
        "name": "ShadowsLabel",
        "rect": [
-        100,
-        384,
-        270,
-        48
+        300,
+        558,
+        440,
+        64
        ],
        "text": "DYNAMIC SHADOWS",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         240,
         150,
@@ -2192,14 +2370,14 @@
        "type": "button",
        "name": "ShadowsLess",
        "rect": [
-        376,
-        384,
-        56,
-        48
+        800,
+        558,
+        72,
+        64
        ],
        "text": "<",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "shadows less",
        "fill": [
@@ -2223,14 +2401,14 @@
        "type": "text",
        "name": "Shadows",
        "rect": [
-        436,
-        384,
-        264,
-        48
+        880,
+        558,
+        340,
+        64
        ],
        "text": "{options.shadows}",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         255,
         225,
@@ -2243,14 +2421,14 @@
        "type": "button",
        "name": "ShadowsMore",
        "rect": [
-        704,
-        384,
-        56,
-        48
+        1228,
+        558,
+        72,
+        64
        ],
        "text": ">",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "shadows more",
        "fill": [
@@ -2272,52 +2450,32 @@
       },
       {
        "type": "text",
-       "name": "SoundTitle",
-       "rect": [
-        100,
-        458,
-        600,
-        44
-       ],
-       "text": "SOUND",
-       "font": "VT323",
-       "size": 40,
-       "colour": [
-        240,
-        150,
-        60
-       ],
-       "align": "left",
-       "page": "Settings"
-      },
-      {
-       "type": "text",
        "name": "MusicLabel",
        "rect": [
-        100,
-        508,
+        300,
         270,
-        48
+        440,
+        64
        ],
        "text": "MUSIC",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "bar",
        "name": "MusicSlider",
        "rect": [
-        376,
-        515,
-        290,
-        34
+        800,
+        282,
+        390,
+        40
        ],
        "text": "{options.music}",
        "full": "100",
@@ -2347,56 +2505,56 @@
        "dragged": true,
        "step": 5,
        "option": "music",
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "text",
        "name": "Music",
        "rect": [
-        676,
-        508,
-        84,
-        48
+        1200,
+        270,
+        100,
+        64
        ],
        "text": "{options.music}",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         255,
         225,
         190
        ],
        "align": "right",
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "text",
        "name": "SoundLabel",
        "rect": [
-        100,
-        564,
-        270,
-        48
+        300,
+        366,
+        440,
+        64
        ],
        "text": "EFFECTS",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "bar",
        "name": "SoundSlider",
        "rect": [
-        376,
-        571,
-        290,
-        34
+        800,
+        378,
+        390,
+        40
        ],
        "text": "{options.sound}",
        "full": "100",
@@ -2426,60 +2584,60 @@
        "dragged": true,
        "step": 5,
        "option": "sound",
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "text",
        "name": "Sound",
        "rect": [
-        676,
-        564,
-        84,
-        48
+        1200,
+        366,
+        100,
+        64
        ],
        "text": "{options.sound}",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         255,
         225,
         190
        ],
        "align": "right",
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "text",
        "name": "AnnouncerLabel",
        "rect": [
-        100,
-        620,
-        270,
-        48
+        300,
+        462,
+        440,
+        64
        ],
        "text": "ANNOUNCER",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "button",
        "name": "AnnouncerLess",
        "rect": [
-        376,
-        620,
-        56,
-        48
+        800,
+        462,
+        72,
+        64
        ],
        "text": "<",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "announcer less",
        "fill": [
@@ -2497,40 +2655,40 @@
         205,
         150
        ],
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "text",
        "name": "Announcer",
        "rect": [
-        436,
-        620,
-        264,
-        48
+        880,
+        462,
+        340,
+        64
        ],
        "text": "{options.announcer}",
        "font": "VT323",
-       "size": 34,
+       "size": 46,
        "colour": [
         255,
         225,
         190
        ],
        "align": "center",
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "button",
        "name": "AnnouncerMore",
        "rect": [
-        704,
-        620,
-        56,
-        48
+        1228,
+        462,
+        72,
+        64
        ],
        "text": ">",
        "font": "VT323",
-       "size": 38,
+       "size": 46,
        "align": "center",
        "option": "announcer more",
        "fill": [
@@ -2548,60 +2706,60 @@
         205,
         150
        ],
-       "page": "Settings"
+       "page": "Sound"
       },
       {
        "type": "text",
        "name": "PlayLabel",
        "rect": [
-        840,
-        166,
+        116,
+        190,
         600,
-        44
+        48
        ],
-       "text": "GAME",
+       "text": "PLAY",
        "font": "VT323",
-       "size": 40,
+       "size": 44,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "GoreLabel",
        "rect": [
-        840,
-        216,
-        270,
-        48
+        116,
+        252,
+        280,
+        56
        ],
        "text": "GORE",
        "font": "VT323",
-       "size": 34,
+       "size": 38,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "button",
        "name": "GoreLess",
        "rect": [
-        1116,
-        216,
-        56,
-        48
+        400,
+        252,
+        60,
+        56
        ],
        "text": "<",
        "font": "VT323",
-       "size": 38,
+       "size": 40,
        "align": "center",
        "option": "gore less",
        "fill": [
@@ -2619,40 +2777,40 @@
         205,
         150
        ],
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Gore",
        "rect": [
-        1176,
-        216,
-        264,
-        48
+        464,
+        252,
+        232,
+        56
        ],
        "text": "{options.gore}",
        "font": "VT323",
-       "size": 34,
+       "size": 38,
        "colour": [
         255,
         225,
         190
        ],
        "align": "center",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "button",
        "name": "GoreMore",
        "rect": [
-        1444,
-        216,
-        56,
-        48
+        700,
+        252,
+        60,
+        56
        ],
        "text": ">",
        "font": "VT323",
-       "size": 38,
+       "size": 40,
        "align": "center",
        "option": "gore more",
        "fill": [
@@ -2670,40 +2828,40 @@
         205,
         150
        ],
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "CorpsesLabel",
        "rect": [
-        840,
-        272,
-        270,
-        48
+        116,
+        332,
+        280,
+        56
        ],
        "text": "CORPSES REMAIN",
        "font": "VT323",
-       "size": 34,
+       "size": 38,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "button",
        "name": "CorpsesLess",
        "rect": [
-        1116,
-        272,
-        56,
-        48
+        400,
+        332,
+        60,
+        56
        ],
        "text": "<",
        "font": "VT323",
-       "size": 38,
+       "size": 40,
        "align": "center",
        "option": "corpses less",
        "fill": [
@@ -2721,40 +2879,40 @@
         205,
         150
        ],
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Corpses",
        "rect": [
-        1176,
-        272,
-        264,
-        48
+        464,
+        332,
+        232,
+        56
        ],
        "text": "{options.corpses}",
        "font": "VT323",
-       "size": 34,
+       "size": 38,
        "colour": [
         255,
         225,
         190
        ],
        "align": "center",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "button",
        "name": "CorpsesMore",
        "rect": [
-        1444,
-        272,
-        56,
-        48
+        700,
+        332,
+        60,
+        56
        ],
        "text": ">",
        "font": "VT323",
-       "size": 38,
+       "size": 40,
        "align": "center",
        "option": "corpses more",
        "fill": [
@@ -2772,36 +2930,36 @@
         205,
         150
        ],
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "MouseLabel",
        "rect": [
-        840,
-        328,
-        270,
-        48
+        116,
+        412,
+        280,
+        56
        ],
        "text": "MOUSE SPEED",
        "font": "VT323",
-       "size": 34,
+       "size": 38,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "bar",
        "name": "MouseSlider",
        "rect": [
-        1116,
-        335,
-        290,
-        34
+        400,
+        420,
+        260,
+        40
        ],
        "text": "{options.mouse}",
        "full": "200",
@@ -2831,60 +2989,60 @@
        "dragged": true,
        "step": 10,
        "option": "mouse",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Mouse",
        "rect": [
-        1416,
-        328,
-        84,
-        48
+        668,
+        412,
+        92,
+        56
        ],
        "text": "{options.mouse}",
        "font": "VT323",
-       "size": 34,
+       "size": 38,
        "colour": [
         255,
         225,
         190
        ],
        "align": "right",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "InvertLabel",
        "rect": [
-        840,
-        384,
-        270,
-        48
+        116,
+        492,
+        280,
+        56
        ],
        "text": "INVERT MOUSE",
        "font": "VT323",
-       "size": 34,
+       "size": 38,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "button",
        "name": "InvertLess",
        "rect": [
-        1116,
-        384,
-        56,
-        48
+        400,
+        492,
+        60,
+        56
        ],
        "text": "<",
        "font": "VT323",
-       "size": 38,
+       "size": 40,
        "align": "center",
        "option": "invert less",
        "fill": [
@@ -2902,40 +3060,40 @@
         205,
         150
        ],
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Invert",
        "rect": [
-        1176,
-        384,
-        264,
-        48
+        464,
+        492,
+        232,
+        56
        ],
        "text": "{options.invert}",
        "font": "VT323",
-       "size": 34,
+       "size": 38,
        "colour": [
         255,
         225,
         190
        ],
        "align": "center",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "button",
        "name": "InvertMore",
        "rect": [
-        1444,
-        384,
-        56,
-        48
+        700,
+        492,
+        60,
+        56
        ],
        "text": ">",
        "font": "VT323",
-       "size": 38,
+       "size": 40,
        "align": "center",
        "option": "invert more",
        "fill": [
@@ -2953,347 +3111,347 @@
         205,
         150
        ],
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "KeysLabel",
        "rect": [
         840,
-        458,
+        190,
         600,
-        44
+        48
        ],
        "text": "CONTROLS",
        "font": "VT323",
-       "size": 40,
+       "size": 44,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key1Label",
        "rect": [
         840,
-        508,
-        210,
-        40
+        252,
+        220,
+        56
        ],
        "text": "MOVE",
        "font": "VT323",
-       "size": 28,
+       "size": 30,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key1",
        "rect": [
-        1054,
-        508,
-        110,
-        40
+        1064,
+        252,
+        120,
+        56
        ],
        "text": "W A S D",
        "font": "VT323",
-       "size": 30,
+       "size": 34,
        "colour": [
         255,
         225,
         190
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key2Label",
        "rect": [
         840,
-        552,
-        210,
-        40
+        332,
+        220,
+        56
        ],
        "text": "JUMP, FLY UP",
        "font": "VT323",
-       "size": 28,
+       "size": 30,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key2",
        "rect": [
-        1054,
-        552,
-        110,
-        40
+        1064,
+        332,
+        120,
+        56
        ],
        "text": "SPACE",
        "font": "VT323",
-       "size": 30,
+       "size": 34,
        "colour": [
         255,
         225,
         190
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key3Label",
        "rect": [
         840,
-        596,
-        210,
-        40
+        412,
+        220,
+        56
        ],
        "text": "CROUCH, FLY DOWN",
        "font": "VT323",
-       "size": 28,
+       "size": 30,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key3",
        "rect": [
-        1054,
-        596,
-        110,
-        40
+        1064,
+        412,
+        120,
+        56
        ],
        "text": "C",
        "font": "VT323",
-       "size": 30,
+       "size": 34,
        "colour": [
         255,
         225,
         190
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key4Label",
        "rect": [
         840,
-        640,
-        210,
-        40
+        492,
+        220,
+        56
        ],
        "text": "WALK",
        "font": "VT323",
-       "size": 28,
+       "size": 30,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key4",
        "rect": [
-        1054,
-        640,
-        110,
-        40
+        1064,
+        492,
+        120,
+        56
        ],
        "text": "SHIFT",
        "font": "VT323",
-       "size": 30,
+       "size": 34,
        "colour": [
         255,
         225,
         190
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key5Label",
        "rect": [
         1190,
-        508,
-        210,
-        40
+        252,
+        220,
+        56
        ],
        "text": "WEAPONS",
        "font": "VT323",
-       "size": 28,
+       "size": 30,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key5",
        "rect": [
-        1340,
-        508,
-        110,
-        40
+        1360,
+        252,
+        120,
+        56
        ],
        "text": "1 2 3",
        "font": "VT323",
-       "size": 30,
+       "size": 34,
        "colour": [
         255,
         225,
         190
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key6Label",
        "rect": [
         1190,
-        552,
-        210,
-        40
+        332,
+        220,
+        56
        ],
        "text": "SCORES",
        "font": "VT323",
-       "size": 28,
+       "size": 30,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key6",
        "rect": [
-        1340,
-        552,
-        110,
-        40
+        1360,
+        332,
+        120,
+        56
        ],
        "text": "TAB",
        "font": "VT323",
-       "size": 30,
+       "size": 34,
        "colour": [
         255,
         225,
         190
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key7Label",
        "rect": [
         1190,
-        596,
-        210,
-        40
+        412,
+        220,
+        56
        ],
        "text": "SPECTATE",
        "font": "VT323",
-       "size": 28,
+       "size": 30,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key7",
        "rect": [
-        1340,
-        596,
-        110,
-        40
+        1360,
+        412,
+        120,
+        56
        ],
        "text": "V",
        "font": "VT323",
-       "size": 30,
+       "size": 34,
        "colour": [
         255,
         225,
         190
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key8Label",
        "rect": [
         1190,
-        640,
-        210,
-        40
+        492,
+        220,
+        56
        ],
        "text": "RESTART",
        "font": "VT323",
-       "size": 28,
+       "size": 30,
        "colour": [
         240,
         150,
         60
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "text",
        "name": "Key8",
        "rect": [
-        1340,
-        640,
-        110,
-        40
+        1360,
+        492,
+        120,
+        56
        ],
        "text": "R",
        "font": "VT323",
-       "size": 30,
+       "size": 34,
        "colour": [
         255,
         225,
         190
        ],
        "align": "left",
-       "page": "Settings"
+       "page": "Game"
       },
       {
        "type": "image",
@@ -6312,7 +6470,7 @@
        "rect": [
         100,
         96,
-        890,
+        300,
         52
        ],
        "text": "SETTINGS",
@@ -6325,6 +6483,567 @@
        ],
        "align": "left",
        "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "SoundTitle2",
+       "rect": [
+        100,
+        96,
+        300,
+        52
+       ],
+       "text": "SETTINGS",
+       "font": "VT323",
+       "size": 56,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "left",
+       "page": "Sound"
+      },
+      {
+       "type": "text",
+       "name": "GameTitle2",
+       "rect": [
+        100,
+        96,
+        300,
+        52
+       ],
+       "text": "SETTINGS",
+       "font": "VT323",
+       "size": 56,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "left",
+       "page": "Game"
+      },
+      {
+       "type": "text",
+       "name": "CharacterSettings",
+       "rect": [
+        100,
+        96,
+        300,
+        52
+       ],
+       "text": "SETTINGS",
+       "font": "VT323",
+       "size": 56,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "left",
+       "page": "Character",
+       "visible": false
+      },
+      {
+       "type": "button",
+       "name": "TabSettingsSettings",
+       "rect": [
+        420,
+        92,
+        260,
+        60
+       ],
+       "text": "VIDEO",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        255,
+        138,
+        20
+       ],
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "goto": "Settings",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "TabSettingsSound",
+       "rect": [
+        690,
+        92,
+        260,
+        60
+       ],
+       "text": "SOUND",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Sound",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "TabSettingsGame",
+       "rect": [
+        960,
+        92,
+        260,
+        60
+       ],
+       "text": "GAME",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Game",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "TabSettingsCharacter",
+       "rect": [
+        1230,
+        92,
+        260,
+        60
+       ],
+       "text": "CHARACTER",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Character",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "TabSoundSettings",
+       "rect": [
+        420,
+        92,
+        260,
+        60
+       ],
+       "text": "VIDEO",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Settings",
+       "page": "Sound"
+      },
+      {
+       "type": "button",
+       "name": "TabSoundSound",
+       "rect": [
+        690,
+        92,
+        260,
+        60
+       ],
+       "text": "SOUND",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        255,
+        138,
+        20
+       ],
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "goto": "Sound",
+       "page": "Sound"
+      },
+      {
+       "type": "button",
+       "name": "TabSoundGame",
+       "rect": [
+        960,
+        92,
+        260,
+        60
+       ],
+       "text": "GAME",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Game",
+       "page": "Sound"
+      },
+      {
+       "type": "button",
+       "name": "TabSoundCharacter",
+       "rect": [
+        1230,
+        92,
+        260,
+        60
+       ],
+       "text": "CHARACTER",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Character",
+       "page": "Sound"
+      },
+      {
+       "type": "button",
+       "name": "TabGameSettings",
+       "rect": [
+        420,
+        92,
+        260,
+        60
+       ],
+       "text": "VIDEO",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Settings",
+       "page": "Game"
+      },
+      {
+       "type": "button",
+       "name": "TabGameSound",
+       "rect": [
+        690,
+        92,
+        260,
+        60
+       ],
+       "text": "SOUND",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Sound",
+       "page": "Game"
+      },
+      {
+       "type": "button",
+       "name": "TabGameGame",
+       "rect": [
+        960,
+        92,
+        260,
+        60
+       ],
+       "text": "GAME",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        255,
+        138,
+        20
+       ],
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "goto": "Game",
+       "page": "Game"
+      },
+      {
+       "type": "button",
+       "name": "TabGameCharacter",
+       "rect": [
+        1230,
+        92,
+        260,
+        60
+       ],
+       "text": "CHARACTER",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Character",
+       "page": "Game"
+      },
+      {
+       "type": "button",
+       "name": "TabCharacterSettings",
+       "rect": [
+        420,
+        92,
+        260,
+        60
+       ],
+       "text": "VIDEO",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Settings",
+       "visible": false,
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "TabCharacterSound",
+       "rect": [
+        690,
+        92,
+        260,
+        60
+       ],
+       "text": "SOUND",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Sound",
+       "visible": false,
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "TabCharacterGame",
+       "rect": [
+        960,
+        92,
+        260,
+        60
+       ],
+       "text": "GAME",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "goto": "Game",
+       "visible": false,
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "TabCharacterCharacter",
+       "rect": [
+        1230,
+        92,
+        260,
+        60
+       ],
+       "text": "CHARACTER",
+       "font": "VT323",
+       "size": 40,
+       "align": "center",
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        255,
+        138,
+        20
+       ],
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "goto": "Character",
+       "visible": false,
+       "page": "Character"
       },
       {
        "type": "button",
@@ -6387,6 +7106,100 @@
        "align": "center",
        "goto": "Start",
        "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "SoundBack",
+       "rect": [
+        100,
+        752,
+        200,
+        76
+       ],
+       "text": "BACK",
+       "font": "VT323",
+       "size": 42,
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "align": "center",
+       "goto": "Start",
+       "page": "Sound"
+      },
+      {
+       "type": "button",
+       "name": "GameBack",
+       "rect": [
+        100,
+        752,
+        200,
+        76
+       ],
+       "text": "BACK",
+       "font": "VT323",
+       "size": 42,
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "align": "center",
+       "goto": "Start",
+       "page": "Game"
+      },
+      {
+       "type": "button",
+       "name": "CharacterDone",
+       "rect": [
+        100,
+        752,
+        200,
+        76
+       ],
+       "text": "BACK",
+       "font": "VT323",
+       "size": 42,
+       "colour": [
+        255,
+        205,
+        150
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        150,
+        78,
+        18
+       ],
+       "align": "center",
+       "goto": "Start",
+       "page": "Character",
+       "visible": false
       }
      ],
      "screen_anchor": "fill",
@@ -6399,7 +7212,9 @@
       "Start",
       "Match",
       "Character",
-      "Settings"
+      "Settings",
+      "Sound",
+      "Game"
      ],
      "page": "Start",
      "background": "maps/courtyard"
