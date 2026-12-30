@@ -788,3 +788,37 @@ fn furniture_is_what_stays_where_it_is() {
     scene.furnish(all.clone());
     assert!(!scene.stands([200.0, 0.0, 0.0], 64.0, 96.0, 18.0));
 }
+
+/// Posts in a hall that its look takes for passed, going in strides and to
+/// the side as it likes, and its steps do not get by. It stood there for good,
+/// for the same look found the same again; now it goes round by the nodes. A
+/// load in the middle of it changes nothing.
+#[test]
+fn what_looks_clear_and_is_not_is_left_alone() {
+    // Each: where it starts, and the posts (x, z, wide, long, high).
+    let halls = [
+        (-8.0, [[132.0, -128.0, 36.0, 64.0, 256.0], [220.0, 128.0, 48.0, 56.0, 256.0], [100.0, -172.0, 72.0, 152.0, 256.0]]),
+        (4.0, [[268.0, -192.0, 76.0, 36.0, 256.0], [280.0, -96.0, 52.0, 92.0, 256.0], [228.0, -152.0, 28.0, 160.0, 40.0]]),
+        (-16.0, [[132.0, 180.0, 52.0, 52.0, 256.0], [196.0, 8.0, 72.0, 136.0, 256.0], [136.0, 120.0, 52.0, 136.0, 24.0]]),
+    ];
+    let nodes = [[-40.0, 0.0, 0.0], [-40.0, 0.0, -400.0], [500.0, 0.0, -400.0], [600.0, 0.0, 0.0]];
+    let nav = mesh(&nodes, &[0, 1, 2].map(|i| (i, i + 1, LinkKind::Walk, "")));
+    let to = r#","non_hostile":true,"walk_to":"600 0 0""#;
+    for (z, posts) in halls {
+        let mut walls = vec![
+            brush("n", [60.0, 0.0, 200.0], [400.0, 256.0, 210.0], ""),
+            brush("s", [60.0, 0.0, -210.0], [400.0, 256.0, -200.0], ""),
+        ];
+        for (k, [x, z, wide, long, high]) in posts.into_iter().enumerate() {
+            walls.push(brush(&format!("p{k}"), [x, 0.0, z], [x + wide, high, z + long], ""));
+        }
+        let mut w = world(FAR, &walls, &[person("m", [0.0, 0.0, z], to)]);
+        let mut s = play(&mut w, Some(&nav));
+        run(&mut s, &mut w, 8.0);
+        let ways = s.monsters.ai.save_ways(&w);
+        s.monsters.ai.restore_ways(&w, &ways);
+        assert_eq!(s.monsters.ai.save_ways(&w), ways);
+        run(&mut s, &mut w, 52.0);
+        assert!(near(feet(&w, "m"), [600.0, 0.0, 0.0], 40.0), "{z}: {:?}", feet(&w, "m"));
+    }
+}

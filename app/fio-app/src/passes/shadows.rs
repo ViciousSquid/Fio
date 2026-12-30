@@ -24,6 +24,7 @@
 
 use super::{LampCaster, ScenePass, Stage, Sync, View};
 use fio_app::drawn::{Begin as _, Draw as _};
+use fio_app::graphics::{Graphics, Knob};
 use fio_app::shadow_maps::{
     self as sm, CasterKey, CasterPool, Drawn, Picked, PictureCorner, ShadowLight, SlotOwners,
     Spans, SHADOW_SLOTS,
@@ -151,6 +152,9 @@ pub struct Shadows {
     /// Where the player stands to what each portal of this picture shows
     /// (`portal_views::plan`), set with `eye`.
     pub through: Vec<[f64; 3]>,
+    /// What the player's view shows, and its matrix: the lamps that reach
+    /// into it go before all others where there are more than may cast.
+    pub frame: Option<(fio_app::in_view::Seen, [f32; 16])>,
     /// Bumped when the array is made again: the light group must be too.
     pub bind_version: u64,
     /// Faces drawn by the last `prepare` (Debug, tests).
@@ -438,7 +442,10 @@ impl Shadows {
         // Fewer layers than eight lamps' maps take: the nearest have them.
         let most = card.shadows as usize;
         let mut picked = sm::Picked::default();
-        picked.set_budget(most);
+        // (Settings' own number from the first: `set_limits` comes only with a
+        // change of them.)
+        let asked = Graphics::default().get(Knob::ShadowLamps);
+        picked.set_budget(most.min(asked as usize));
         Shadows {
             device: wgpu::Device::clone(device),
             queue: queue.clone(),
@@ -495,6 +502,7 @@ impl Shadows {
             bind_version: 0,
             eye: [0.0; 3],
             through: Vec::new(),
+            frame: None,
             lit: [None; SHADOW_SLOTS],
             faces_drawn_last: 0,
             sun: None,
@@ -1177,8 +1185,9 @@ impl Shadows {
         // is: each its own would take the others' maps and have them drawn
         // again, and the others take them back, every frame. The nearest to
         // the player, or to where the player stands to what a portal shows;
-        // with fewer lamps than there could be, to the player alone. (A
-        // reflection probe's picture is made once and kept: its own.)
+        // with fewer lamps than there could be (Settings: two), those in the
+        // player's own view first. (A reflection probe's picture is made once
+        // and kept: its own.)
         let cam = match view.probe {
             true => view.cam.pos.map(f64::from),
             false => self.eye,
@@ -1191,7 +1200,12 @@ impl Shadows {
             seen_by = vec![view.cam.pos.map(f64::from)];
         }
         let of = self.lights_version * 2 + u64::from(view.own_sun);
-        self.picked.update_by(&lights, of, &seen_by);
+        match &self.frame {
+            Some((frame, m)) if !view.probe && self.picked.held_back() => {
+                self.picked.update_in(&lights, of, cam, (frame, m));
+            }
+            _ => self.picked.update_by(&lights, of, &seen_by),
+        }
         let mut picked = self.picked.lights.clone();
         let (default_size, limit) = (self.default_size, self.size_limit.min(self.widest));
         // A lamp whose light ends far from the player has a smaller map: by

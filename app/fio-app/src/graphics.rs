@@ -204,7 +204,7 @@ rows! {
         ],
         // (Two is the most there is: the owner, 2026-12-28.)
         auto: [1.0, 2.0, 2.0, 2.0],
-        tip: "How many lamps cast shadows at once, the nearest first: two at most, beside the sun. The others still give light, through walls.\n\
+        tip: "How many lamps cast shadows at once, those in the picture first and of them the nearest: two at most, beside the sun. The others still give light, through walls.\n\
               Every lamp costs its picture's memory, and time whenever something in its light moves.",
     }
     Water {

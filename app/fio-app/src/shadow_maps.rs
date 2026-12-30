@@ -11,8 +11,10 @@
 //! (`CLASS_SHADOW_CASTER`) and `entity_table._light_shadow_filter`.
 //!
 //! * A light casts shadows when it is lit (`state`) and `casts_shadows`;
-//!   up to [`MAX_SHADOW_LIGHTS`] get a map, the ones nearest the camera
-//!   when more are in play. A light keeps its slot while it keeps a map.
+//!   up to [`MAX_SHADOW_LIGHTS`] get a map (two, as Settings has it: the
+//!   owner), when more are in play those whose light reaches into the frame
+//!   before all others, and of them the nearest ([`Picked::update_in`]). A
+//!   light keeps its slot while it keeps a map.
 //! * A map is drawn again only when its signature changes: the light's
 //!   place, reach and map size, and the casters in its reach with their
 //!   geometry (a brush's derived mesh, a model's shape). Only the cube faces
@@ -478,6 +480,8 @@ pub struct Picked {
     budget: usize,
     /// The lights' version, where the eyes were and how far each may go.
     from: Option<(u64, Vec<[f64; 3]>, f64)>,
+    /// The lights' version and the view [`Picked::update_in`] looked at last.
+    view: Option<(u64, [u32; 16])>,
     /// Lights measured by the last call (tests).
     pub looked: usize,
 }
@@ -488,6 +492,7 @@ impl Default for Picked {
             lights: Vec::new(),
             budget: MAX_SHADOW_LIGHTS,
             from: None,
+            view: None,
             looked: 0,
         }
     }
@@ -497,7 +502,7 @@ impl Picked {
     /// The lamps that may cast shadows at once: 1 to [`MAX_SHADOW_LIGHTS`].
     pub fn set_budget(&mut self, budget: usize) {
         self.budget = budget.clamp(1, MAX_SHADOW_LIGHTS);
-        self.from = None;
+        (self.from, self.view) = (None, None);
     }
 
     /// Whether a user has fewer lamps cast shadows than Fio can.
@@ -508,6 +513,51 @@ impl Picked {
     /// Bring them up to date with `lights` (of `version`) seen from `camera`.
     pub fn update(&mut self, lights: &[ShadowLight], version: u64, camera: [f64; 3]) {
         self.update_by(lights, version, &[camera]);
+    }
+
+    /// [`Self::update`] for what `frame` shows, which `eye` looks at: the
+    /// lights that reach into it go first, the nearest before the rest, and
+    /// what they leave of the budget goes to the nearest of the others (a
+    /// mirror or a portal may show those). So a lamp behind the player never
+    /// has the map of one in the picture (the owner, 2026-12-30). A light
+    /// that has a map is in the frame a little longer than one that has none:
+    /// at its very edge they would take each other's every other frame.
+    pub fn update_in(
+        &mut self,
+        lights: &[ShadowLight],
+        version: u64,
+        eye: [f64; 3],
+        (frame, matrix): (&crate::in_view::Seen, &[f32; 16]),
+    ) {
+        if lights.len() <= self.budget {
+            self.view = None;
+            return self.update_by(lights, version, &[eye]);
+        }
+        self.looked = 0;
+        let view = Some((version, matrix.map(f32::to_bits)));
+        if self.view == view {
+            return;
+        }
+        fio_prof::tally::rows(lights.len());
+        self.looked = lights.len();
+        let mut order: Vec<(bool, f64, usize)> = lights
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let held = self.lights.iter().any(|p| p.key == l.key);
+                let wide = if held { 1.1 } else { 1.0 };
+                let out = !frame.meets_ball(l.pos.map(f64::from), f64::from(l.far()) * wide);
+                (out, nearest2(l, &[eye]), i)
+            })
+            .collect();
+        order.sort_by(|a, b| {
+            (a.0.cmp(&b.0))
+                .then(a.1.total_cmp(&b.1))
+                .then(a.2.cmp(&b.2))
+        });
+        let first = order.iter().take(self.budget);
+        self.lights = first.map(|(.., i)| lights[*i]).collect();
+        (self.view, self.from) = (view, None);
     }
 
     /// [`Self::update`] for a picture seen by `eyes` ([`pick_by`]).
@@ -1805,6 +1855,55 @@ mod tests {
         assert_eq!(keys(&mut p, 0), [11], "one at least");
         assert_eq!(keys(&mut p, 99).len(), MAX_SHADOW_LIGHTS);
         assert!(!p.held_back());
+    }
+
+    /// The lamps in the picture have the maps, however near the ones behind
+    /// the player are; what they leave goes to the nearest of the rest.
+    #[test]
+    fn lamps_in_the_frame_go_first() {
+        let at = |k: u32, x: f32, z: f32| ShadowLight {
+            pos: [x, 0.0, z],
+            radius: 100.0,
+            ..light(k, 0.0)
+        };
+        // Looking along -Z: 1 and 2 behind, 3 to 5 before the eye.
+        let lamps = [
+            at(1, 0.0, 200.0),
+            at(2, 20.0, 250.0),
+            at(3, 0.0, -900.0),
+            at(4, 50.0, -600.0),
+            at(5, -50.0, -1200.0),
+        ];
+        // (90 degrees up and across; `way` -1: about face.)
+        let look = |way: f32| {
+            let (near, far) = (0.1, 4096.0);
+            let z = way * far / (near - far);
+            let m = [
+                [way, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, z, -way],
+                [0.0, 0.0, near * far / (near - far), 0.0],
+            ];
+            let m: [f32; 16] = std::array::from_fn(|i| m[i / 4][i % 4]);
+            (crate::in_view::Seen::new(&m, [0.0; 3], far), m)
+        };
+        let mut p = Picked::default();
+        p.set_budget(2);
+        let mut keys = |lamps: &[ShadowLight], way: f32| {
+            let (frame, m) = look(way);
+            p.update_in(lamps, 1, [0.0; 3], (&frame, &m));
+            (p.lights.iter().map(|l| l.key).collect::<Vec<_>>(), p.looked)
+        };
+        assert_eq!(keys(&lamps, 1.0), (vec![4, 3], 5));
+        assert_eq!(
+            keys(&lamps, 1.0),
+            (vec![4, 3], 0),
+            "a still frame looks at none"
+        );
+        assert_eq!(keys(&lamps, -1.0), (vec![1, 2], 5));
+        // One in the frame: the nearest of the others has the second.
+        assert_eq!(keys(&lamps[..3], 1.0).0, [3, 1]);
+        assert_eq!(keys(&lamps[..2], 1.0).0, [1, 2], "all there are");
     }
 
     /// The lights kept while the camera goes about are those a fresh look
