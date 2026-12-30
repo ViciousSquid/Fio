@@ -726,9 +726,9 @@ fn clicks(all: &mut [&mut Desk], name: &str, along: f64) {
     let ticks = |all: &mut [&mut Desk], n: u64| {
         frames(all, 1);
         let (epoch, until) = (all[0].app.net.play.epoch, ran(all[0]) + n - 1);
-        while ran(all[0]) < until && all[0].app.net.play.epoch == epoch {
-            frames(all, 1);
-        }
+        frames_until(name, all, |d| {
+            ran(d[0]) >= until || d[0].app.net.play.epoch != epoch
+        });
     };
     ticks(all, 3);
     all[0].app.shot = true;
@@ -872,23 +872,14 @@ fn bots_that_come_and_go_and_the_end_are_the_same_on_both() {
     // (From the pause menu: its first page is over the match. M closes it.)
     let opens = |a: &mut Desk, b: &mut Desk| {
         a.app.gui_play.open();
-        let to = ran(a) + 8;
-        while ran(a) < to {
-            frame(&mut [&mut *a, &mut *b]);
-        }
+        goes_on(a, b, 8);
     };
     let closes = |a: &mut Desk, b: &mut Desk| {
         let m = || crate::game_input::Press::Key(KeyCode::KeyM);
         a.app.game_press(m(), false);
-        let to = ran(a) + 4;
-        while ran(a) < to {
-            frame(&mut [&mut *a, &mut *b]);
-        }
+        goes_on(a, b, 4);
         a.app.game_release(m());
-        let to = ran(a) + 4;
-        while ran(a) < to {
-            frame(&mut [&mut *a, &mut *b]);
-        }
+        goes_on(a, b, 4);
     };
     opens(&mut a, &mut b);
     for (button, left) in [
@@ -921,6 +912,12 @@ fn bots_that_come_and_go_and_the_end_are_the_same_on_both() {
     for d in [a, b] {
         std::fs::remove_dir_all(&d.root).unwrap();
     }
+}
+
+/// So many ticks more of the first's.
+fn goes_on(a: &mut Desk, b: &mut Desk, ticks: u64) {
+    let to = ran(a) + ticks;
+    frames_until("some ticks more", &mut [a, b], |d| ran(d[0]) >= to);
 }
 
 /// Go on until both have run the same ticks: they are one world then, and
