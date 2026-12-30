@@ -1,17 +1,3 @@
-out=$1; J=$PWD/.github/draw/job/files; 
-cat $J/pics.rs >> app/fio-app/src/multiplayer_tests.rs
-cargo test --release -p fio-app --bin fio-app --no-run > "$out/build.txt" 2>&1 || { grep -E "^(.\[[0-9;]*m)*error" -A14 "$out/build.txt" | head -120; exit 1; }
-bin=$(grep -ao 'release/deps/fio_app-[0-9a-f]*' "$out/build.txt" | tail -1); bin="$CARGO_TARGET_DIR/$bin"
-t() { n=$1; k=$2; shift 2; env "$@" FILM_OUT="$out/$n" "$bin" --exact multiplayer_tests::$k --ignored --nocapture > "$out/$n.txt" 2>&1; echo "$n exit $?"; grep -aE "FILM|panick" -A2 "$out/$n.txt" | tail -40; }
-a=$(date +%s)
-R="West corridor=-853,70,-690;Office west=-459,70,560"; E="West corridor=-909,125,-944;Office west=-515,125,310"
-t cost pics_shadows_cost FILM_MAP=DM_Retro "FILM_LAMPS=$R" "FILM_EYES=$E"
-sysctl -n machdep.cpu.brand_string
-t shadow_tunnel pics_shadows FILM_MAP=CTF_Tunnel "FILM_LAMPS=Blue platform=2100,118,-1400;Furnace=-1560,100,680;Shed=305,100,1630;Shaft=130,100,-1000" &
-t health pics_film FILM_TAG=health FILM_FILE=$J/health.json FILM_FREE=1 "FILM_AT=190,410,152,0,-8;250,430,-20,30,-14;250,430,-150,31,-12" FILM_TICKS=300 &
-t cross pics_cams FILM_MAP=crossfire FILM_MODE=flags FILM_BOTS=8 FILM_CAMS=$J/cross.txt &
-t tunnel pics_cams FILM_MAP=CTF_Tunnel FILM_MODE=flags FILM_BOTS=8 FILM_CAMS=$J/tunnel.txt &
-t fan pics_cams FILM_MAP=DM_Fan FILM_MODE=free FILM_BOTS=8 FILM_CAMS=$J/fan.txt &
-wait
-"$bin" forms > "$out/forms.txt" 2>&1; echo "forms exit $?"; tail -4 "$out/forms.txt"
-echo "all in $(( $(date +%s) - a )) s"; du -sh "$out"
+o=$1; cp .github/draw/job/files/path.txt $RUNNER_TEMP/fly_path.txt; unzip -qo packages/CTF_Hexagon.fiopak -d .; cargo build --release -p fio-app 2>&1 | tail -1; app="$CARGO_TARGET_DIR/release/fio-app"; p=$RUNNER_TEMP/fly; mkdir -p $p "$o/f"; a=(); i=10000; while read -r at; do i=$((i+1)); a+=(--shot "$at=$p/f$i.png"); done < $RUNNER_TEMP/fly_path.txt
+( while [ ! -f $p/done ]; do sleep 2; l=$(ls $p/*.png 2>/dev/null | sed '$d' | head -200); [ -n "$l" ] && { echo "$l" | split -l 50 - $p/l_; for x in $p/l_*; do ( xargs sips -s format jpeg -s formatOptions 88 --out "$o/f" < $x > /dev/null 2>&1; xargs rm -f < $x; rm -f $x ) & done; wait; }; done ) & w=$!
+"$app" --no-window --play --map maps/CTF_Hexagon.json --seed 1234 --renderer Advanced --quality high --view-size 1920x1080 --frames 2 "${a[@]}" < /dev/null > "$o/log.txt" 2>&1; tail -2 "$o/log.txt"; touch $p/done; wait $w; ls $p/*.png > /dev/null 2>&1 && sips -s format jpeg -s formatOptions 88 $p/*.png --out "$o/f" > /dev/null; ls "$o/f" | wc -l; rm -f $p/*.png $p/done $p/l_*
