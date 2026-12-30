@@ -9,6 +9,7 @@
 //! | `ground` | the height of what is under it, terrain or solid |
 //! | `fits:<who>` | its body has room where that is |
 //! | `nearest:<kind>` | the UUID of the nearest one of that kind |
+//! | `light` | how light it is where it is, 0 dark to 1 ([`crate::how_light`]) |
 //! | `heat` | how busy the navigation is where it stands, 0 to 1 |
 //! | `heat:<n>` | the same at the `n`th busiest place |
 //! | `busiest:<n>` | the `n`th busiest place of the navigation, `x y z` |
@@ -208,6 +209,11 @@ impl Host<'_> {
                 }
                 near.map(|(_, r)| StateValue::Str(t.ids[r].to_string()))
             }
+            "light" if of.is_empty() => {
+                let at = me(self)?.at.to_array();
+                let light = self.state.how_light.at(self.world, self.grid, at);
+                Some(StateValue::Float(light))
+            }
             "heat" if of.is_empty() => {
                 let heat = self.state.nav.as_ref()?.heat.as_ref()?;
                 let me = me(self)?;
@@ -234,8 +240,10 @@ impl Host<'_> {
             "prop" if of.starts_with('_') => None,
             "prop" => match player_word(who) {
                 Some(id) => {
-                    let v = &self.players.named(id)?.vitals;
+                    let p = self.players.named(id)?;
+                    let v = &p.vitals;
                     match of {
+                        "name" if !p.name.is_empty() => Some(StateValue::Str(p.name.clone())),
                         "health" => Some(StateValue::Float(v.health)),
                         "armor" | "armour" => Some(StateValue::Float(v.armor)),
                         _ => None,

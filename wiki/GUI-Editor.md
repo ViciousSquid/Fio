@@ -336,6 +336,9 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `SetListItems` | `list,row\|row\|row` | Replaces a list's rows |
 | `AddListItem` / `ClearList` | `list,text` / list name | Adds a row at the end / removes every row |
 | `GuiOn` / `GuiOff` / `ToggleGui` | — | Shows the screen, blanks it (dark and not usable), or switches |
+| `GuiFor` | players | *New in 4.0.* Keeps a [GUI on the player's screen](#a-gui-on-the-players-screen) to these players, such as `!player !player2`: the others do not see it, and their Escape does not open it. Empty: everyone |
+
+*New in 4.0.* On a GUI on the player's screen, `SetGuiText`, `ShowElement`, `HideElement`, `ToggleElement` and `MoveElement` may begin with `@` and a player: `@!player2 status,You have the flag` is read by the second player alone. The same said without it, later, holds for everybody again.
 
 *In 4.0* Stop puts every screen back as it was authored.
 

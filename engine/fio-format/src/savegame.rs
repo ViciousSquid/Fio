@@ -253,10 +253,14 @@ fn classify_identity(data: &Map, current: &Map, current_level: &Value) -> &'stat
 
 /// The keys play changes in a GUI's layout, and in its elements
 /// (`gui_surface.RUNTIME_LAYOUT_KEYS`, `RUNTIME_ELEMENT_KEYS`).
-pub const GUI_LAYOUT_KEYS: [&str; 5] = ["enabled", "page", "params", "background", GUI_SHOWN_TO];
+pub const GUI_LAYOUT_KEYS: [&str; 7] =
+    ["enabled", "page", "params", "background", GUI_SHOWN_TO, GUI_KEPT_TO, GUI_FOR_PLAYERS];
 /// Whom a GUI on the screen is shown to (`fio_sim::gui_on_screen`; Rust
 /// only, and only in a layout that play has shown to somebody).
 pub const GUI_SHOWN_TO: &str = "shown_to";
+/// Those it is kept to, and what it has different for each player (the same).
+pub const GUI_KEPT_TO: &str = "kept_to";
+pub const GUI_FOR_PLAYERS: &str = "for_players";
 pub const GUI_ELEMENT_KEYS: [&str; 5] = ["text", "visible", "enabled", "selected", "items"];
 /// A brush record's GUI screens as play left them (`GUI_STATE_KEY`).
 pub const GUI_STATE_KEY: &str = "gui_state";

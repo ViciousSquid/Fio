@@ -17,6 +17,7 @@ pub mod gravity;
 pub mod host;
 pub mod inventory;
 pub mod leap;
+pub mod mindful;
 pub mod nav;
 pub mod nearest;
 mod nodes;

@@ -668,6 +668,25 @@ impl Pictures {
     }
 }
 
+/// The connection is stuck: four bars, struck through, below where the FPS
+/// are.
+fn draw_stuck(painter: &Painter, rect: Rect) {
+    let at = Rect::from_min_size(
+        fps_box(rect).right_bottom() + vec2(-34.0, 8.0),
+        vec2(34.0, 26.0),
+    );
+    painter.rect_filled(at, 0.0, Color32::from_black_alpha(128));
+    let r = at.shrink(5.0);
+    for n in 0..4 {
+        let x = r.left() + n as f32 * 6.0;
+        let top = r.bottom() - 4.0 * (n + 1) as f32;
+        let bar = Rect::from_min_max(pos2(x, top), pos2(x + 4.0, r.bottom()));
+        painter.rect_filled(bar, 0.0, Color32::from_white_alpha(200));
+    }
+    let red = egui::Stroke::new(2.5, Color32::from_rgb(230, 60, 50));
+    painter.line_segment([r.left_top(), r.right_bottom()], red);
+}
+
 fn draw_texture(painter: &Painter, tex: &TextureHandle, min: Pos2, size: egui::Vec2) {
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     painter.image(tex.id(), Rect::from_min_size(min, size), uv, Color32::WHITE);
@@ -766,6 +785,8 @@ pub(crate) struct PlayHud {
     pub(crate) images: crate::cutscene_images_ui::CutsceneImages,
     /// Name and UUID selected by the Play console's `pick` command.
     pick_label: Option<ConsolePickLabel>,
+    /// Nothing comes from the host of the match just now.
+    pub(crate) stuck: bool,
     /// Frames shown in the last second (`PresentStats::fps`).
     pub(crate) fps: Option<f64>,
     /// `_level_complete_btn_rect`, for the click.
@@ -798,6 +819,7 @@ impl Default for PlayHud {
             cards: Default::default(),
             images: Default::default(),
             pick_label: None,
+            stuck: false,
             fps: None,
             level_button: None,
             view_centre: None,
@@ -1006,6 +1028,9 @@ impl PlayHud {
             self.draw_fps(painter, rect);
         }
         self.draw_own(painter, one, root, camera, view, key_hud);
+        if self.stuck {
+            draw_stuck(painter, rect);
+        }
         if let Some(label) = &self.pick_label {
             self.draw_console_pick_label(painter, rect, label);
         }

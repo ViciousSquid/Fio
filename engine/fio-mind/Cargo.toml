@@ -1,0 +1,9 @@
+[package]
+name = "fio-mind"
+description = "What any mind in a game goes by: where it last knew somebody to be, where to look next, how quick and how sure it is."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

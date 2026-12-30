@@ -11,6 +11,8 @@ crate-type = ["cdylib"]
 fio-game-sdk = { path = "../../fio-game-sdk" }
 # Random numbers and the maths of chance: the same as the editor's dice.
 fio-dice = { path = "../../../engine/fio-dice" }
+# Where somebody was, where to look next: the same as the engine's monsters.
+fio-mind = { path = "../../../engine/fio-mind" }
 # What the bots know is kept as JSON.
 fio-json = { path = "../../../engine/fio-json" }
 

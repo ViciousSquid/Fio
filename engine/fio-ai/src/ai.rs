@@ -384,8 +384,7 @@ fn uneven(seconds: f64, who: Handle, tick: u64) -> f64 {
     if seconds >= MONSTER_SHOOT_INTERVAL {
         return seconds;
     }
-    let mixed = (tick ^ (u64::from(who.slot) << 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    seconds * (1.0 + (mixed >> 33) as f64 / (1u64 << 31) as f64 / 3.0)
+    seconds * (1.0 + crate::mindful::luck(who, tick) / 3.0)
 }
 
 impl MonsterAi {
@@ -786,7 +785,7 @@ impl MonsterAi {
                 self.pace.rest(row);
             } else if f.dead {
                 self.lies(cx.grid, row, pos.to_array());
-            } else if !f.awake {
+            } else if !f.awake && !self.peers(cx, h) {
                 self.sleeps(row);
             }
         }
@@ -869,6 +868,14 @@ impl MonsterAi {
                     ((d[0] * d[0] + d[1] * d[1]) + d[2] * d[2]) <= SIGHT_SQ as f32
                 })
                 .collect();
+            // (In the dark, or behind a wall: `crate::mindful`.)
+            for (i, &row) in watching.iter().enumerate() {
+                let h = self.table.monsters[row];
+                if woke[i] && self.fact(cx.world, h).thinks {
+                    self.hunt_for(cx, h);
+                    woke[i] = self.makes_out_player(cx, h);
+                }
+            }
             let sided = |ai: &Self, row: usize| ai.table.side[row] != NO_SIDE;
             if sided_asleep
                 || watching
@@ -903,7 +910,9 @@ impl MonsterAi {
                     self.scalar[row] = true;
                 } else {
                     self.table.uses(row, MODE_ASLEEP);
-                    self.sleeps(row);
+                    if !self.peers(cx, self.table.monsters[row]) {
+                        self.sleeps(row);
+                    }
                 }
             }
         }
@@ -1061,7 +1070,8 @@ impl MonsterAi {
     ///   as it does: on its own it goes by who is still alive at its turn,
     ///   where the batch aims for all at once and wastes shots on the dying;
     /// * it goes by a navigation mesh;
-    /// * it shoots at a pace of its own, keeps off its enemy or aims ahead.
+    /// * it shoots at a pace of its own, keeps off its enemy or aims ahead;
+    /// * it has a mind of its own ([`crate::mindful`]).
     ///
     /// (And for one step, whoever has just woken or had turned on somebody who
     /// is gone.) It is worked out from the fact of whoever the batch goes over
@@ -1072,6 +1082,7 @@ impl MonsterAi {
             || f.shoots_every != MONSTER_SHOOT_INTERVAL
             || f.keeps_off > 0.0
             || f.leads > 0.0
+            || f.thinks
             || self.nav_has(cx.world, h)
     }
 
@@ -1861,11 +1872,11 @@ impl MonsterAi {
                 self.wakes(cx.world, thing);
             } else {
                 let diff = cx.player.pos - pos32(cx.world, thing);
-                let mut woke = f.hunts_player() && (gdot(diff, diff) as f64) <= SIGHT_SQ;
+                let mut woke = f.hunts_player()
+                    && (gdot(diff, diff) as f64) <= SIGHT_SQ
+                    && (!f.thinks || self.makes_out_player(cx, thing));
                 if !woke {
-                    woke = self
-                        .find_closest_enemy(cx, thing, MONSTER_SIGHT_RANGE)
-                        .is_some();
+                    woke = self.nearest_foe(cx, thing).is_some();
                 }
                 if !woke && self.hear(cx, thing).is_some() {
                     woke = true;
@@ -1900,7 +1911,11 @@ impl MonsterAi {
         }
 
         // ---- Off to fetch health or ammo (`crate::supplies`) ----
-        if f.seeks && self.errand(cx, thing, flying, delta) {
+        // (or out of a fight that is going badly: `crate::mindful`)
+        if f.flees && !f.non_hostile && self.flees(cx, thing, flying, delta) {
+            return;
+        }
+        if (f.seeks || f.flees) && self.errand(cx, thing, flying, delta) {
             return;
         }
 
@@ -1995,7 +2010,7 @@ impl MonsterAi {
                 match aggro_monster {
                     Some(a) => pos32(cx.world, a),
                     None => {
-                        match self.find_closest_enemy(cx, thing, MONSTER_SIGHT_RANGE) {
+                        match self.nearest_foe(cx, thing) {
                             Some(e) => {
                                 aggro_monster = Some(e);
                                 pos32(cx.world, e)
@@ -2083,9 +2098,18 @@ impl MonsterAi {
         let dist_diff = thing_pos - target_pos;
         let distance_sq = gdot(dist_diff, dist_diff) as f64;
 
-        if distance_sq <= SIGHT_SQ {
+        let told = place || via >= 0 || (target_entity.is_some() && aggro_monster.is_none());
+        let sees = !f.thinks || told || {
+            let eyes = (monster_eye, target_eye);
+            self.makes_out(cx, thing, thing_pos, target_pos, eyes)
+        };
+        if distance_sq <= SIGHT_SQ && sees {
             let to = target_pos - thing_pos;
-            self.faces(cx.world, thing, to.x as f64, to.z as f64);
+            if f.skill < 1.0 && !place {
+                self.turns_after(cx, thing, to.x as f64, to.z as f64, delta);
+            } else {
+                self.faces(cx.world, thing, to.x as f64, to.z as f64);
+            }
             // ---- Entered sight range ----
             if !self.states[&thing].in_sight {
                 self.states.get_mut(&thing).expect("state").in_sight = true;
@@ -2244,7 +2268,12 @@ impl MonsterAi {
                 st.shoot_timer
             };
             let armed = !dry || (biting && distance_sq <= reach * reach);
-            if shoot_timer <= 0.0 && armed && clear(cx) {
+            let mut shoots = shoot_timer <= 0.0 && armed && clear(cx);
+            if f.thinks && shoot_timer <= 0.0 && armed {
+                let to = target_pos - thing_pos;
+                shoots = self.is_ready(cx.world, thing, shoots, to.x as f64, to.z as f64);
+            }
+            if shoots {
                 {
                     let st = self.states.get_mut(&thing).expect("state");
                     st.shoot_timer = uneven(f.shoots_every, thing, self.alerts.tick);
@@ -2354,6 +2383,9 @@ impl MonsterAi {
             self.forgives(cx.world, thing);
         }
         self.chase_stuck_pop(thing);
+        if self.fact(cx.world, thing).remembers {
+            self.recalls(cx, thing);
+        }
         self.search(cx, thing, flying, delta);
     }
 
@@ -2482,6 +2514,12 @@ impl MonsterAi {
             self.states.get_mut(&thing).expect("state").shoot_timer = BITE_INTERVAL;
         }
         let arm = weapon.as_ref().map_or("", |w| w.id);
+        // One that is not that good shoots past them now and then.
+        let past = match f.skill < 1.0 && !bit {
+            true => self.misses(cx.world, thing, monster_eye, target_eye),
+            false => None,
+        };
+        let target_eye = past.unwrap_or(target_eye);
         // (A flyer with nothing better in reach uses its mouth.)
         let mouth = flying && weapon.is_none();
         if !mouth {
@@ -2518,7 +2556,10 @@ impl MonsterAi {
                 );
             } else {
                 let speed = flight.as_ref().map_or(MONSTER_PROJECTILE_SPEED, |f| f.speed);
-                let at = self.aims_ahead(cx, thing, monster_eye, target_pos, speed);
+                let at = match past {
+                    Some(past) => past,
+                    None => self.aims_ahead(cx, thing, monster_eye, target_pos, speed),
+                };
                 self.spawn_monster_projectile(cx, thing, at, damage, None, flight, arm);
             }
         } else {
@@ -2568,7 +2609,7 @@ impl MonsterAi {
                     break;
                 }
             }
-            if !taken {
+            if !taken && past.is_none() {
                 match aggro_monster {
                     // ---- Infighting: damage the aggro target monster ----
                     Some(aggro) => {
@@ -3113,6 +3154,11 @@ impl MonsterAi {
             }
             None => cx.host.damage_player(cx.world, BITE_DAMAGE as f64, &blow),
         }
+    }
+
+    /// Whether something solid is where its body would be at `pos`.
+    pub(crate) fn has_no_room(&self, cx: &Cx, pos: Vec3) -> bool {
+        self.step_wall(cx, pos).blocked
     }
 
     /// `_try_step(pos, step)`: where a step lands, sliding along walls.

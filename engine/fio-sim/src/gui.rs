@@ -82,7 +82,7 @@ pub const TERMINAL_LINE: f64 = 1.0;
 pub const STYLES: [&str; 2] = ["modern", "terminal"];
 
 /// `GUI_INPUTS`: `(name, description, takes a parameter)`.
-pub const GUI_INPUTS: [(&str, &str, bool); 23] = [
+pub const GUI_INPUTS: [(&str, &str, bool); 24] = [
     ("SetGuiText", "Set an element's text (param: \"element,text\"; \\n: new line); of an image: the picture it shows", true),
     ("ShowElement", "Show an element (param: element name)", true),
     ("HideElement", "Hide an element (param: element name)", true),
@@ -97,6 +97,7 @@ pub const GUI_INPUTS: [(&str, &str, bool); 23] = [
     ("GuiOn", "Show the GUI", false),
     ("GuiOff", "Blank the GUI: drawn dark and not usable", false),
     ("ToggleGui", "Blank the GUI if it is on, show it if it is blanked", false),
+    ("GuiFor", "Keep a GUI on the screen to these players: the others neither see it nor open it with Escape (param: \"!player !player2\"; empty: everyone)", true),
     ("ToggleElement", "Show an element if it is hidden, hide it if it is shown (param: element name)", true),
     ("PressElement", "Press a button, or choose a list row, or set a slider, as the player would: its outputs fire (param: \"element\", \"list,row\", or \"slider,value\")", true),
     ("SetListItems", "Replace a list's rows (param: \"list,row|row|row\"; a row may end \"=> Page\")", true),
@@ -1501,11 +1502,125 @@ pub fn is_gui_input(input_lower: &str) -> bool {
         .any(|(n, _, _)| n.to_lowercase() == input_lower)
 }
 
+/// What a GUI on the screen has different for one player: by that player's
+/// number (`Players::acting_id`), by the element's name, and its keys. An
+/// input whose parameter begins with a player's word (`@!player2 `) says so
+/// ([`apply_for`]); one for everybody takes the same of an element back.
+pub const FOR_PLAYERS: &str = fio_format::savegame::GUI_FOR_PLAYERS;
+
+/// The key of an element that an input writes, of those one player can have
+/// for themselves.
+fn own_key(input_lower: &str, element: &Map) -> Option<&'static str> {
+    Some(match input_lower {
+        "setguitext" if kind_of(element) == "image" => "image",
+        "setguitext" => "text",
+        "showelement" | "hideelement" | "toggleelement" => "visible",
+        "moveelement" => "rect",
+        _ => return None,
+    })
+}
+
+/// `@!player2 rest`: whose it is, and the rest.
+pub fn whose_input(param: &str) -> Option<(u32, &str)> {
+    let (who, rest) = param.strip_prefix('@')?.split_once(' ')?;
+    Some((fio_logic::player_word(who)?, rest))
+}
+
+fn target_name(input_lower: &str, param: &str) -> String {
+    let name = match input_lower {
+        "setguitext" | "moveelement" => split_param(param).0,
+        _ => param.trim().to_string(),
+    };
+    name.to_lowercase()
+}
+
+/// [`apply_input`] for the screen of player `id` alone.
+pub fn apply_for(layout: &mut Map, id: u32, input_lower: &str, param: &str) -> bool {
+    let mut own = seen_as(layout, id).into_owned();
+    let name = target_name(input_lower, param);
+    let Some(i) = find_element(&own, &name) else {
+        return false;
+    };
+    let Some(key) = own_key(input_lower, el(&elements(&own)[i])) else {
+        return false;
+    };
+    // (Else it would take back what the others have.)
+    own.remove(FOR_PLAYERS);
+    apply_input(&mut own, input_lower, param);
+    let Some(value) = el(&elements(&own)[i]).get(key).cloned() else {
+        return false;
+    };
+    let map = |v: Option<&Value>| v.and_then(Value::as_object).cloned().unwrap_or_default();
+    let id = id.to_string();
+    let mut all = map(layout.get(FOR_PLAYERS));
+    let mut of = map(all.get(&id));
+    let mut has = map(of.get(&name));
+    if has.get(key) == Some(&value) {
+        return false;
+    }
+    has.insert(key, value);
+    of.insert(name.as_str(), Value::Object(has));
+    all.insert(id.as_str(), Value::Object(of));
+    layout.insert(FOR_PLAYERS, Value::Object(all));
+    true
+}
+
+/// Said for everybody, it holds for everybody: nobody has that of the
+/// element for themselves any more.
+fn takes_back(layout: &mut Map, input_lower: &str, param: &str) {
+    if !layout.contains_key(FOR_PLAYERS) {
+        return;
+    }
+    let name = target_name(input_lower, param);
+    let key =
+        find_element(layout, &name).and_then(|i| own_key(input_lower, el(&elements(layout)[i])));
+    let all = layout.get(FOR_PLAYERS).and_then(Value::as_object);
+    let (Some(key), Some(mut all)) = (key, all.cloned()) else {
+        return;
+    };
+    let ids: Vec<String> = all.keys().map(|k| k.to_string()).collect();
+    for id in ids {
+        let has = all
+            .get_mut(&id)
+            .and_then(Value::as_object_mut)
+            .and_then(|of| of.get_mut(&name))
+            .and_then(Value::as_object_mut);
+        if let Some(has) = has {
+            has.remove(key);
+        }
+    }
+    layout.insert(FOR_PLAYERS, Value::Object(all));
+}
+
+/// `layout` as player `id` has it on their screen.
+pub fn seen_as(layout: &Map, id: u32) -> std::borrow::Cow<'_, Map> {
+    let own = layout
+        .get(FOR_PLAYERS)
+        .and_then(Value::as_object)
+        .and_then(|all| all.get(&id.to_string())?.as_object());
+    let Some(own) = own else {
+        return std::borrow::Cow::Borrowed(layout);
+    };
+    let mut seen = layout.clone();
+    for (name, has) in own.iter() {
+        let (Some(i), Some(has)) = (find_element(&seen, name), has.as_object()) else {
+            continue;
+        };
+        if let Some(Value::Object(e)) = elements_mut(&mut seen).and_then(|v| v.get_mut(i)) {
+            for (key, value) in has.iter() {
+                e.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    std::borrow::Cow::Owned(seen)
+}
+
 /// `apply_input(brush, input_name, param)` on one layout: whether anything
 /// changed. The caller runs it over every GUI face of the carrier.
 pub fn apply_input(layout: &mut Map, input_lower: &str, param: &str) -> bool {
     let mut changed = false;
     let enabled_now = flag(layout, "enabled", true);
+    takes_back(layout, input_lower, param);
     match input_lower {
         "guion" => {
             changed |= !matches!(layout.get("enabled"), None | Some(Value::Bool(true)));

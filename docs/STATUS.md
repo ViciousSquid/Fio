@@ -17,6 +17,14 @@ overtaken since: PARITY.md has where each part stands.**
 round the edges of somebody's screen (`fio-app/src/overlay.rs`, painted over the view with egui, no part of the renderer; saved with the
 player, a monster's is its property).
 
+**Players' own shadows (on trial, off), Rust only:** `playershadows` (row "Player shadows", Off at every level): the 12 nearest players
+and monsters within 1,800 units throw their picture as a shadow, away from each lamp and the sun (`passes/sprites.rs`, `shade_fs`,
+`MOST_SHADES`). It takes away light that is there already, so it shows most where one lamp is much the brightest, and hardly at all where
+many light the same place. The round shadow under everybody's feet is another thing and is always there (`sprites.rs`, `blob`).
+
+**Blood and spit go along with the brush they are on (2026-12-29), Rust only:** `combat.rs`, `LiesOn`: a mark keeps the brush and
+where that was when it was made, and is drawn carried from there. Test: `a_mark_goes_along_with_its_brush`.
+
 **Sml health (owner, 2026-12-29), Rust only:** `collect_type` `sml_health`, shown as Sml health; `health` is shown as Med health
 and is what it was. 5 health, up to 1.2 times the maximum (`players::OVER_MAX`), and over the maximum 1 a second goes, from 1 s
 after the last (`Vitals::run_down`; of monsters `Pickups::over`, those that collect health). Saved: `over_left` of each player,
@@ -51,6 +59,10 @@ Files deleted before that (`diff/python/`, `tools/`, `bench/run.py`) are named a
 in `5c9c59b3`.
 
 **Python Fio was deleted from this branch (2026-12-24).** The scripts and `.py` files named below are in `5c9c59b3`.
+
+**Multiplayer has six arenas (2026-12-30):** `DM_Retro`, `DM_Fan`, `CTF_Tunnel`, `CTF_Causeway`, `CTF_Fortress` and `crossfire`
+(`game/data/arenas.txt`). `CTF_Fortress` and `crossfire` are in the package alone, the others in `maps/` too. What follows is of the day the
+first two came.
 
 **Multiplayer's two new arenas (owner, 2026-12-27), Rust only:** `CTF_Tunnel` and `DM_Retro` are in `maps/` and, frozen, in
 `sdk/examples/multiplayer/maps`. Both have been through Autocaulk's check and through one by the renderer: every hidden face
@@ -171,13 +183,14 @@ Advanced as in Classic. Of three pictures of the office at most 0.2% of the pixe
 asks for. Six lamps of 4096 at once are more than the 2 GB many drivers allow, and the 3D view then stayed black. Now the
 maps get narrower by quarters until they fit (`passes/shadows.rs`, `fitting`).
 
-**Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
+**Renderer names (owner, 2026-12-15).** (Overtaken on 2026-12-28: "One renderer, that scales" below. What entries call Classic is
+simple lighting now, and Advanced full lighting.) Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
-**Classic is independent of Advanced (owner, 2026-12-24):** Advanced is made when it is picked, on a card that meets
+**Classic is independent of Advanced (owner, 2026-12-24).** (So it still is with the two ways of lighting.) Advanced is made when it is picked, on a card that meets
 its needs, and any failure of it leaves Classic drawing with one message (`fio-app/src/advanced.rs`, `card.rs`; the rule
 is in ARCHITECTURE.md). Tried on the software driver alone, and on it held to the limits of smaller cards: **no real
 weak card has run this**, nor one whose own driver refuses a shader.
@@ -291,6 +304,7 @@ transcendental in the simulation crates) and `fio-diff/tests/portable.rs`
 Linux, macOS and Windows). Linux CI runs the parity suite with glibc maths and
 the rigid fixtures are no longer regenerated on the runner. Not yet seen on
 a real macOS or Windows machine: CI has not run (owner's instruction).
+(Since then Fio has been built, tested and drawn on the owner's own Mac: `.github/workflows/draw.yml`, `fio-build.yml`.)
 
 **GLB models (2026-12-21):** `fio-format::gltf` ports `glb_loader.py`'s
 `GLBLoader` (GLB and `.gltf`, accessors, `fio_scale`, decode budget) and is
