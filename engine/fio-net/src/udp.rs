@@ -24,6 +24,13 @@ const TAIL: usize = 4;
 const CHUNK: usize = 1150;
 const WINDOW: f64 = 512.0;
 const FIRST_WINDOW: f64 = 16.0;
+/// However much is lost, so many pieces are on the way at once: over the
+/// Internet, and in a network at home. (A wireless one loses some by itself,
+/// not because it is given too much; and everybody waits for what a match
+/// begins from.) No more than the other side can say at once that it has, and
+/// than Windows keeps for a program that has not looked yet, 64 KB.
+const LEAST: f64 = 16.0;
+const LEAST_AT_HOME: f64 = 48.0;
 /// Pieces that may be waiting to be sent, before a peer is given up.
 const BEHIND: usize = 128 * 1024;
 const PING_EVERY: f64 = 0.5;
@@ -272,7 +279,11 @@ impl Peer {
             }
         }
         if lost && now >= self.shrunk {
-            self.enough = (self.window / 2.0).max(8.0);
+            let least = match at_home((*self.at.ip()).into()) {
+                true => LEAST_AT_HOME,
+                false => LEAST,
+            };
+            self.enough = (self.window / 2.0).max(least);
             self.window = self.enough;
             self.shrunk = now + wait;
         }
@@ -307,6 +318,10 @@ impl Peer {
     }
 }
 
+/// Whether a packet is lost.
+#[cfg(test)]
+type Lose = Box<dyn FnMut(&[u8]) -> bool + Send>;
+
 /// The socket and all it is connected with. Times are in seconds, of any
 /// clock that only goes forward.
 pub struct Endpoint {
@@ -319,7 +334,7 @@ pub struct Endpoint {
     asked: Option<stun::Asked>,
     buffer: Vec<u8>,
     #[cfg(test)]
-    pub lose: Option<Box<dyn FnMut() -> bool + Send>>,
+    pub lose: Option<Lose>,
 }
 
 impl Endpoint {
@@ -347,7 +362,7 @@ impl Endpoint {
 
     fn put(&mut self, packet: &[u8], to: SocketAddrV4) {
         #[cfg(test)]
-        if self.lose.as_mut().is_some_and(|lose| lose()) {
+        if self.lose.as_mut().is_some_and(|lose| lose(packet)) {
             return;
         }
         // (What does not go is as if lost: it is sent again.)
@@ -402,7 +417,9 @@ impl Endpoint {
     /// `message` once, now: it may be lost, come late or twice. One that fits
     /// no packet does not go.
     pub fn quick(&mut self, to: PeerId, message: &[u8]) {
-        let Some(p) = self.peer(to).filter(|p| p.open) else { return };
+        let Some(p) = self.peer(to).filter(|p| p.open) else {
+            return;
+        };
         if message.len() <= CHUNK {
             let (packet, at) = (packet(kind::QUICK, p.conn, &[message]), p.at);
             self.put(&packet, at);
@@ -602,9 +619,9 @@ mod tests {
     }
 
     /// Every `n`th packet is lost.
-    fn losing(n: u32) -> Option<Box<dyn FnMut() -> bool + Send>> {
+    fn losing(n: u32) -> Option<Lose> {
         let mut i = 0;
-        Some(Box::new(move || {
+        Some(Box::new(move |_| {
             i += 1;
             i % n == 0
         }))
@@ -656,6 +673,66 @@ mod tests {
         }
         assert_eq!((host.waiting(from.unwrap()), guest.waiting(to)), (0, 0));
         assert!(guest.trip(to).is_some_and(|t| t < 0.2));
+    }
+
+    /// The seconds until a message of so many bytes has come from a host to a
+    /// guest, when each looks at what came every `step` of one.
+    fn brought(bytes: usize, step: f64, host_loses: Lose, guest_loses: Lose) -> f64 {
+        let (mut host, mut guest) = (
+            Endpoint::open(true, 0).unwrap(),
+            Endpoint::open(false, 0).unwrap(),
+        );
+        guest.knock(home(host.port()), 0.0);
+        let (mut now, mut to) = (0.0, None);
+        while to.is_none() && now < 10.0 {
+            now += step;
+            guest.poll(now);
+            to = host.poll(now).into_iter().find_map(|h| match h {
+                Heard::Connected(id) => Some(id),
+                _ => None,
+            });
+        }
+        let sent: Vec<u8> = (0..bytes).map(|i| (i * 7 + i / 251) as u8).collect();
+        host.send(to.expect("they met"), &sent);
+        (host.lose, guest.lose) = (Some(host_loses), Some(guest_loses));
+        let from = now;
+        while now < from + 60.0 {
+            now += step;
+            assert_eq!(host.poll(now), vec![]);
+            for h in guest.poll(now) {
+                if let Heard::Message(_, m) = h {
+                    assert!(m == sent, "whole, and as it was");
+                    return now - from;
+                }
+            }
+        }
+        panic!("it never came");
+    }
+
+    /// Two megabytes on a line that loses one packet in twenty each way, to
+    /// machines that look every 40 ms: five or six seconds, and it was ten.
+    #[test]
+    fn a_large_message_is_soon_there_though_packets_are_lost() {
+        let lose = |mut n: u64| -> Lose {
+            Box::new(move |_| {
+                n ^= n << 13;
+                n ^= n >> 7;
+                n ^= n << 17;
+                n % 100 < 5
+            })
+        };
+        let took = brought(2_300_000, 0.04, lose(0x1234_5678_9abc), lose(0xfeed_beef));
+        println!("{took:.1} s");
+        assert!(took < 8.0, "{took}");
+    }
+
+    /// Nothing depends on any one packet: each piece is lost the first time.
+    #[test]
+    fn a_message_comes_though_each_piece_is_lost_at_first() {
+        let mut seen = std::collections::HashSet::new();
+        let first: Lose = Box::new(move |p| p[3] == kind::PIECE && seen.insert(p.to_vec()));
+        let took = brought(200_000, 0.01, first, Box::new(|_| false));
+        assert!(took < 20.0, "{took}");
     }
 
     #[test]

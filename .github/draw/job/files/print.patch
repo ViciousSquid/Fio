@@ -1,0 +1,22 @@
+diff --git a/app/fio-app/src/net_play.rs b/app/fio-app/src/net_play.rs
+index 27d68a93..0de4417a 100644
+--- a/app/fio-app/src/net_play.rs
++++ b/app/fio-app/src/net_play.rs
+@@ -1008,7 +1008,9 @@ impl App {
+         };
+         let to: Vec<u8> = begin.seats.iter().filter_map(|s| s.machine).collect();
+         // (This machine begins from the very same bytes.)
++        let began = Instant::now();
+         let said = packed(begin.said());
++        eprintln!("BEGIN epoch {} {} bytes, packed in {:?}", self.net.play.epoch, said.len(), began.elapsed());
+         for m in &to {
+             self.net_act(Do::Send(Some(*m), said.clone()));
+         }
+@@ -1043,6 +1045,7 @@ impl App {
+ 
+     /// Load what the match begins from.
+     fn begin_shared(&mut self, b: Begin) {
++        eprintln!("BEGUN {:?} epoch {} at {:?}", self.net_stage(), b.epoch, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH));
+         let leads = self.net_stage() == Stage::Host;
+         self.net.play.epoch = b.epoch;
+         // (What still comes of the last is not for this.)
