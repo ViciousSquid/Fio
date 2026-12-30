@@ -107,10 +107,10 @@ index 01bc176c..2d5e1542 100644
                  a.toggle_play();
                  lines.iter().for_each(|l| println!("{l}"));
 diff --git a/engine/fio-ai/src/nav.rs b/engine/fio-ai/src/nav.rs
-index 567d8cef..6c0d8e4a 100644
+index 567d8cef..0c875b7a 100644
 --- a/engine/fio-ai/src/nav.rs
 +++ b/engine/fio-ai/src/nav.rs
-@@ -91,6 +91,15 @@ const MOST_STUCK: usize = 256;
+@@ -91,6 +91,10 @@ const MOST_STUCK: usize = 256;
  /// A door that would not open or a mover that did not come is left alone for
  /// so many ticks.
  const CLOSED_TICKS: u64 = 600;
@@ -118,15 +118,10 @@ index 567d8cef..6c0d8e4a 100644
 +/// near where it was held.
 +const LEFT_ALONE: usize = 4;
 +const HELD_NEAR: f64 = 256.0;
-+/// Who walks for so many seconds and is still no farther than this from where
-+/// he was goes to and fro, and
-+const ROUND_ABOUT: f64 = 200.0;
-+const ABOUT_SECONDS: f64 = 5.0;
-+/// tries another place, for as long again, until he gets away.
  /// A mover is at its stop this near it.
  const AT_STOP: f64 = 24.0;
  const NONE: u32 = u32::MAX;
-@@ -268,6 +277,27 @@ struct Follow {
+@@ -268,6 +272,25 @@ struct Follow {
      held: f64,
      counted: bool,
      stray: stray::Stretch,
@@ -134,9 +129,6 @@ index 567d8cef..6c0d8e4a 100644
 +    /// though they were in sight, and where that was: from about there it goes
 +    /// by others until these ticks.
 +    left: [(u32, u64, P3); LEFT_ALONE],
-+    /// Where it last got away to, and for how long it has walked since.
-+    spot: P3,
-+    about: f64,
 +}
 +
 +impl Follow {
@@ -147,6 +139,7 @@ index 567d8cef..6c0d8e4a 100644
 +    }
 +
 +    fn leaves(&self, node: u32, tick: u64, here: P3) -> bool {
++        if std::env::var("NOLEFT").is_ok() { return false; } // DIAGNOSIS
 +        self.left.iter().any(|&(n, until, at)| {
 +            n == node && until > tick && distance(at, here) < HELD_NEAR
 +        })
@@ -154,26 +147,23 @@ index 567d8cef..6c0d8e4a 100644
  }
  
  /// How a tick by navigation went.
-@@ -1257,6 +1287,9 @@ impl MonsterAi {
+@@ -1257,6 +1280,7 @@ impl MonsterAi {
              held: 0.0,
              counted: false,
              stray: Default::default(),
 +            left: Default::default(),
-+            spot: feet,
-+            about: 0.0,
          });
          f.walked = tick;
          // (A volume that turned may have another floor under that place.)
-@@ -1284,6 +1317,8 @@ impl MonsterAi {
+@@ -1284,6 +1308,7 @@ impl MonsterAi {
              f.goal_up = pull.up;
              f.goal = turn::world(pull.up, [x, under.unwrap_or(y - half), z]);
              if distance(f.goal, f.seen) > GOAL_MOVED {
-+                f.about = 0.0;
 +                f.left.iter_mut().filter(|l| l.0 == NONE).for_each(|l| l.1 = 0);
                  f.look = f.look.min(f.looked + LOOK_SOON);
              }
          }
-@@ -1366,7 +1401,15 @@ impl MonsterAi {
+@@ -1366,7 +1391,15 @@ impl MonsterAi {
              if !std::mem::replace(&mut f.counted, true) {
                  nav.count_stuck(f.mesh, now);
              }
@@ -190,30 +180,7 @@ index 567d8cef..6c0d8e4a 100644
                  // A door on its way that would not open.
                  if by != NONE && nav.doc.meshes[f.mesh].links[by as usize].kind == LinkKind::Door {
                      nav.close(f.mesh, by);
-@@ -1374,6 +1417,22 @@ impl MonsterAi {
-                 f.going = Going::AsEver;
-             }
-         }
-+        if went == Some(Went::Waiting) || distance(now, f.spot) > ROUND_ABOUT {
-+            f.spot = now;
-+            f.about = 0.0;
-+        } else {
-+            f.about += delta;
-+        }
-+        let long = ABOUT_SECONDS.max(2.0 * ROUND_ABOUT / speed.max(1.0));
-+        if f.about >= long {
-+            f.about = 0.0;
-+            f.look = tick;
-+            match f.going {
-+                Going::Straight => f.leave(NONE, tick, now),
-+                Going::Route { to, leg: None, .. } => f.leave(to, tick, now),
-+                _ => {}
-+            }
-+        }
-         went
-     }
- 
-@@ -1401,6 +1460,7 @@ impl MonsterAi {
+@@ -1401,6 +1434,7 @@ impl MonsterAi {
          };
          let straight = body::way(&live, &body, foot, end, false);
          if straight.clear
@@ -221,7 +188,7 @@ index 567d8cef..6c0d8e4a 100644
              && who.passes(cx, &straight.doors)
              && !self.crossed(who.monster, feet, goal)
          {
-@@ -1429,7 +1489,7 @@ impl MonsterAi {
+@@ -1429,7 +1463,7 @@ impl MonsterAi {
              _ => None,
          };
          nav.ready(f.mesh, who.can);
@@ -230,7 +197,7 @@ index 567d8cef..6c0d8e4a 100644
          let doc = nav.doc.clone();
          let mesh = &doc.meshes[f.mesh];
          let ready = nav.ready(f.mesh, who.can);
-@@ -1460,6 +1520,9 @@ impl MonsterAi {
+@@ -1460,6 +1494,9 @@ impl MonsterAi {
                  starts.push((distance(graph.places[to as usize], feet), to));
              }
          }
@@ -240,42 +207,19 @@ index 567d8cef..6c0d8e4a 100644
          let (asked, ways) = ready.ways.get_mut(&key).expect("put there");
          *asked = ready.asked;
          let first = ways.first(graph, keys, &starts, &mut work);
-@@ -2377,6 +2440,9 @@ impl MonsterAi {
+@@ -2377,6 +2414,7 @@ impl MonsterAi {
                      held: 0.0,
                      counted: false,
                      stray: Default::default(),
 +                    left: Default::default(),
-+                    spot: at,
-+                    about: 0.0,
                  },
              );
              if matches!(phase, Phase::Ride | Phase::GetOff) {
 diff --git a/engine/fio-ai/src/nav/saved.rs b/engine/fio-ai/src/nav/saved.rs
-index 20b9146f..7c8d19c7 100644
+index 20b9146f..d46233b2 100644
 --- a/engine/fio-ai/src/nav/saved.rs
 +++ b/engine/fio-ai/src/nav/saved.rs
-@@ -112,7 +112,12 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
-                 );
-             }
-         }
--        for (key, at) in [("goal", f.goal), ("seen", f.seen), ("anchor", f.anchor)] {
-+        for (key, at) in [
-+            ("goal", f.goal),
-+            ("seen", f.seen),
-+            ("anchor", f.anchor),
-+            ("spot", f.spot),
-+        ] {
-             o.insert(key, Value::vec3(at));
-         }
-         if f.goal_up != 0 {
-@@ -122,12 +127,20 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
-             o.insert("asked", Value::vec3(f.asked));
-         }
-         o.insert("held", Value::Float(f.held));
-+        o.insert("about", Value::Float(f.about));
-         if let Some(to) = f.stray.to {
-             o.insert("stray", Value::vec3(to));
-         }
+@@ -128,6 +128,13 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
          if f.stray.until > nav.tick {
              o.insert("stray_until", tick(f.stray.until));
          }
@@ -289,7 +233,7 @@ index 20b9146f..7c8d19c7 100644
          for (key, at) in [("look", f.look), ("looked", f.looked), ("walked", f.walked)] {
              o.insert(key, tick(at));
          }
-@@ -451,6 +464,20 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
+@@ -451,6 +458,20 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
          }
          let here = pos64(world, h);
          let opens = monster_opens_doors(props(world, h));
@@ -310,30 +254,28 @@ index 20b9146f..7c8d19c7 100644
          let follow = Follow {
              goal: vec3(o.get("goal")).unwrap_or(here),
              goal_up: int(o.get("goal_up")).min(5) as u8,
-@@ -473,6 +500,9 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
+@@ -473,6 +494,7 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
                  to: vec3(o.get("stray")),
                  until: int(o.get("stray_until")).min(nav.tick + CLOSED_TICKS),
              },
 +            left,
-+            spot: vec3(o.get("spot")).unwrap_or(here),
-+            about: number(o.get("about")).unwrap_or(0.0),
          };
          nav.follows.insert(h, follow);
      }
 diff --git a/engine/fio-sim/tests/navigation.rs b/engine/fio-sim/tests/navigation.rs
-index 1fd0227a..81d98b12 100644
+index 1fd0227a..6b2db670 100644
 --- a/engine/fio-sim/tests/navigation.rs
 +++ b/engine/fio-sim/tests/navigation.rs
-@@ -788,3 +788,35 @@ fn furniture_is_what_stays_where_it_is() {
+@@ -788,3 +788,32 @@ fn furniture_is_what_stays_where_it_is() {
      scene.furnish(all.clone());
      assert!(!scene.stands([200.0, 0.0, 0.0], 64.0, 96.0, 18.0));
  }
 +
 +/// Two walls that leave room for a body on this side of the one and on that
 +/// side of the other, but not to get from the first gap to the second: the
-+/// look, in strides, may take the way for clear, and not from the next place.
-+/// Whoever is held there, or goes to and fro, goes round before long; and a
-+/// load in the middle of it changes nothing.
++/// look goes in strides and takes the way for clear. Whoever is held there
++/// goes round, though the same look would find the same again; and a load in
++/// the middle of it changes nothing.
 +#[test]
 +fn what_looks_clear_and_is_not_is_left_alone() {
 +    let wide = Navigation::default().meshes[0].wide;
@@ -342,21 +284,18 @@ index 1fd0227a..81d98b12 100644
 +    let walls = [
 +        brush("a", [92.0, 0.0, -600.0], [100.0, 256.0, side], ""),
 +        brush("b", [behind, 0.0, -side], [behind + 8.0, 256.0, 2048.0], ""),
-+        brush("c", [92.0, 0.0, 600.0], [100.0, 256.0, 2048.0], ""),
-+        brush("d", [92.0, 0.0, -2048.0], [100.0, 256.0, -1000.0], ""),
 +    ];
-+    let nodes = [[-300.0, 0.0, 0.0], [-100.0, 0.0, -800.0], [500.0, 0.0, -800.0], [600.0, 0.0, 0.0]];
++    let nodes = [[0.0, 0.0, 40.0], [0.0, 0.0, -720.0], [400.0, 0.0, -720.0], [600.0, 0.0, 0.0]];
 +    let links = [0, 1, 2].map(|i| (i, i + 1, LinkKind::Walk, ""));
-+    let nav = mesh(&nodes, &links);
 +    let to = r#","non_hostile":true,"walk_to":"600 0 0""#;
-+    for from in [-300.0, -296.0, -290.0, -200.0, -100.0] {
-+        let mut w = world(FAR, &walls, &[person("m", [from, 0.0, 0.0], to)]);
-+        let mut s = play(&mut w, Some(&nav));
-+        run(&mut s, &mut w, 9.0);
-+        let ways = s.monsters.ai.save_ways(&w);
-+        s.monsters.ai.restore_ways(&w, &ways);
-+        assert_eq!(s.monsters.ai.save_ways(&w), ways);
-+        run(&mut s, &mut w, 36.0);
-+        assert!(near(feet(&w, "m"), [600.0, 0.0, 0.0], 40.0), "{from}: {:?}", feet(&w, "m"));
-+    }
++    let mut w = world(FAR, &walls, &[person("m", [behind - wide * 0.5 - 0.5, 0.0, 24.0], to)]);
++    let mut s = play(&mut w, Some(&mesh(&nodes, &links)));
++    run(&mut s, &mut w, 2.0);
++    assert!(near(feet(&w, "m"), [behind - wide * 0.5, 0.0, 24.0], 32.0), "it is held: {:?}", feet(&w, "m"));
++    run(&mut s, &mut w, 4.0);
++    let ways = s.monsters.ai.save_ways(&w);
++    s.monsters.ai.restore_ways(&w, &ways);
++    assert_eq!(s.monsters.ai.save_ways(&w), ways);
++    run(&mut s, &mut w, 40.0);
++    assert!(near(feet(&w, "m"), [600.0, 0.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
 +}

@@ -13,4 +13,6 @@ play() { D="$W/play$1"; mkdir -p "$D/game/data" "$D/tmp"; ln -s "$W/arena/maps" 
   ( cd app/fio-app; env TMPDIR="$D/tmp" RAYON_NUM_THREADS=1 FIO_TRAIN=still FIO_TRAIN_WATCH=1 FIO_TRAIN_ARENAS="$D" FIO_TRAIN_WHERE="CTF_Hexagon $4" FIO_TRAIN_SECONDS=900 FIO_TRAIN_SEED=$3 FIO_RECORD="$W/rec$1" "$A" --exact multiplayer_training::trains_the_bots --ignored --nocapture 2>&1 | grep "RECORDED\|panick\|assert\|FAILED" ); mkdir -p "$O/rec$1"; gzip "$W/rec$1"/*.txt; cp "$W/rec$1"/*.gz "$O/rec$1/"; }
 mkdir -p $(for i in 0 1 2 3 4 5 6 7; do echo "$W/rec$i"; done)
 i=0; for s in 21 22 23; do play $i 64 $s flags & i=$((i+1)); done; for s in 21 22 23; do play $i 48 $s flags & i=$((i+1)); done; play 6 64 24 free & play 7 64 25 flags mixed & wait; date
-cargo test --release -p fio-sim --test navigation --test nav_saves --test blocked_way --test nav_gravity --test nav_lifts --test nav_hostile --test nav_scouted --test rocket_jump 2>&1 | grep "^test \|test result\|panick\|^error"; date
+TS="--test navigation --test nav_saves --test blocked_way --test nav_gravity --test nav_lifts --test nav_hostile --test nav_scouted --test rocket_jump"
+cargo test --release -p fio-sim --no-fail-fast $TS 2>&1 | grep "FAILED\|test result\|panick\|^error"; echo "== the fix off (the new test must fail)"
+NOLEFT=1 cargo test --release -p fio-sim --test navigation 2>&1 | grep "FAILED\|test result\|panick\|^error"; date
