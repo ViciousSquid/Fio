@@ -367,7 +367,7 @@ impl App {
                 Event::Went(id) => format!("{} has left", name(&was, id)),
                 Event::In(_) => "Connected with the host".into(),
                 Event::Over(why) | Event::Refused(why) => why,
-                Event::Message(..) => continue,
+                Event::Message(..) | Event::Quick(..) => continue,
                 Event::Wanted => {
                     self.net_wanted();
                     continue;
