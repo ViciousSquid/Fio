@@ -472,7 +472,11 @@ fn who_comes_late_is_in_and_who_leaves_ends_nothing() {
     frames_until("she plays on alone", &mut [&mut a], |d| {
         d[0].app.playing() && !d[0].app.shares_play()
     });
-    assert_eq!(names(&a), [""], "at one computer nobody is told apart by name");
+    assert_eq!(
+        names(&a),
+        [""],
+        "at one computer nobody is told apart by name"
+    );
     assert_eq!(b.app.ed.level_data(), own);
 }
 

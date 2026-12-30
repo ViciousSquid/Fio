@@ -247,6 +247,9 @@ impl MonsterState {
         if let Some(s) = self.sidestep {
             m.insert("sidestep", stuck_to_json(&s));
         }
+        if let Some(mind) = &self.mind {
+            m.insert("mind", Value::Object(mind.to_map()));
+        }
         m
     }
 
@@ -302,6 +305,8 @@ impl MonsterState {
             detour_node: text(m, "detour_node"),
             patrol_blocked_count: whole(m, "patrol_blocked_count").unwrap_or(0),
             sidestep: m.get("sidestep").and_then(stuck_from_json),
+            mind: (m.get("mind").and_then(Value::as_object))
+                .map(|m| Box::new(crate::mindful::Mindful::from_map(m))),
             ..fresh
         }
     }

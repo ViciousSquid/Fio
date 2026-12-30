@@ -722,7 +722,14 @@ impl NetWin {
 
     fn foot(&mut self, ui: &mut Ui, host: bool, wants: &mut Vec<Want>) {
         ui.add_space(8.0);
-        note(ui, "This Fio connects the machines. Playing one match together over the connection is still to come.");
+        note(
+            ui,
+            if host {
+                "Continue, and play: everybody who is connected is in your match. Who comes later is let in while it goes on."
+            } else {
+                "The host begins the match, and you are in it. Your own map is as it was afterwards."
+            },
+        );
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let stop = if host { stop_button(ui, "Stop hosting") } else { button(ui, "Leave", false) };

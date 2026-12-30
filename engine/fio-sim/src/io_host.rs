@@ -137,6 +137,8 @@ pub struct GameState {
     pub groups: crate::groups::Groups,
     /// The LevelChangers the use key reaches (`logic.interaction_runtime`).
     pub changers: crate::interact::LevelChangers,
+    /// How light it is anywhere: lamps, fires, the sun.
+    pub how_light: crate::how_light::HowLight,
     /// `level_complete_ui`: while set, the players' input is frozen.
     pub level_complete_ui: Option<crate::interact::LevelCompleteUi>,
     /// The table's cursor on the brush journal.
