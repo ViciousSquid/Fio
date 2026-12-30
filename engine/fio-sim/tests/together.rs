@@ -131,6 +131,8 @@ struct Way {
     far: u64,
     jitter: u64,
     bunch: u64,
+    /// From this tick on nothing arrives for so many ticks, once.
+    stuck: (u64, u64),
 }
 
 /// How a guest saw it.
@@ -144,6 +146,10 @@ struct Felt {
     /// average, and the farthest it went in one tick.
     off: f64,
     leap: f64,
+    /// How late things were in the second before that hiccup, and in the one
+    /// after it.
+    before: f64,
+    after: f64,
 }
 
 /// `ticks` of the two playing; `foresees`: the guest's own steps are shown at
@@ -158,8 +164,16 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
         far,
         jitter,
         bunch,
+        stuck,
     } = way;
-    let arrives = |tick: u64| tick.div_ceil(bunch) * bunch;
+    let arrives = |tick: u64| {
+        let tick = tick.div_ceil(bunch) * bunch;
+        match (stuck.0..stuck.0 + stuck.1).contains(&tick) {
+            true => stuck.0 + stuck.1,
+            false => tick,
+        }
+    };
+    let mut lates = Vec::new();
     let (mut hw, mut host) = begin_on(level(calm), 0);
     let (mut gw, mut guest) = begin_on(level(calm), 1);
     assert_eq!(digest(&host, &hw), digest(&guest, &gw));
@@ -206,6 +220,7 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
         });
         while true_at.len() + guest.together.as_ref().unwrap().on_the_way() < shown.len() {
             late += shown.len() - 1 - true_at.len();
+            lates.push((shown.len() - 1 - true_at.len()) as f64);
             true_at.push(place(guest.eye_now().pos));
         }
         let t = guest.together.as_mut().unwrap();
@@ -235,6 +250,10 @@ fn play_on(calm: bool, ticks: u64, way: Way, foresees: bool) -> Felt {
     assert!(compared as u64 >= ticks / 60 - 4, "{compared}");
     let both = shown.iter().zip(&true_at);
     felt.off = both.map(|(a, b)| (*a - *b).length()).sum::<f64>() / true_at.len() as f64;
+    if stuck.1 > 0 {
+        let mean = |from: u64| lates[from as usize..from as usize + 60].iter().sum::<f64>() / 60.0;
+        (felt.before, felt.after) = (mean(stuck.0 - 90), mean(stuck.0 + stuck.1 + 15));
+    }
     felt.late = late as f64 / true_at.len() as f64;
     let leaps = shown.windows(2).map(|w| (w[1] - w[0]).length());
     felt.leap = leaps.filter(|l| *l < 200.0).fold(0.0, f64::max);
@@ -263,19 +282,26 @@ const CABLE: Way = Way {
     far: 1,
     jitter: 0,
     bunch: 1,
+    stuck: (0, 0),
 };
 const BAD: Way = Way {
     lost: 20,
     far: 2,
     jitter: 3,
-    bunch: 1,
+    ..CABLE
 };
 /// As wireless ones do: nothing for a while, and then all of it.
 const BUNCHES: Way = Way {
     lost: 5,
-    far: 1,
     jitter: 1,
     bunch: 6,
+    ..CABLE
+};
+/// A good one that stops for a fifth of a second, once.
+const HICCUP: Way = Way {
+    jitter: 1,
+    stuck: (1000, 12),
+    ..CABLE
 };
 
 #[test]
@@ -341,4 +367,11 @@ fn a_player_leaves_on_every_machine() {
     // With no frame it stands still.
     assert_eq!(s.advance(&mut w, 1.0, Held::default()), 0);
     assert!(!s.unfinished());
+}
+
+/// After a hiccup things are soon as quick as they were before it.
+#[test]
+fn a_hiccup_is_over_when_the_line_is_back() {
+    let felt = play_on(true, 1500, HICCUP, true);
+    assert!(felt.after < felt.before + 2.0, "{felt:?}");
 }

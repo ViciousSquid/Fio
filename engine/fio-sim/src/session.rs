@@ -3342,6 +3342,9 @@ impl PlaySession {
                 break;
             }
             if !self.take_frame(world) {
+                if let Some(t) = self.together.as_mut() {
+                    t.stands();
+                }
                 // (The whole of a tick is shown, and the next not begun.)
                 self.accumulator = TICK_DT * (1.0 - 1e-9);
                 break;

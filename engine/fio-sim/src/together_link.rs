@@ -27,6 +27,9 @@ const MOST_INPUTS: usize = 120;
 const GOES_ON: u32 = 20;
 /// Over so many ticks it is seen whether a guest's inputs lie waiting.
 const WATCHED: u32 = 40;
+/// Ticks without one missing, after which the next that is missing is no
+/// habit of the connection's: once it is there, nothing is kept in reserve.
+const RARE: u32 = 240;
 /// So many are too many at once: the rest go into one.
 const TOO_MANY: usize = 10;
 /// The digests of this many comparisons are kept.
@@ -65,6 +68,11 @@ struct Seat {
     last: SeatInput,
     /// Ticks without any.
     silent: u32,
+    /// Ticks that went on without one that is still to come.
+    owed: usize,
+    /// Ticks since one was missing last, and whether that was long before.
+    calm: u32,
+    rare: bool,
     /// The fewest that lay waiting after a tick, of so many.
     fewest: usize,
     seen: u32,
@@ -95,7 +103,11 @@ impl Seat {
     /// that came are in it.
     fn next(&mut self) -> (u8, SeatInput) {
         let Some(mut now) = self.waiting.pop_front() else {
+            if self.silent == 0 {
+                (self.rare, self.calm) = (self.calm > RARE, 0);
+            }
             self.silent += 1;
+            self.owed += 1;
             (self.fewest, self.seen) = (0, 0);
             self.last = match self.silent <= GOES_ON {
                 true => self.last.goes_on(),
@@ -104,8 +116,13 @@ impl Seat {
             return (0, self.last.clone());
         };
         self.silent = 0;
+        self.calm = self.calm.saturating_add(1);
         let mut used = 1;
         let more = match self.waiting.len() {
+            // (Their player has gone on already for what comes late: it goes
+            // into one tick, and all is as quick as it was. Where that
+            // happens again and again, some are to lie waiting.)
+            n if self.owed > 0 && self.rare => self.owed.min(n),
             n if n > TOO_MANY => n - 2,
             n if n > 0 && self.seen >= WATCHED && self.fewest > 0 => 1,
             _ => 0,
@@ -114,6 +131,7 @@ impl Seat {
             now.and(next);
             used += 1;
         }
+        self.owed = 0;
         if self.seen >= WATCHED || more > 0 {
             (self.fewest, self.seen) = (usize::MAX, 0);
         }
@@ -455,6 +473,38 @@ mod tests {
         // Who says nothing any more stands still.
         assert_eq!(got.last().unwrap().seats[1], (0, SeatInput::default()));
         assert_eq!(lead.behind(), Some((3, 0)));
+    }
+
+    /// What comes late goes into one tick, with every press, and none of the
+    /// ticks between them shot by itself.
+    #[test]
+    fn what_comes_late_is_made_good_at_once() {
+        let mut lead = Lead::new(1, &[None, Some(3)]);
+        let mut follow = Follow::new(1);
+        let mut shoots = press(1);
+        shoots.click = true;
+        shoots.input.actions.set(Action::Fire, true);
+        shoots.input.move_z = 1.0;
+        let own = SeatInput::default();
+        for _ in 0..=RARE + 1 {
+            follow.does(&shoots);
+            lead.hear(3, &follow.packet(0)).unwrap();
+            lead.make(&own);
+            for p in lead.packets(3) {
+                follow.hear(&p);
+            }
+        }
+        for _ in 0..6 {
+            follow.does(&shoots);
+            let f = lead.make(&own).seats.remove(1);
+            assert_eq!(f.0, 0);
+            assert!(f.1.input.move_z == 1.0 && !f.1.click && !f.1.input.does(Action::Fire));
+        }
+        follow.does(&shoots);
+        lead.hear(3, &follow.packet(0)).unwrap();
+        let (used, all) = lead.make(&own).seats.remove(1);
+        assert_eq!((used, all.input.slots.len(), all.input.look.0), (7, 7, 7.0));
+        assert_eq!(lead.make(&own).seats[1].0, 0);
     }
 
     #[test]

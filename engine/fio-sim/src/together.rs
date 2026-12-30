@@ -375,6 +375,12 @@ struct Pace {
     seen: f64,
     /// Seconds it is to catch up.
     owed: f64,
+    /// It stands still now, for so long already; how long before it last did;
+    /// and what it makes good of that at twice the speed.
+    dry: bool,
+    still: f64,
+    calm: f64,
+    rush: f64,
 }
 
 /// It is looked at over so many seconds.
@@ -384,6 +390,10 @@ const HASTE: f64 = 0.05;
 /// Further behind than so many frames, it hurries, so many times as fast.
 const FAR_BEHIND: usize = 20;
 const HURRY: f64 = 4.0;
+/// Seconds without standing still, after which the next time is no habit of
+/// the connection's: what was missed is made good at once. Where it happens
+/// again and again, frames are to lie waiting.
+const RARE: f64 = 4.0;
 
 impl Pace {
     fn new() -> Pace {
@@ -391,19 +401,41 @@ impl Pace {
             least: usize::MAX,
             seen: 0.0,
             owed: 0.0,
+            dry: false,
+            still: 0.0,
+            calm: 0.0,
+            rush: 0.0,
         }
     }
 
     /// The time that goes by in the world in `elapsed` seconds.
     fn goes(&mut self, elapsed: f64, waiting: usize) -> f64 {
         self.seen += elapsed;
+        if self.dry && waiting == 0 {
+            self.still += elapsed;
+            return elapsed;
+        }
+        if std::mem::take(&mut self.dry) {
+            self.rush = if self.calm > RARE { self.still } else { 0.0 };
+            (self.still, self.calm) = (0.0, 0.0);
+        }
+        self.calm += elapsed;
         if self.seen > WATCHED {
-            let one = self.least > 0 && self.least != usize::MAX;
-            self.owed = if one { TICK_DT } else { 0.0 };
+            let more = if self.least == usize::MAX {
+                0
+            } else {
+                self.least
+            };
+            self.owed = more as f64 * TICK_DT;
             (self.least, self.seen) = (usize::MAX, 0.0);
         }
         if waiting > FAR_BEHIND {
             return elapsed * HURRY;
+        }
+        if self.rush > 0.0 && waiting > 1 {
+            let more = elapsed.min(self.rush);
+            self.rush -= more;
+            return elapsed + more;
         }
         let more = (elapsed * HASTE).min(self.owed);
         self.owed -= more;
@@ -475,6 +507,13 @@ impl Together {
         match self.pace.as_mut() {
             Some(p) => p.goes(elapsed, waiting),
             None => elapsed,
+        }
+    }
+
+    /// There is no frame for the next tick.
+    pub(crate) fn stands(&mut self) {
+        if let Some(p) = self.pace.as_mut() {
+            p.dry = true;
         }
     }
 
