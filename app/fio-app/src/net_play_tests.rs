@@ -6,6 +6,7 @@ use crate::net_same::tests::{host, join, until, Desk};
 use fio_sim::together::Digest;
 use std::collections::BTreeMap;
 use std::net::UdpSocket;
+use std::sync::atomic::{AtomicU64, Ordering};
 use winit::keyboard::KeyCode;
 
 /// A hall with monsters who chase, things to pick up, a portal pair and
@@ -317,6 +318,66 @@ fn plays_until(tick: u64, a: &mut Desk, b: &mut Desk, hands: &mut [Hand; 2]) {
         );
         assert!(b.app.playing(), "{}", b.app.ui.status);
     }
+}
+
+/// A way that loses the first copy of every piece of a message the host sends
+/// (`fio_net::udp`: kind 3), and nothing else; and how many it lost.
+fn way_that_loses_each_message_once(host: u16) -> (u16, Arc<AtomicU64>) {
+    let front = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let back = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = front.local_addr().unwrap().port();
+    let lost = Arc::new(AtomicU64::new(0));
+    let count = lost.clone();
+    for s in [&front, &back] {
+        s.set_nonblocking(true).unwrap();
+    }
+    std::thread::spawn(move || {
+        let (mut guest, mut seen) = (None, std::collections::HashSet::new());
+        let (mut buf, mut quiet) = ([0u8; 2048], Instant::now());
+        while quiet.elapsed() < Duration::from_secs(30) {
+            while let Ok((n, who)) = front.recv_from(&mut buf) {
+                (guest, quiet) = (Some(who), Instant::now());
+                let _ = back.send_to(&buf[..n], ("127.0.0.1", host));
+            }
+            while let Ok((n, _)) = back.recv_from(&mut buf) {
+                quiet = Instant::now();
+                if n > 3 && buf[3] == 3 && seen.insert(buf[..n].to_vec()) {
+                    count.fetch_add(1, Ordering::Relaxed);
+                } else if let Some(g) = guest {
+                    let _ = front.send_to(&buf[..n], g);
+                }
+            }
+            std::thread::sleep(Duration::from_micros(500));
+        }
+    });
+    (port, lost)
+}
+
+/// What a match begins from is sent until it has come: neither waits for the
+/// other for ever, at the first beginning or at the next.
+#[test]
+fn a_beginning_that_is_lost_comes_again() {
+    let hall = hall();
+    let lost = std::cell::OnceCell::new();
+    let way = |host| {
+        let (port, count) = way_that_loses_each_message_once(host);
+        lost.set(count).unwrap();
+        port
+    };
+    let (mut a, mut b) = two("play-lost", &[("Hall", &hall)], way);
+    let lost = || lost.get().unwrap().load(Ordering::Relaxed);
+    let mut before = lost();
+    a.app.play_or_open();
+    for epoch in 1..=2 {
+        frames_until("both play", &mut [&mut a, &mut b], |d| {
+            d.iter()
+                .all(|d| ran(d) > 60 && d.app.net.play.epoch == epoch)
+        });
+        assert!(lost() > before, "it was lost at first");
+        before = lost();
+        a.app.share_anew();
+    }
+    assert!(agree(&a, &b) > 0);
 }
 
 /// 15 % of all packets lost, 25 to 35 ms on the way each way: still one
@@ -745,6 +806,84 @@ fn flags_with_bots_is_one_match_on_a_bad_connection() {
         )
     };
     a_match_with_bots("play-ctf", Some("CTF TUNNEL"), 6, 1.0, way);
+}
+
+/// The menu over the match, on the host's machine: a bot more, bots fewer,
+/// and the end of it are the same on both machines.
+#[test]
+fn bots_that_come_and_go_and_the_end_are_the_same_on_both() {
+    let _one = crate::files_tests::one_package();
+    let (mut a, mut b) = two_with_the_game("play-over", |p| p);
+    let epoch = the_match_begins(&mut [&mut a, &mut b], None, 3);
+    let mut hands = [Hand(5), Hand(6)];
+    let on = ran(&a) + 240;
+    plays_until(on, &mut a, &mut b, &mut hands);
+    let bots = |d: &mut Desk| fighters(d).iter().filter(|r| r.bot).count();
+    assert_eq!(bots(&mut a), 3);
+    // (The two let go of everything: the mouse is the menu's.)
+    for d in [&mut a, &mut b] {
+        d.app.keys.clear();
+        (d.app.mouse, d.app.shot, d.app.slot) = ((0.0, 0.0), false, None);
+    }
+    let menu = |a: &mut Desk, b: &mut Desk| {
+        let m = || crate::game_input::Press::Key(KeyCode::KeyM);
+        a.app.game_press(m(), false);
+        let to = ran(a) + 4;
+        while ran(a) < to {
+            frame(&mut [&mut *a, &mut *b]);
+        }
+        a.app.game_release(m());
+        let to = ran(a) + 4;
+        while ran(a) < to {
+            frame(&mut [&mut *a, &mut *b]);
+        }
+    };
+    menu(&mut a, &mut b);
+    for (button, left) in [
+        ("AddBot", 4),
+        ("RemoveBot", 3),
+        ("RemoveBot", 2),
+        ("AddBot", 3),
+    ] {
+        clicks(&mut [&mut a, &mut b], button, 0.5);
+        one_moment(&mut a, &mut b);
+        assert_eq!([bots(&mut a), bots(&mut b)], [left; 2], "{button}");
+    }
+    // They fight on for a while, and then it is over.
+    menu(&mut a, &mut b);
+    let on = ran(&a) + 300;
+    plays_until(on, &mut a, &mut b, &mut hands);
+    for d in [&mut a, &mut b] {
+        d.app.keys.clear();
+        (d.app.mouse, d.app.shot, d.app.slot) = ((0.0, 0.0), false, None);
+    }
+    menu(&mut a, &mut b);
+    clicks(&mut [&mut a, &mut b], "Exit", 0.5);
+    one_moment(&mut a, &mut b);
+    assert_eq!([bots(&mut a), bots(&mut b)], [0; 2]);
+    let on = ran(&a) + 180;
+    plays_until(on, &mut a, &mut b, &mut hands);
+    one_moment(&mut a, &mut b);
+    assert!(agree(&a, &b) >= 10);
+    assert_eq!(a.app.net.play.epoch, epoch, "it was never put right");
+    for d in [a, b] {
+        std::fs::remove_dir_all(&d.root).unwrap();
+    }
+}
+
+/// Go on until both have run the same ticks: they are one world then, and
+/// their fighters are the same.
+fn one_moment(a: &mut Desk, b: &mut Desk) {
+    let end = Instant::now() + Duration::from_secs(20);
+    let at = |d: &Desk| d.app.session.as_ref().unwrap().ticks;
+    while at(a) != at(b) {
+        assert!(Instant::now() < end, "{} {}", at(a), at(b));
+        frame(&mut [&mut *a, &mut *b]);
+    }
+    let of = |d: &Desk| fio_sim::together::digest(d.app.session.as_ref().unwrap(), &d.app.ed.world);
+    let apart = fio_sim::together::differs(&of(a), &of(b));
+    assert_eq!(apart, Vec::<&str>::new(), "at tick {}", at(a));
+    assert_eq!(fighters(a), fighters(b));
 }
 
 #[path = "net_far_tests.rs"]
