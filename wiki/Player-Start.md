@@ -95,6 +95,36 @@ The primary start holds the world's sky. Making another start primary moves the 
 
 **HD Sky** is drawn with full lighting ([Renderer](https://github.com/ViciousSquid/Fio/wiki/Renderer)), with procedural clouds that drift and throw their shadow on the ground; simple lighting, which Quality **Low** has, draws the **Sky image** only, unless **Sun in simple lighting** is set (below). The keys cover the sky (`hd_sky`: Panorama when the map has a sky image, otherwise None), the sun (`hd_sun`, `hd_sun_azimuth` 135, `hd_sun_elevation` 42, `hd_sun_color`, `hd_sun_intensity` 3.4, `hd_shadow_strength` 1.0), the procedural atmosphere and clouds (`hd_turbidity`, `hd_rayleigh`, `hd_mie`, `hd_mie_g`, `hd_cloud_cover`, `hd_cloud_softness`, `hd_wind_x`, `hd_wind_z`, `hd_cloud_shadows`, `hd_ground_color`), haze (`hd_haze`, `hd_haze_falloff`) and the look (`hd_bloom`, `hd_ao`, `hd_tint`, `hd_saturation`, `hd_vignette`, `hd_grain`). Exposure and contrast are under [Picture](#picture). See [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight).
 
+### Sky cycle
+
+*New in 4.0.* **Sky cycle** (`sky_cycle`), on the primary start, lets the time of day pass slowly while the map is played. **Edit...** opens it as text, with an example in it. It is a list of moments, the `keyframes`, and Fio goes smoothly from each to the next:
+
+```json
+{
+  "stage_seconds": 210,
+  "loop": true,
+  "keyframes": [
+    {"name": "Day", "hd": {"hd_sun_elevation": 42}},
+    {"name": "Night", "seconds": 60, "hd": {"hd_exposure": -0.5},
+     "lights": [{"match": "Street*", "intensity": 1.5}]}
+  ]
+}
+```
+
+| Key | What it does |
+| --- | --- |
+| `stage_seconds` | How long it takes from one moment to the next. 210 unless you say otherwise |
+| `loop` | `true`: from the last back to the first, over and over. `false`: it stays at the last |
+| `ease` | `smooth` starts and ends each step gently. `linear` goes at one speed |
+| `keyframes` | The moments. Each has a `name`, and may have the rows below |
+| `seconds` | How long it takes from this moment to the next, instead of `stage_seconds` |
+| `sky_image` | The sky picture then |
+| `hd` | Any of the HD Sky and Picture keys, such as `hd_sun_azimuth` |
+| `lights` | Which lights change: `match` is a name, and `*` stands for anything. `intensity` multiplies the light's own, `colour` replaces its colour |
+| `classic` | Tints the picture in simple lighting, which draws no HD Sky. Example: `{"tint": [120, 140, 200], "strength": 0.6}` |
+
+It runs only in Play. Stop puts every light back. The console's `skycycle` jumps to a moment or changes the speed: `skycycle stage 1` goes to the second one (the first is 0), `skycycle speed 20` runs twenty times as fast.
+
 ### Sun in simple lighting
 
 *New in 4.0.* **Sun in simple lighting** (`hd_sun_classic`, 0 to 4) gives simple lighting the same sun, with its shadows. The row shows when the HD Sky has a **Sun**.
