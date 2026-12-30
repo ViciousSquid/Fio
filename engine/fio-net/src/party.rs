@@ -107,6 +107,9 @@ pub enum Do {
     Answer(u32, Mine),
     /// To the host (from one who joined), or to one or all who joined.
     Send(Option<u8>, Vec<u8>),
+    /// The same, at once and once: it may be lost, come late or twice, and is
+    /// no longer than a packet (1150 bytes).
+    Quick(Option<u8>, Vec<u8>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -114,6 +117,8 @@ pub enum Event {
     Came(u8),
     Went(u8),
     Message(u8, Vec<u8>),
+    /// A [`Do::Quick`] of theirs.
+    Quick(u8, Vec<u8>),
     /// This machine is in, as this one.
     In(u8),
     Over(String),
@@ -651,6 +656,19 @@ impl Party {
                     _ => {}
                 }
             }
+            Do::Quick(to, data) => {
+                let Some(e) = self.endpoint.as_mut() else {
+                    return;
+                };
+                match self.shown.stage {
+                    Stage::Host => {
+                        let to = self.members.iter().filter(|m| to.is_none_or(|t| t == m.id));
+                        to.for_each(|m| e.quick(m.peer, &data));
+                    }
+                    Stage::Joined => self.host.iter().for_each(|h| e.quick(h.0, &data)),
+                    _ => {}
+                }
+            }
             Do::LetIn(_) | Do::Remove(_) | Do::NewCode => {}
         }
     }
@@ -1098,6 +1116,14 @@ impl Party {
                     }
                 }
                 Heard::Message(peer, m) => out.extend(self.take(peer, m, now)),
+                Heard::Quick(peer, m) => {
+                    let from = match self.shown.stage {
+                        Stage::Host => self.members.iter().find(|m| m.peer == peer).map(|m| m.id),
+                        Stage::Joined => Some(0),
+                        _ => None,
+                    };
+                    out.extend(from.map(|from| Event::Quick(from, m)));
+                }
                 Heard::Gone(peer, why) => {
                     self.door.retain(|d| d.peer != peer);
                     if let Some(went) = self.went(peer) {

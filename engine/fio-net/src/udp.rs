@@ -51,6 +51,7 @@ mod kind {
     pub const FULL: u8 = 9;
     pub const WHO: u8 = 10;
     pub const HERE: u8 = 11;
+    pub const QUICK: u8 = 12;
 }
 
 pub type PeerId = u32;
@@ -59,6 +60,8 @@ pub type PeerId = u32;
 pub enum Heard {
     Connected(PeerId),
     Message(PeerId, Vec<u8>),
+    /// Sent once: not in order, and perhaps not all of them.
+    Quick(PeerId, Vec<u8>),
     Gone(PeerId, String),
     /// The address the Internet sees this socket by.
     Seen(SocketAddrV4),
@@ -396,6 +399,16 @@ impl Endpoint {
         }
     }
 
+    /// `message` once, now: it may be lost, come late or twice. One that fits
+    /// no packet does not go.
+    pub fn quick(&mut self, to: PeerId, message: &[u8]) {
+        let Some(p) = self.peer(to).filter(|p| p.open) else { return };
+        if message.len() <= CHUNK {
+            let (packet, at) = (packet(kind::QUICK, p.conn, &[message]), p.at);
+            self.put(&packet, at);
+        }
+    }
+
     pub fn address(&self, id: PeerId) -> Option<SocketAddrV4> {
         self.peers.iter().find(|p| p.id == id).map(|p| p.at)
     }
@@ -528,6 +541,16 @@ impl Endpoint {
                         heard.extend(messages.into_iter().map(|m| Heard::Message(id, m)));
                     }
                     Err(why) => bad = Some(why),
+                }
+            }
+            kind::QUICK if p.open => {
+                if now - p.count.0 >= 1.0 {
+                    p.count = (now, 0);
+                }
+                p.count.1 += 1;
+                match self.host && p.count.1 > FLOOD {
+                    true => bad = Some("It sent more than it may."),
+                    false => heard.push(Heard::Quick(id, body.to_vec())),
                 }
             }
             kind::HAVE if body.len() >= 12 => {

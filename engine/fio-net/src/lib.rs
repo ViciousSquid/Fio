@@ -43,7 +43,15 @@ impl Net {
                     Stage::Host | Stage::Joined => REST,
                     _ => REST_ALONE,
                 };
-                let mut next = told.recv_timeout(rest);
+                // (Where a match is played no more than this is lost on the
+                // way: Windows would wait for a clock that is slower.)
+                let mut next = match rest == REST {
+                    true => {
+                        std::thread::sleep(REST);
+                        told.recv_timeout(Duration::ZERO)
+                    }
+                    false => told.recv_timeout(rest),
+                };
                 loop {
                     match next {
                         Ok(what) => party.act(what, clock.elapsed().as_secs_f64()),
@@ -141,6 +149,31 @@ mod tests {
                 .any(|e| e == Event::Message(0, world.clone()))
         });
         println!("3 MB in {:?}", began.elapsed());
+        // There and back at once, as in a match.
+        let began = Instant::now();
+        for n in 0..100u8 {
+            guest.act(Do::Quick(None, vec![n; 40]));
+            until("it goes", || {
+                host.events().any(|e| e == Event::Quick(1, vec![n; 40]))
+            });
+            host.act(Do::Quick(None, vec![n; 1100]));
+            until("it comes back", || {
+                guest.events().any(|e| e == Event::Quick(0, vec![n; 1100]))
+            });
+        }
+        println!("there and back: {:?}", began.elapsed() / 100);
+        // One too long for a packet does not go, and nothing is upset.
+        host.act(Do::Quick(None, vec![1; 1200]));
+        host.act(Do::Quick(None, vec![2; 3]));
+        until("the short one comes", || {
+            guest.events().any(|e| match e {
+                Event::Quick(0, m) => {
+                    assert_eq!(m, vec![2; 3]);
+                    true
+                }
+                _ => false,
+            })
+        });
         drop(guest);
         until("it is told", || host.events().any(|e| e == Event::Went(1)));
     }
