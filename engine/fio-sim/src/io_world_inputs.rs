@@ -35,6 +35,26 @@ pub struct SpawnFactory {
     rng: PyRandom,
 }
 
+/// UUIDs for a match on several machines: each the next that follows from the
+/// match's own key, which is another for every match. So all machines make the
+/// same ones, and no two things anywhere have one between them.
+struct MatchIds {
+    key: [u8; 16],
+    made: u64,
+}
+
+impl fio_entities::naming::IdGen for MatchIds {
+    fn new_id(&mut self) -> String {
+        self.made += 1;
+        let mut sum = fio_format::sha256::Sha256::new();
+        sum.update(&self.key);
+        sum.update(&self.made.to_le_bytes());
+        let mut b = [0; 16];
+        b.copy_from_slice(&sum.digest()[..16]);
+        fio_format::ids::format_uuid4(b)
+    }
+}
+
 impl fmt::Debug for SpawnFactory {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SpawnFactory").finish_non_exhaustive()
@@ -49,6 +69,13 @@ impl SpawnFactory {
             cx: EntityContext::new(Box::new(RandomIds::new())),
             rng: PyRandom::new(0),
         }
+    }
+
+    /// From now on ids are the match's (`crate::together`), and the numbers
+    /// begin anew.
+    pub(crate) fn ids_from(&mut self, key: [u8; 16]) {
+        self.cx.ids = Box::new(MatchIds { key, made: 0 });
+        self.rng = PyRandom::new(0);
     }
 
     /// The map record of a new thing of the class `type_name` names

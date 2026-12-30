@@ -1,0 +1,233 @@
+//! One match on several machines (`fio_sim::together`): two sessions that
+//! have nothing between them but packets, of which many are lost, are the
+//! same world at every tick.
+
+use std::collections::VecDeque;
+
+use fio_logic::pystr::py_str;
+use fio_sim::input::{Action, PlayerInput};
+use fio_sim::session::{Held, PlaySession, TICK_DT};
+use fio_sim::together::{digest, SeatInput};
+use fio_sim::together_link::{Follow, Lead};
+use fio_world::World;
+
+const KEY: [u8; 16] = [7; 16];
+
+/// A floor with monsters, pickups, a portal pair, loose props and a spawner.
+fn level() -> fio_json::Value {
+    let mut things = vec![
+        r#"{"type":"playerstart","pos":[0,48,0],"properties":{"name":"Start","id":"start","primary":true,"angle":90,"starting_weapon":"gun2","friendly_fire":true,"game_keys":"R"}}"#.to_string(),
+        r#"{"type":"path_node","pos":[-2000,96,-2000],"properties":{"id":"n1","name":"N1"}}"#.into(),
+        r#"{"type":"portal","pos":[600,64,-600],"properties":{"id":"pa","name":"PA","angle":0,"target":"PB","width":128,"height":128}}"#.into(),
+        r#"{"type":"portal","pos":[-600,64,-600],"properties":{"id":"pb","name":"PB","angle":180,"target":"PA","width":128,"height":128}}"#.into(),
+    ];
+    for n in 0..6 {
+        let (x, z) = (n * 150 - 400, -500 - n * 40);
+        things.push(format!(
+            r#"{{"type":"monster","pos":[{x},64,{z}],"properties":{{"id":"m{n}","name":"M{n}","monster_type":"human","health":60,"awake":true}}}}"#
+        ));
+    }
+    for n in 0..5 {
+        things.push(format!(
+            r#"{{"type":"pickup","pos":[{},24,-200],"properties":{{"id":"h{n}","name":"H{n}","item_type":"health","respawns":true}}}}"#,
+            n * 80 - 160
+        ));
+    }
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[{}]}}"#,
+        things.join(",")
+    );
+    fio_json::parse(&doc).unwrap()
+}
+
+fn begin(mine: usize) -> (World, PlaySession) {
+    let mut w = World::from_level(&level()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    s.add_player(&w).unwrap();
+    s.share(mine, KEY);
+    (w, s)
+}
+
+/// Somebody who walks, turns, jumps, shoots and reaches for things.
+struct Hand(u64);
+
+impl Hand {
+    fn number(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn does(&mut self, tick: u64) -> SeatInput {
+        let mut input = PlayerInput::default();
+        let way = self.0 >> 32;
+        if tick.is_multiple_of(37) {
+            self.number();
+        }
+        (input.move_x, input.move_z) = ((way % 3) as f64 - 1.0, (way / 3 % 3) as f64 - 1.0);
+        let n = self.number();
+        input.look = ((n % 41) as f64 - 20.0, (n / 41 % 9) as f64 - 4.0);
+        input.actions.set(Action::Jump, n.is_multiple_of(50));
+        input.actions.set(Action::Use, n.is_multiple_of(71));
+        if n.is_multiple_of(97) {
+            input.keys.push(("R", n.is_multiple_of(2)));
+        }
+        if n.is_multiple_of(211) {
+            input.slots.push((n % 5) as u8 + 1);
+        }
+        SeatInput {
+            input,
+            click: n.is_multiple_of(5),
+            ..SeatInput::default()
+        }
+    }
+}
+
+/// Packets under way: each with the tick it arrives in.
+#[derive(Default)]
+struct Air(VecDeque<(u64, Vec<u8>)>);
+
+impl Air {
+    fn send(&mut self, at: u64, packet: Vec<u8>) {
+        self.0.push_back((at, packet));
+    }
+    fn come(&mut self, now: u64) -> Vec<Vec<u8>> {
+        let (here, on) = std::mem::take(&mut self.0)
+            .into_iter()
+            .partition(|p| p.0 <= now);
+        self.0 = on;
+        let here: VecDeque<(u64, Vec<u8>)> = here;
+        here.into_iter().map(|p| p.1).collect()
+    }
+}
+
+/// `ticks` of the two playing, `lost` of 100 packets lost, each `far` ticks
+/// under way and up to `jitter` more.
+fn play_together(ticks: u64, lost: u64, far: u64, jitter: u64) {
+    let (mut hw, mut host) = begin(0);
+    let (mut gw, mut guest) = begin(1);
+    assert_eq!(digest(&host, &hw), digest(&guest, &gw));
+    let (mut lead, mut follow) = (Lead::new(1, &[None, Some(9)]), Follow::new(1));
+    let mut hands = [Hand(0x1234_5678_9abc), Hand(0xfeed_beef_0042)];
+    let mut luck = Hand(99);
+    let (mut there, mut back) = (Air::default(), Air::default());
+    let mut compared = 0;
+    let (mut waited, mut stood, mut longest) = (0u64, 0, 0);
+    for tick in 1..=ticks {
+        // The host: what came, a frame, its tick.
+        for packet in there.come(tick) {
+            assert_eq!(lead.hear(9, &packet), Some(None), "apart at tick {tick}");
+        }
+        let frame = lead.make(&hands[0].does(tick));
+        host.together.as_mut().unwrap().push(frame);
+        assert_eq!(host.advance(&mut hw, TICK_DT * 1.0001, Held::default()), 1);
+        lead.came_to(std::mem::take(&mut host.together.as_mut().unwrap().digests));
+        for packet in lead.packets(9) {
+            if luck.number() % 100 >= lost {
+                back.send(tick + far + luck.number() % (jitter + 1), packet);
+            }
+        }
+        // The guest: what came, what its player does, the ticks there are.
+        for packet in back.come(tick) {
+            let frames = follow.hear(&packet).expect("a packet of the host's");
+            for f in frames {
+                assert!(guest.together.as_mut().unwrap().push(f));
+            }
+        }
+        let does = hands[1].does(tick).as_sent();
+        assert!(follow.does(&does));
+        guest.together.as_mut().unwrap().sent(does.input.look);
+        let ran = guest.advance(&mut gw, TICK_DT, Held::default());
+        stood = if ran == 0 { stood + 1 } else { 0 };
+        waited += u64::from(ran == 0);
+        longest = longest.max(stood);
+        let t = guest.together.as_mut().unwrap();
+        let came = std::mem::take(&mut t.digests);
+        compared += came.len();
+        follow.came_to(came);
+        let packet = follow.packet(t.ran);
+        if luck.number() % 100 >= lost {
+            there.send(tick + far + luck.number() % (jitter + 1), packet);
+        }
+    }
+    // The guest runs what is left, and is where the host is.
+    for tick in ticks + 1..ticks + 200 {
+        for packet in lead.packets(9) {
+            back.send(tick, packet);
+        }
+        for packet in back.come(tick) {
+            for f in follow.hear(&packet).expect("a packet of the host's") {
+                guest.together.as_mut().unwrap().push(f);
+            }
+        }
+        lead.hear(9, &follow.packet(guest.together.as_ref().unwrap().ran));
+        guest.advance(&mut gw, TICK_DT, Held::default());
+    }
+    assert_eq!((host.ticks, guest.ticks), (ticks, ticks));
+    assert_eq!(digest(&host, &hw), digest(&guest, &gw));
+    assert!(compared as u64 >= ticks / 60 - 4, "{compared}");
+    println!(
+        "{ticks} ticks, {lost} % lost, {far} + {jitter} ticks each way: stood still in {waited}"
+    );
+    // Not only the numbers of the digest: the whole of what a save keeps.
+    let whole = |s: &mut PlaySession, w: &World| {
+        s.players.act_as(0);
+        let mut save = s.capture_save(w, "map", "now");
+        if let Some(level) = save.get_mut("level").and_then(|l| l.as_object_mut()) {
+            level.remove("created");
+        }
+        py_str(&fio_json::Value::Object(save))
+    };
+    let (a, b) = (whole(&mut host, &hw), whole(&mut guest, &gw));
+    assert!(a == b, "the saves differ");
+    let hurt: f64 = host.players.iter().map(|p| p.vitals.health).sum();
+    assert!(hurt < 200.0, "nobody was even hurt");
+}
+
+#[test]
+fn two_machines_are_one_world() {
+    play_together(3000, 0, 1, 0);
+}
+
+#[test]
+fn and_over_a_bad_connection() {
+    play_together(3000, 20, 2, 3);
+}
+
+/// The view turns with the mouse at once, though the tick that takes the turn
+/// is still to come.
+#[test]
+fn the_own_view_turns_at_once() {
+    let (_w, mut guest) = begin(1);
+    let was = guest.render_eye().angle;
+    let t = guest.together.as_mut().unwrap();
+    t.unsent = (100.0, 0.0);
+    let turned = guest.render_eye().angle;
+    assert!(turned < was - 0.01);
+    guest.together.as_mut().unwrap().sent((100.0, 0.0));
+    assert_eq!(guest.render_eye().angle, turned);
+    assert_eq!(guest.render_eye_of(0).angle, was);
+}
+
+/// Who leaves is out of the list at the same tick, and who sees through whose
+/// eyes stays so.
+#[test]
+fn a_player_leaves_on_every_machine() {
+    let (mut w, mut s) = begin(1);
+    let mut lead = Lead::new(1, &[None, Some(9), Some(8)]);
+    s.players.act_as(0);
+    s.add_player(&w).unwrap();
+    s.share(2, KEY);
+    let third = s.players[2].id;
+    lead.leave(9);
+    let frame = lead.make(&SeatInput::default());
+    s.together.as_mut().unwrap().push(frame);
+    assert_eq!(s.advance(&mut w, TICK_DT * 1.0001, Held::default()), 1);
+    assert_eq!((s.players.len(), s.seat()), (2, 1));
+    assert_eq!(s.players[1].id, third);
+    assert_eq!(s.players.id, third);
+    // With no frame it stands still.
+    assert_eq!(s.advance(&mut w, 1.0, Held::default()), 0);
+    assert!(!s.unfinished());
+}

@@ -371,6 +371,8 @@ pub struct PlaySession {
     /// Session-local entity references, I/O connections and LogicState data.
     pub(crate) index: EntityIndex,
     pub(crate) accumulator: f64,
+    /// This is one machine's part of a match on several (`crate::together`).
+    pub together: Option<Box<crate::together::Together>>,
     /// How many ticks this frame has had.
     frame_ticks: u32,
     /// How fast the world goes by (Rust only: the console's `speed world`):
@@ -773,6 +775,7 @@ impl PlaySession {
             kill_height,
             index,
             accumulator: 0.0,
+            together: None,
             frame_ticks: 0,
             world_speed: 1.0,
             game: None,
@@ -3313,7 +3316,10 @@ impl PlaySession {
         self.accumulator %= TICK_DT;
     }
 
-    fn begin_frame(&mut self, elapsed: f64) {
+    fn begin_frame(&mut self, mut elapsed: f64) {
+        if let Some(t) = self.together.as_mut() {
+            elapsed = t.goes(elapsed);
+        }
         self.accumulator += elapsed.max(0.0) * self.world_speed;
         self.frame_ticks = 0;
     }
@@ -3325,6 +3331,11 @@ impl PlaySession {
                 self.accumulator = 0.0;
                 break;
             }
+            if !self.take_frame(world) {
+                // (The whole of a tick is shown, and the next not begun.)
+                self.accumulator = TICK_DT * (1.0 - 1e-9);
+                break;
+            }
             self.accumulator -= TICK_DT;
             self.run_tick(world);
             self.step_monster_ai(world);
@@ -3333,6 +3344,10 @@ impl PlaySession {
             if to_commands && (!asked.console_commands.is_empty() || asked.level_change.is_some()) {
                 break;
             }
+        }
+        if let Some(t) = self.together.as_mut() {
+            t.rests();
+            self.players.act_as(self.seat());
         }
         self.frame_ticks - before
     }
@@ -3355,6 +3370,11 @@ impl PlaySession {
             Some(rec) => Ok(self.add_map_record(world, &rec)),
             None => Err(format!("unknown type '{class}'")),
         }
+    }
+
+    /// The UUIDs of what is made from now on come from `key`.
+    pub(crate) fn ids_from(&mut self, key: [u8; 16]) {
+        self.spawn_factory().ids_from(key);
     }
 
     fn spawn_factory(&mut self) -> &mut crate::io_world_inputs::SpawnFactory {
@@ -3565,7 +3585,7 @@ impl PlaySession {
     /// consumed (the next tick applies exactly this), so looking is
     /// immediate at any frame rate while movement stays on the fixed tick.
     pub fn render_eye(&self) -> Eye {
-        self.render_eye_of(0)
+        self.render_eye_of(self.seat())
     }
 
     /// [`Self::render_eye`] of the player at `place`.
@@ -3587,9 +3607,9 @@ impl PlaySession {
                 *at = was + (*at - was) * t;
             }
         }
-        let next = p.input.pending();
+        let (look, next) = (self.turned_ahead(place), p.input.pending().turn);
         let turn = now.angle - spun * (1.0 - t);
-        let (angle, pitch) = turned(turn, now.pitch, next.look, next.turn, self.accumulator);
+        let (angle, pitch) = turned(turn, now.pitch, look, next, self.accumulator);
         // In a gravity frame the look turns about the frame's up.
         let basis = now.basis.map(|_| {
             let (_, f, u) = gravity_frame::view_basis_looking(&p.body, angle, pitch);
@@ -3638,7 +3658,7 @@ impl PlaySession {
 
     /// The camera while a Zoom screen holds the player, or `None`.
     pub fn gui_camera(&self) -> Option<Eye> {
-        self.gui_camera_of(0)
+        self.gui_camera_of(self.seat())
     }
 
     pub fn gui_camera_of(&self, place: usize) -> Option<Eye> {

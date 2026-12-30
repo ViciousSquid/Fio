@@ -83,6 +83,15 @@ pub fn named(word: &str) -> Option<&'static str> {
     KEYS.iter().find(is).map(|k| k.0)
 }
 
+/// The number `key` goes by between machines, and the key of a number.
+pub(crate) fn number_of(key: &str) -> Option<u8> {
+    KEYS.iter().position(|k| k.0 == key).map(|n| n as u8)
+}
+
+pub(crate) fn numbered(n: u8) -> Option<&'static str> {
+    KEYS.get(usize::from(n)).map(|k| k.0)
+}
+
 fn reserved(word: &str) -> bool {
     let p = plain(word);
     let function = p.strip_prefix('f').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
