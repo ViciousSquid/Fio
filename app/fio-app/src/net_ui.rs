@@ -725,7 +725,7 @@ impl NetWin {
         note(
             ui,
             if host {
-                "Press START: everybody who is connected plays in your match. Who comes later is let in while it goes on."
+                "Continue, and play: everybody who is connected is in your match. Who comes later is let in while it goes on."
             } else {
                 "The host begins the match, and you are in it. Your own map is as it was afterwards."
             },
