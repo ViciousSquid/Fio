@@ -36,8 +36,8 @@ The menu begins with **START** and **JOIN**, and a cog for the player's own sett
 good they are, limits, sides) and then lets each player choose a character: with teams the marine or the hazmat suit in the team's
 colour, or the team's flying monster. In **Flying Deathmatch** and **Flying CTF** everybody is a flying monster: charcoal, or with teams the
 team's colour. The game is for a single player, local, or over the Internet, and
-only the rows that matter for it show. The right side shows the chosen arena; **PLAY** under it begins at once for whoever plays alone. SAVE OR LEAVE, on the cog's page and on the first page over a match, is Fio's own pause menu, and so are the **Fio** tab on the menu and **Shift+Escape**. JOIN, and a local or Internet game, connect the machines; playing one match
-together over the connection is still to come in Fio. Over a match **Escape** brings the first page up, with RESUME, NEW MATCH and RESTART, **M** goes to the match page, and either puts it away; **Tab** shows
+only the rows that matter for it show. The right side shows the chosen arena; **PLAY** under it begins at once for whoever plays alone. SAVE OR LEAVE, on the cog's page and on the first page over a match, is Fio's own pause menu, and so are the **Fio** tab on the menu and **Shift+Escape**. JOIN, and a local or Internet game, connect the machines, which then
+play one match together: the menu, R and M are the host's, and everybody has their own name, scores and messages (`Fighter::named`). Over a match **Escape** brings the first page up, with RESUME, NEW MATCH and RESTART, **M** goes to the match page, and either puts it away; **Tab** shows
 the scores, **R** begins again and **V** leaves the match to spectate, and comes back into it. To spectate from the start, press **SPECTATE** beside NEXT on the match page: the bots fight
 and you fly about unseen (with fewer than two bots chosen there are two). **Left click** goes to the
 next player and **right click** to the one before, with their health and ammunition; **Space** goes from a player's eyes to behind them, where the
