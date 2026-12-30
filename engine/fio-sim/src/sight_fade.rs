@@ -16,6 +16,7 @@
 //! * `sight_opacity`: how solid it is at most, 0 to 1.
 
 use fio_json::{Map, Value};
+use fio_math::det;
 
 /// How a Prop fades by where the viewer stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,7 +53,7 @@ impl SightFade {
                     _ => None,
                 };
                 let yaw = yaw.unwrap_or(0.0).to_radians();
-                Some([yaw.sin(), 0.0, yaw.cos()])
+                Some([det::sin(yaw), 0.0, det::cos(yaw)])
             }
             _ => None,
         };
@@ -60,7 +61,7 @@ impl SightFade {
         Some(SightFade {
             near: number("sight_near", 256.0).max(0.0),
             far: number("sight_far", 0.0).max(0.0),
-            side: way.map(|way| (way, angle.cos(), (angle * 0.6).cos())),
+            side: way.map(|way| (way, det::cos(angle), det::cos(angle * 0.6))),
             time: number("sight_time", 0.3).max(0.0),
             most: number("sight_opacity", 1.0).clamp(0.0, 1.0),
         })
