@@ -541,6 +541,11 @@ pub struct AuxLights {
     restrung: bool,
     /// Those of them Play may move, each with where it was last found.
     movable: BTreeMap<u32, (Handle, Option<placement::Runtime>)>,
+    /// By slot: brushes live for the others of a match alone, which give no
+    /// light here, and those that went in or out since the last look
+    /// ([`crate::scene::Scene::sync_bubble`]).
+    pub elsewhere: fio_world::fasthash::FastSet<u32>,
+    pub flipped: Vec<u32>,
     film_colours: HashMap<(String, Option<[u64; 4]>), Option<Arc<FrameColours>>>,
     /// Each GUI emitter's look, by its layout and views, and its colour: the
     /// last one known until a new look is measured.
@@ -590,6 +595,8 @@ impl AuxLights {
             strung: BTreeMap::new(),
             restrung: false,
             movable: BTreeMap::new(),
+            elsewhere: Default::default(),
+            flipped: Vec::new(),
             film_colours: HashMap::new(),
             looks: Vec::new(),
             colours: HashMap::new(),
@@ -656,6 +663,7 @@ impl AuxLights {
                 slots.extend(self.movable.keys().filter_map(elsewhere));
             }
         }
+        slots.append(&mut self.flipped);
         slots.sort_unstable();
         slots.dedup();
         self.looked += slots.len();
@@ -675,7 +683,8 @@ impl AuxLights {
             let Some(rec) = world.brushes.record(h) else {
                 continue;
             };
-            if world.brushes.hidden(row) || !rec.get("emissive").is_some_and(Value::truthy) {
+            let hidden = world.brushes.hidden(row) || self.elsewhere.contains(&slot);
+            if hidden || !rec.get("emissive").is_some_and(Value::truthy) {
                 continue;
             }
             let now = runtime.and_then(|r| r.runtime(h));

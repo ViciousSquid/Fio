@@ -256,7 +256,8 @@ struct Item {
     /// Left out by the view filters: its spans hold nothing.
     filtered: bool,
     /// While editing: its sections are all switched off ([`crate::sections`]),
-    /// which hides it as a filter does.
+    /// which hides it as a filter does. In a match: it is live for the others
+    /// alone ([`Scene::bubble`]).
     off: bool,
     /// While editing, switched off by the streaming: not in the 3D view
     /// ([`Pools::on_3d`]), and in the 2D views as ever
@@ -825,6 +826,11 @@ pub struct Scene {
     /// set changes (the editor's picking copies it then, not per frame).
     pub filtered: HashSet<ObjectRef>,
     pub filtered_version: u64,
+    /// In a match on several machines in a Big World: what is live round the
+    /// others alone, which is neither made nor drawn here, and what went in
+    /// or out since the last [`Scene::sync`].
+    pub bubble: fio_sim::streaming::bubble::Bubble,
+    flipped: fio_sim::streaming::bubble::Flipped,
     /// The versions of it and of the entity table's rows that the sprites and
     /// models last took.
     left_out_seen: (u64, u64, Option<fio_world::Handle>),
@@ -1122,6 +1128,8 @@ impl Scene {
             editing: false,
             filtered: HashSet::new(),
             filtered_version: 0,
+            bubble: Default::default(),
+            flipped: Default::default(),
             left_out_seen: (0, 0, None),
             watched: None,
             placed_seen: 0,
@@ -1463,6 +1471,26 @@ impl Scene {
         self.caustics.sync(&waters);
     }
 
+    /// In a match on several machines in a Big World: work out what of the
+    /// live world is this machine's own to show, seen from `eye` (all of it
+    /// in any other Play, and without one). The next [`Scene::sync`] makes
+    /// what came in and lets go of what went out; the world is not told.
+    pub fn sync_bubble(&mut self, session: Option<&fio_sim::session::PlaySession>, eye: [f64; 3]) {
+        let flipped = match session {
+            Some(s) => s.own_bubble(eye, &mut self.bubble),
+            None => self.bubble.all(),
+        };
+        if flipped.brushes.is_empty() && flipped.things.is_empty() {
+            return;
+        }
+        let (brushes, things) = self.bubble.out();
+        self.entities.elsewhere.clone_from(things);
+        self.aux_lights.elsewhere.clone_from(brushes);
+        self.aux_lights.flipped.extend(&flipped.brushes);
+        self.flipped.brushes.extend(flipped.brushes);
+        self.flipped.things.extend(flipped.things);
+    }
+
     /// Note whether `o` is filtered out.
     fn note_filtered(&mut self, o: ObjectRef, f: bool) {
         let changed = if f {
@@ -1525,6 +1553,9 @@ impl Scene {
                 }
             },
         }
+        let flipped = std::mem::take(&mut self.flipped);
+        touched.extend(flipped.brushes.into_iter().map(|s| (Key::Brush(s), true)));
+        touched.extend(flipped.things.into_iter().map(|s| (Key::Thing(s), true)));
         rebuild |= std::mem::take(&mut self.restyle);
         self.whole_reads += u64::from(rebuild);
         self.objects_version += u64::from(rebuild || !touched.is_empty());
@@ -1606,11 +1637,11 @@ impl Scene {
         touched.extend(joined.into_iter().map(|s| (Key::Brush(s), true)));
         // What goes first, for what comes to take its place, and a cell's
         // brushes together: they will go together (`holes`).
-        let editing = self.editing;
+        let (editing, bubble) = (self.editing, &self.bubble);
         touched.sort_by_cached_key(|&(k, g)| {
             let k = match k {
                 Key::Brush(s) => match world.brushes.slot_row(s) {
-                    Some(r) if drawn_flags(world, r, editing) & bf::HIDDEN == 0 => {
+                    Some(r) if drawn_flags(world, r, editing, bubble) & bf::HIDDEN == 0 => {
                         (1, cell_of(world, r), s)
                     }
                     _ => (0, (0, 0), s),
@@ -2011,7 +2042,7 @@ impl Scene {
         let (seams, smooth) = (&self.seams, &self.smooth);
         let tex = self.textures.as_ref();
         let solid = self.display == crate::brush_shapes::Display::SolidLit;
-        let editing = self.editing;
+        let (editing, bubble) = (self.editing, &self.bubble);
         fio_par::map(rows, DERIVE_PARALLEL_MIN, |&row| {
             let rec = &world.brushes.records[row];
             let mut bounds = ([f64::MAX; 3], [f64::MIN; 3]);
@@ -2027,7 +2058,7 @@ impl Scene {
             let slot = world.brushes.handle(row).slot;
             let mut it = derive_brush(
                 rec,
-                drawn_flags(world, row, editing),
+                drawn_flags(world, row, editing, bubble),
                 &mut bounds,
                 texf,
                 (slot, seams.get(slot), smooth),
@@ -2064,7 +2095,7 @@ impl Scene {
             .filter(|it| it.gen == h.gen)?;
         let now = Some((
             world.brushes.revision[row],
-            drawn_flags(world, row, self.editing),
+            drawn_flags(world, row, self.editing, &self.bubble),
         ));
         // One made without its 3D part will do while it is parked.
         let parked = self.editing && world.brushes.is_parked(row);
@@ -2124,7 +2155,10 @@ impl Scene {
         };
         if let (Key::Thing(s), true) = (k, geometry) {
             let hidden_out = self.hidden_out;
-            let out = |row| (hidden_out || world.things.is_parked(row)) && hidden_light(world, row);
+            let others = self.bubble.thing_is_out(s);
+            let out = |row| {
+                others || (hidden_out || world.things.is_parked(row)) && hidden_light(world, row)
+            };
             let live_light = live.filter(|(row, _)| !out(*row));
             let mut l = live_light.and_then(|(row, _)| light_of(world, row));
             // An emissive decal's.
@@ -2217,13 +2251,16 @@ impl Scene {
         let (parked, own_hidden, flags) = match k {
             Key::Brush(_) => {
                 let parked = self.editing && world.brushes.is_parked(row);
-                off = self.editing && world.brushes.is_section_off(row);
-                (parked, false, drawn_flags(world, row, self.editing))
+                off = self.editing && world.brushes.is_section_off(row)
+                    || self.bubble.brush_is_out(h.slot);
+                let flags = drawn_flags(world, row, self.editing, &self.bubble);
+                (parked, false, flags)
             }
             Key::Thing(_) => {
                 use fio_world::store::thing_flags::HIDDEN_ITSELF;
                 let parked = self.editing && world.things.is_parked(row);
-                off = self.editing && world.things.is_section_off(row);
+                off = self.editing && world.things.is_section_off(row)
+                    || self.bubble.thing_is_out(h.slot);
                 let own = world.things.flags[row] & HIDDEN_ITSELF != 0;
                 (parked, own, 0)
             }
@@ -3751,9 +3788,18 @@ fn cell_of(world: &World, row: usize) -> spatial::Cell {
     spatial::cell_of_point(p.x, p.z, spatial::CELL_SIZE)
 }
 
-/// The flags the brush in `row` is drawn by: while editing, its own.
-fn drawn_flags(world: &World, row: usize, editing: bool) -> u16 {
-    let flags = world.brushes.flags[row];
+/// The flags the brush in `row` is drawn by: while editing, its own; hidden
+/// when it is live for the others of a match alone.
+fn drawn_flags(
+    world: &World,
+    row: usize,
+    editing: bool,
+    bubble: &fio_sim::streaming::bubble::Bubble,
+) -> u16 {
+    let mut flags = world.brushes.flags[row];
+    if bubble.brush_is_out(world.brushes.handle(row).slot) {
+        flags |= bf::HIDDEN;
+    }
     if !editing || !world.brushes.is_parked(row) {
         return flags;
     }

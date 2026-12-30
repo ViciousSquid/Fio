@@ -1,3 +1,3 @@
-o=$1; F=.github/draw/job/files; cp $F/lean_path.txt $RUNNER_TEMP/lp.txt; unzip -qo packages/CTF_Hexagon.fiopak -d .; tar -xJf $F/lean.tar.xz; cargo build --release -p fio-app 2>&1 | tail -1; app="$CARGO_TARGET_DIR/release/fio-app"
-for m in CTF_Hexagon CTF_Lean; do ( mkdir -p "$o/$m"; a=(); i=1000; while read -r at; do i=$((i+1)); a+=(--shot "$at=$o/$m/f$i.png"); done < $RUNNER_TEMP/lp.txt
-"$app" --no-window --play --map maps/$m.json --seed 1234 --renderer Advanced --quality high --view-size 960x540 --frames 2 "${a[@]}" < /dev/null > "$o/log_$m.txt" 2>&1; sips -s format jpeg -s formatOptions 86 "$o/$m"/*.png --out "$o/$m" > /dev/null; rm -f "$o/$m"/*.png ) & done; wait
+out=$1; cargo test --release -p fio-app --bin fio-app --no-run > "$out/build.txt" 2>&1 || { grep -E "error" -A14 "$out/build.txt" | head -80; exit 1; }
+bin="$CARGO_TARGET_DIR/$(grep -ao 'release/deps/fio_app-[0-9a-f]*' "$out/build.txt" | tail -1)"; [ -x "$bin" ] || bin=$(grep -ao '(.*fio_app-[0-9a-f]*)' "$out/build.txt" | tail -1 | tr -d '()'); uptime
+RUST_MIN_STACK=16777216 FILM_OUT="$out/pics" FILM_SECS=40 "$bin" --exact multiplayer_tests::pics_bigworld --ignored --nocapture > "$out/run.txt" 2>&1; grep -aE "^BW|panick|test result" -A1 "$out/run.txt" | head -60; uptime

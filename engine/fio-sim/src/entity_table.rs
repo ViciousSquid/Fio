@@ -415,6 +415,10 @@ pub struct EntityTable {
     /// To be taken: a pickup, or a Prop that can be carried.
     to_take: Vec<bool>,
     hidden: Vec<bool>,
+    /// By slot: what is live for the others of a match alone, and hidden
+    /// here (`crate::streaming::bubble`). Whoever changes it names what went
+    /// in or out among the next frame's changes.
+    pub elsewhere: fio_world::fasthash::FastSet<u32>,
     /// `model_recipe_id` (-1: none).
     model_recipe: Vec<i32>,
     pos: Vec<[f64; 3]>,
@@ -815,6 +819,13 @@ impl EntityTable {
         }
     }
 
+    /// Whether the thing at `at` in the World is hidden, or shown to others
+    /// alone.
+    fn hidden_here(&self, world: &World, at: usize) -> bool {
+        let out = !self.elsewhere.is_empty();
+        world.things.hidden(at) || out && self.elsewhere.contains(&world.things.handle(at).slot)
+    }
+
     /// `refresh_rows` for one slot: `_resolve_row`, then the position. `at`:
     /// where its thing is in the World.
     fn resolve_row(&mut self, world: &World, row: usize, at: usize) {
@@ -830,7 +841,8 @@ impl EntityTable {
         let yes = |key: &str| props.get(key).is_some_and(Value::truthy);
         let to_take = yes("collect_enabled") || yes("carry_enabled");
         put!(self, row, self.to_take[row], to_take);
-        put!(self, row, self.hidden[row], world.things.hidden(at));
+        let hidden = self.hidden_here(world, at);
+        put!(self, row, self.hidden[row], hidden);
         put!(
             self,
             row,
@@ -1276,10 +1288,11 @@ impl EntityTable {
                 pos: pos_bits(world, at),
             };
         } else {
-            if self.hidden[row] != things.hidden(at) {
+            let hidden = self.hidden_here(world, at);
+            if self.hidden[row] != hidden {
                 // Parked or brought back, which its record says nothing of.
                 self.rows_read += 1;
-                self.hidden[row] = things.hidden(at);
+                self.hidden[row] = hidden;
                 self.wrote(row);
                 self.show_alert(&things.props[at], row);
             }
