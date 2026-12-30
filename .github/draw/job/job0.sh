@@ -1,3 +1,4 @@
+git apply .github/draw/job/files/print.patch; echo "print patch $?"
 export RUST_MIN_STACK=8388608 RUST_TEST_THREADS=4
 cargo test -p fio-app --bin fio-app --no-run > "$1/build.txt" 2>&1; echo "app builds $?"
 cargo test -p fio-net > "$1/net_lib.txt" 2>&1; echo "fio-net $?"
