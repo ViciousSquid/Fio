@@ -1,16 +1,18 @@
-export RUST_MIN_STACK=8388608 RUST_TEST_THREADS=4
-cargo test --release -p fio-app --bin fio-app --no-run > "$1/build.txt" 2>&1; echo "app builds $?"
-B=$(grep -o 'Executable.*(\(.*\))' "$1/build.txt" | sed 's/.*(\(.*\))/\1/' | head -1); case "$B" in /*) ;; *) B="$PWD/$B";; esac
-# (The package the matches were recorded with: another is refused.)
-git fetch -q --depth 1 origin ea9ea876315dc9f34c6d0a45ede70042ff4f6c4c && git show ea9ea876315dc9f34c6d0a45ede70042ff4f6c4c:packages/Multiplayer.fiopak > packages/Multiplayer.fiopak; echo "the package $?"; shasum packages/Multiplayer.fiopak
-IN="$RUNNER_TEMP/lan2-in"; mkdir -p "$IN/linux"; cp .github/draw/job/files/*.match "$IN/linux/"
-cd app/fio-app
-FIO_CROSS_IN="$IN" "$B" a_match_from_another_system --nocapture > "$1/cross.txt" 2>&1; echo "from Linux $?"
-"$B" multiplayer_tests::each_at > "$1/each.txt" 2>&1; echo "each $?"
-"$B" net_ > "$1/net.txt" 2>&1; echo "net $?"
-FIO_CROSS_OUT="$1/mac" "$B" a_recorded_match --nocapture > "$1/record.txt" 2>&1; echo "record $?"
-# Two programs, in real time, side by side; three of them with a bad way between.
-for k in 1 2 3 4 5 6; do ( export FIO_LAN_MINUTES=2.5 FIO_LAN_SEED=$((k*7919)); [ $k -gt 3 ] && export FIO_LAN_LOST=$((k-2)); "$B" two_programs_play --nocapture > "$1/two$k.txt" 2>&1; echo "two programs $k: $?" ) & done; wait
-rm -rf "$IN"
-grep -h "digests the same\|ticks, at" "$1"/*.txt | cut -c1-200
-for f in "$1"/*.txt; do grep -HE '^error|panicked|FAILED$' -A6 "$f" | sed "s|$1/||" | cut -c1-500 | head -40; done
+#!/bin/bash
+# matches with bots that the dark hides nothing from (old) and as they are (new); what the behaviours cost; tests
+O="$1"; P=$PWD; F=$P/.github/draw/job/files; W="$RUNNER_TEMP/brains2"; mkdir -p "$W"; date
+python3 - <<'PY'
+p='app/fio-app/src/multiplayer_training.rs'; s=open(p).read()
+a='                let (whole, lines) = stands(&mut a, [map, mode], seconds);\n'
+assert a in s
+s=s.replace(a,a+'                for f in state(&mut a).split("\\nfighter\\t").skip(1) { println!("SCORE {}", f.lines().next().unwrap()); }\n')
+open(p,'w').write(s)
+PY
+cargo test --release --no-run -p fio-app --bin fio-app > "$O/build.txt" 2>&1; tail -n 2 "$O/build.txt"
+A=$(grep -a Executable "$O/build.txt" | sed 's/.*(\(.*\))/\1/'); [ -x "$A" ] || { grep "^error" -A12 "$O/build.txt" | head -60; exit 1; }; cp "$A" "$W/app"; date
+G=sdk/examples/multiplayer/game/game.wasm; cp $G "$W/shipped.wasm"
+play() { ( cd "$P/app/fio-app"; D="$W/t$1$3$(echo $2 | cut -c1-6)"; mkdir -p "$D"; TMPDIR="$D" RAYON_NUM_THREADS=1 FIO_TRAIN=still FIO_TRAIN_WATCH=1 FIO_TRAIN_WHERE="$2" FIO_TRAIN_SECONDS=600 FIO_TRAIN_SEED=$3 "$W/app" --exact multiplayer_training::trains_the_bots --ignored --nocapture > "$O/play_$1_${2// /_}_$3.txt" 2>&1 ); }
+for v in old new; do cp $F/$v.wasm $G; for s in 1 2 3 4; do play $v "DM_Retro free" $s & play $v "CTF_Hexagon flags" $s & done; wait; date; done; cp "$W/shipped.wasm" $G
+for f in "$O"/play_*; do echo "$(basename $f) $(grep "^OF\|panicked" $f)"; grep "^SCORE" $f; done
+( cargo test --release -p fio-diff --test io_table --test plays; cargo test --release -p fio-sim --test monster_minds; cargo test --release -p fio-sim --test monster_minds -- --ignored --nocapture ) 2>&1 | grep "50 monsters\|test result\|FAILED\|panicked"; date
+( cd app/fio-app; "$W/app" multiplayer_tests props_ui forms:: > "$O/app.txt" 2>&1; grep "test result\|FAILED\|panicked" -A3 "$O/app.txt" | cut -c1-400 | head -40 ); date
