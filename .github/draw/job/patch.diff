@@ -1,8 +1,8 @@
 diff --git a/engine/fio-sim/tests/big_match.rs b/engine/fio-sim/tests/big_match.rs
-index 8d3003ac..97f3eeb9 100644
+index 8d3003ac..1d01d564 100644
 --- a/engine/fio-sim/tests/big_match.rs
 +++ b/engine/fio-sim/tests/big_match.rs
-@@ -24,6 +24,9 @@ const HALF: i32 = 12_000;
+@@ -24,10 +24,13 @@ const HALF: i32 = 12_000;
  const APART: i32 = 600;
  /// Ticks out, back, and out another way.
  const LEG: u64 = 1500;
@@ -12,7 +12,63 @@ index 8d3003ac..97f3eeb9 100644
  
  /// A floor full of pillars, loose props, lamps, pickups, lifts and sleepers,
  /// with free lanes along both axes; six bots of two teams, in pairs: by the
-@@ -214,9 +217,9 @@ fn number(n: &mut u64) -> u64 {
+-/// start, and far out on either side of it where nobody is for long.
++/// start, and far out on either side of it, where nobody is for long.
+ fn level(big: bool) -> Value {
+     let side = 2 * HALF + 4000;
+     let mut brushes = vec![format!(
+@@ -75,21 +78,27 @@ fn level(big: bool) -> Value {
+             }
+         }
+     }
+-    for (n, (x, z)) in [
+-        (200, 0),
+-        (-200, 0),
+-        (9000, 0),
+-        (10200, 0),
+-        (-9000, 0),
+-        (-10200, 0),
+-    ]
+-    .into_iter()
+-    .enumerate()
++    // Two that fight by the start; two on either side far out, who walk up
++    // and down a lane with nobody to fight.
++    for (n, x) in [200, -200, 9000, 10200, -9000, -10200]
++        .into_iter()
++        .enumerate()
+     {
+-        let team = ["orange", "green"][n % 2];
++        let team = [["orange", "green"][n % 2], "orange", "green"][n / 2];
++        let walks = match n {
++            0 | 1 => r#","awake":true"#.to_string(),
++            _ => format!(r#","patrol":true,"patrol_target":"way{n}","patrol_mode":"loop""#),
++        };
+         things.push(format!(
+-            r#"{{"type":"monster","pos":[{x},64,{z}],"properties":{{"id":"bot{n}","name":"bot{n}","monster_type":"human","team":"{team}","health":100000,"awake":true,"speed":4}}}}"#
++            r#"{{"type":"monster","pos":[{x},64,0],"properties":{{"id":"bot{n}","name":"bot{n}","monster_type":"human","team":"{team}","health":100000,"speed":4{walks}}}}}"#
+         ));
++        if n > 1 {
++            for (name, next, at) in [("way", "back", x + 500), ("back", "way", x - 500)] {
++                things.push(format!(
++                    r#"{{"type":"pathnode","pos":[{at},40,0],"properties":{{"id":"{name}{n}","name":"{name}{n}","next_node":"{next}{n}"}}}}"#
++                ));
++            }
++        }
+     }
+     let doc = format!(
+         r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
+@@ -140,6 +149,10 @@ impl Machine {
+         while s.players.len() < players {
+             s.add_player(&w).unwrap();
+         }
++        // (They are shot at all the way, and are to come where they go.)
++        for p in 0..s.players.len() {
++            s.players[p].vitals.god_mode = true;
++        }
+         s.share(mine, key);
+         Machine {
+             w,
+@@ -214,9 +227,9 @@ fn number(n: &mut u64) -> u64 {
  fn does(place: usize, tick: u64, luck: &mut u64) -> SeatInput {
      let mut input = PlayerInput::default();
      let way = [1.0, -1.0][place % 2];
@@ -25,7 +81,7 @@ index 8d3003ac..97f3eeb9 100644
          _ => input.move_x = way,
      }
      let n = number(luck);
-@@ -259,7 +262,7 @@ fn a_match(round: u64) {
+@@ -259,7 +272,7 @@ fn a_match(round: u64) {
      let mut alone = 0;
      let (mut waits, mut told) = (0, 0);
      let from: Vec<_> = (0..6).map(|n| all[0].w.things.pos[all[0].bot(n)]).collect();
@@ -34,7 +90,7 @@ index 8d3003ac..97f3eeb9 100644
          if tick == LEG - 100 {
              // Somebody comes: everybody has run what there was, and begins
              // from the host's save.
-@@ -322,6 +325,9 @@ fn a_match(round: u64) {
+@@ -322,6 +335,9 @@ fn a_match(round: u64) {
          }
          one_world(&mut all, tick);
          let d = apart(all[0].at(0), all[0].at(1));
@@ -44,7 +100,7 @@ index 8d3003ac..97f3eeb9 100644
          farthest = farthest.max(d);
          if tick > LEG {
              nearest = nearest.min(d);
-@@ -357,7 +363,7 @@ fn a_match(round: u64) {
+@@ -357,7 +373,7 @@ fn a_match(round: u64) {
          println!(
              "round {round}: {farthest:.0} apart, then {nearest:.0}; of {t} things and {b} brushes at most {:?} live; away, waited for, lost: {away:?} ({waits} before); ms a tick {:?}",
              m.live,
