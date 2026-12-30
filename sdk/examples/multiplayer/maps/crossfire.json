@@ -7975,8 +7975,8 @@
      97,
      24
     ],
-    "intensity": 1.6,
-    "radius": 420,
+    "intensity": 1.627,
+    "radius": 420.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8041,8 +8041,8 @@
      216,
      90
     ],
-    "intensity": 1.6,
-    "radius": 420,
+    "intensity": 1.665,
+    "radius": 420.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8065,8 +8065,8 @@
      225,
      255
     ],
-    "intensity": 1.1,
-    "radius": 1400,
+    "intensity": 1.193,
+    "radius": 1274.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8089,8 +8089,8 @@
      225,
      255
     ],
-    "intensity": 1.1,
-    "radius": 1400,
+    "intensity": 1.392,
+    "radius": 1085.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8113,8 +8113,8 @@
      225,
      255
     ],
-    "intensity": 1.1,
-    "radius": 1400,
+    "intensity": 1.231,
+    "radius": 1211.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8137,8 +8137,8 @@
      225,
      255
     ],
-    "intensity": 1.1,
-    "radius": 1400,
+    "intensity": 1.181,
+    "radius": 1274.0,
     "state": "on",
     "casts_shadows": false
    },
