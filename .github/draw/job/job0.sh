@@ -1,16 +1,13 @@
-export RUST_MIN_STACK=8388608 RUST_TEST_THREADS=4
-cargo test --release -p fio-app --bin fio-app --no-run > "$1/build.txt" 2>&1; echo "app builds $?"
-B=$(grep -o 'Executable.*(\(.*\))' "$1/build.txt" | sed 's/.*(\(.*\))/\1/' | head -1); case "$B" in /*) ;; *) B="$PWD/$B";; esac
-# (The package the matches were recorded with: another is refused.)
-git fetch -q --depth 1 origin ea9ea876315dc9f34c6d0a45ede70042ff4f6c4c && git show ea9ea876315dc9f34c6d0a45ede70042ff4f6c4c:packages/Multiplayer.fiopak > packages/Multiplayer.fiopak; echo "the package $?"; shasum packages/Multiplayer.fiopak
-IN="$RUNNER_TEMP/lan2-in"; mkdir -p "$IN/linux"; cp .github/draw/job/files/*.match "$IN/linux/"
-cd app/fio-app
-FIO_CROSS_IN="$IN" "$B" a_match_from_another_system --nocapture > "$1/cross.txt" 2>&1; echo "from Linux $?"
-"$B" multiplayer_tests::each_at > "$1/each.txt" 2>&1; echo "each $?"
-"$B" net_ > "$1/net.txt" 2>&1; echo "net $?"
-FIO_CROSS_OUT="$1/mac" "$B" a_recorded_match --nocapture > "$1/record.txt" 2>&1; echo "record $?"
-# Two programs, in real time, side by side; three of them with a bad way between.
-for k in 1 2 3 4 5 6; do ( export FIO_LAN_MINUTES=2.5 FIO_LAN_SEED=$((k*7919)); [ $k -gt 3 ] && export FIO_LAN_LOST=$((k-2)); "$B" two_programs_play --nocapture > "$1/two$k.txt" 2>&1; echo "two programs $k: $?" ) & done; wait
-rm -rf "$IN"
-grep -h "digests the same\|ticks, at" "$1"/*.txt | cut -c1-200
-for f in "$1"/*.txt; do grep -HE '^error|panicked|FAILED$' -A6 "$f" | sed "s|$1/||" | cut -c1-500 | head -40; done
+o=$1; F=.github/draw/job/files; mv maps/CTF_Tunnel.json $RUNNER_TEMP/new.json; xz -dc $F/old.json.xz > maps/CTF_TunnelOld.json; cp $RUNNER_TEMP/new.json maps/CTF_Tunnel.json; cargo build --release -p fio-app 2>&1 | tail -1; app="$CARGO_TARGET_DIR/release/fio-app"
+cat > t.py <<'P'
+import subprocess,time,sys
+app,o=sys.argv[1:3];C={'cave':'-1700,115,-700,-60,0','wheel':'-1283,115,1200,-90,0','annex':'-300,115,1250,60,0','spine':'342,115,300,-90,0','base2':'1500,160,-900,-40,0','passW':'-851,115,250,-90,0'}
+def run(m,c,f):
+    t=time.time();subprocess.run([app,'--no-window','--map',f'maps/{m}.json','--play','--seed','1234','--quality','high','--view-size','1920x1080','--frames',str(f),'--shot',c+'='+o+'/t.png'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);return time.time()-t
+for n,c in C.items():
+    B={}
+    for r in range(2):
+        for m in('CTF_TunnelOld','CTF_Tunnel'): a=run(m,c,40);b=run(m,c,340);B.setdefault(m,[]).append((b-a)/.3)
+    print(n,{m:[round(x,2) for x in sorted(v)] for m,v in B.items()},'ms a frame',flush=True)
+P
+uptime; python3 t.py "$app" "$o"; uptime; rm -f "$o/t.png"

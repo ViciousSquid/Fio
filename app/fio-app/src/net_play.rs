@@ -1250,6 +1250,9 @@ impl App {
         self.net.play.seats = seats;
         self.number_seats();
         self.seats_seen();
+        // (Each machine by its own disk: a record that is late is waited for,
+        // so how fast one is cannot show in the world.)
+        self.stream_play();
         self.view_goes_on(view.filter(|_| was));
         if !leads && !was {
             let host = self.net.play.seats[0].name.clone();

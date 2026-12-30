@@ -473,6 +473,9 @@ pub struct Together {
     /// (`crate::ahead`; a guest's).
     pub foresees: bool,
     pub(crate) ahead: Ahead,
+    /// In a Big World: its bots, round whom the world is live too
+    /// (`crate::streaming`).
+    pub(crate) bots: Vec<fio_world::Handle>,
     /// What it all came to, with how many frames had been run then.
     pub digests: Vec<(u64, Digest)>,
     /// The host's: which bodies are to be told of.

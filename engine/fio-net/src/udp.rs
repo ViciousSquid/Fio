@@ -698,8 +698,14 @@ mod tests {
         let from = now;
         while now < from + 60.0 {
             now += step;
+            // (A Mac hands on what was sent a moment later: each finds all of
+            // it, or how long it takes is chance.)
+            let sent_on = || std::thread::sleep(std::time::Duration::from_millis(2));
             assert_eq!(host.poll(now), vec![]);
-            for h in guest.poll(now) {
+            sent_on();
+            let came = guest.poll(now);
+            sent_on();
+            for h in came {
                 if let Heard::Message(_, m) = h {
                     assert!(m == sent, "whole, and as it was");
                     return now - from;
