@@ -1,0 +1,507 @@
+diff --git a/engine/fio-sim/src/approach.rs b/engine/fio-sim/src/approach.rs
+index 0b87c90e..c590a683 100644
+--- a/engine/fio-sim/src/approach.rs
++++ b/engine/fio-sim/src/approach.rs
+@@ -280,7 +280,7 @@ impl PlaySession {
+         // F6 has the scenery off: it is made once it is wanted again.
+         let scenery_too = !self.models_are_off();
+         // The players, and the camera of the cutscene that plays.
+-        let (at, n) = self.streamed_places();
++        let (at, n) = self.streamed_places(world);
+         let Some(streaming) = self.streaming.as_mut() else {
+             return;
+         };
+diff --git a/engine/fio-sim/src/streaming/play.rs b/engine/fio-sim/src/streaming/play.rs
+index d10e79ab..626fda70 100644
+--- a/engine/fio-sim/src/streaming/play.rs
++++ b/engine/fio-sim/src/streaming/play.rs
+@@ -22,9 +22,12 @@ use crate::portals::MOST_FAR_SIDES;
+ use crate::session::PlaySession;
+ use crate::writes::WriteLog;
+ 
++/// The bots of a match the world is live round, at most.
++pub const MOST_BOTS: usize = 32;
++
+ /// The players and a cutscene's camera, and where each of them stands to the
+-/// far side of the portals about.
+-pub(super) const MOST_PLACES: usize = (MAX_PLAYERS + 1) * (1 + MOST_FAR_SIDES);
++/// far side of the portals about; and a match's bots.
++pub(super) const MOST_PLACES: usize = (MAX_PLAYERS + 1) * (1 + MOST_FAR_SIDES) + MOST_BOTS;
+ 
+ impl Streaming {
+     /// Follow what Play does to `world` from now on.
+@@ -149,8 +152,11 @@ impl PlaySession {
+     /// cutscene that plays. (Python has the players alone: a camera far from
+     /// them films an empty place.) What is seen through an open portal is as
+     /// far away as the portal is and on from its partner: it is live round
+-    /// where they stand to it, which is where they are once through.
+-    pub(crate) fn streamed_places(&self) -> ([[f64; 3]; MOST_PLACES], usize) {
++    /// where they stand to it, which is where they are once through. In a
++    /// match on several machines its bots play on with nobody near, so it is
++    /// live round each of them too: all of it is the match's shared state, so
++    /// every machine parks and wakes the same in the same tick.
++    pub(crate) fn streamed_places(&self, world: &World) -> ([[f64; 3]; MOST_PLACES], usize) {
+         let (at, mut n) = self.players.positions();
+         let mut places = [[0.0; 3]; MOST_PLACES];
+         places[..n].copy_from_slice(&at[..n]);
+@@ -172,9 +178,31 @@ impl PlaySession {
+                 }
+             }
+         }
++        for at in self.match_bots(world).take(MOST_BOTS) {
++            places[n] = at;
++            n += 1;
++        }
+         (places, n)
+     }
+ 
++    /// Where the bots of a match on several machines are: the monsters of a
++    /// team that nothing but the streaming has switched off, dead ones too
++    /// (they start again). None in any other Play.
++    fn match_bots<'a>(&'a self, world: &'a World) -> impl Iterator<Item = [f64; 3]> + 'a {
++        use fio_world::store::thing_flags::{DISABLED_ITSELF, HIDDEN_ITSELF};
++        let all = match self.together.is_some() {
++            true => self.monsters.handles(),
++            false => &[],
++        };
++        let t = &world.things;
++        let rows = all.iter().filter_map(|&h| t.row(h));
++        let on = rows.filter(|&r| t.flags[r] & (HIDDEN_ITSELF | DISABLED_ITSELF) == 0);
++        // (A record on the disk keeps its team here: `paging::MONSTER_KEEPS`.)
++        on.filter(|&r| fio_ai::props::team(&t.props[r]).is_some())
++            .map(|r| t.pos[r].to_array())
++            .filter(|at| fio_world::reach::in_world(*at))
++    }
++
+     /// How far the player at `place` can see: as far as the world round
+     /// them, or round the cutscene's camera, is live. `None`: no streaming.
+     pub fn view_limit(&self, place: usize) -> Option<f64> {
+@@ -189,7 +217,7 @@ impl PlaySession {
+     /// The streaming's own place in the tick: what the players' movement
+     /// (and a cutscene's camera) switches on and off.
+     pub(crate) fn stream(&mut self, world: &mut World) {
+-        let (at, n) = self.streamed_places();
++        let (at, n) = self.streamed_places(world);
+         let Some(streaming) = self.streaming.as_mut() else {
+             return;
+         };
+@@ -247,7 +275,7 @@ impl PlaySession {
+     /// when it is over, have what is round them live.
+     pub(crate) fn stream_moved(&mut self, world: &mut World) {
+         self.follow_sections(world);
+-        let (at, n) = self.streamed_places();
++        let (at, n) = self.streamed_places(world);
+         let at = &at[..n];
+         let Some(streaming) = self.streaming.as_mut() else {
+             return;
+@@ -271,7 +299,7 @@ impl PlaySession {
+     /// own code): the place is live before anything meets it, and drawn.
+     pub(crate) fn stream_put(&mut self, world: &mut World) {
+         self.follow_sections(world);
+-        let (at, n) = self.streamed_places();
++        let (at, n) = self.streamed_places(world);
+         let crossed = |s: &Streaming| s.cells.crossed(&at[..n]);
+         if self.streaming.as_ref().is_some_and(crossed) {
+             self.stream(world);
+@@ -280,7 +308,7 @@ impl PlaySession {
+ 
+     /// The bodies that crossed a cell on the step just taken.
+     pub(crate) fn stream_bodies(&mut self, world: &mut World, bodies: &[ObjectRef]) {
+-        let (at, n) = self.streamed_places();
++        let (at, n) = self.streamed_places(world);
+         let at = &at[..n];
+         let Some(streaming) = self.streaming.as_mut() else {
+             return;
+@@ -309,7 +337,7 @@ impl PlaySession {
+     /// residents), then the cells round the players are switched on.
+     pub(crate) fn stream_restored(&mut self, world: &mut World) {
+         self.fit_streaming();
+-        let (at, n) = self.streamed_places();
++        let (at, n) = self.streamed_places(world);
+         let Some(streaming) = self.streaming.as_mut() else {
+             return;
+         };
+diff --git a/engine/fio-sim/tests/big_match.rs b/engine/fio-sim/tests/big_match.rs
+new file mode 100644
+index 00000000..5cd0ad3e
+--- /dev/null
++++ b/engine/fio-sim/tests/big_match.rs
+@@ -0,0 +1,378 @@
++//! A match on several machines in a Big World (`fio_sim::streaming`): host,
++//! guest and bots far from each other, each with what is round them live, are
++//! one world at every tick, whichever of the machines has the far cells on
++//! its disk.
++//!
++//! `FIO_ROUNDS`: how many matches (2). `FIO_SAYS=1` with `--nocapture`: what
++//! was live, and what a tick took.
++
++use std::collections::VecDeque;
++use std::time::Instant;
++
++use fio_format::savegame as doc;
++use fio_json::Value;
++use fio_sim::input::{Action, PlayerInput};
++use fio_sim::session::{Held, PlaySession, TICK_DT};
++use fio_sim::streaming::page_store::StoreOptions;
++use fio_sim::streaming::paging::PagingOptions;
++use fio_sim::together::{differs, digest, Digest, SeatInput};
++use fio_sim::together_link::{Follow, Lead};
++use fio_world::World;
++
++/// Half of the map's side, and how far apart the things that fill it are.
++const HALF: i32 = 12_000;
++const APART: i32 = 600;
++/// Ticks out, back, and out another way.
++const LEG: u64 = 1500;
++
++/// A floor full of pillars, loose props, lamps, pickups, lifts and sleepers,
++/// with free lanes along both axes; six bots of two teams, in pairs: by the
++/// start, and far out on either side of it where nobody is for long.
++fn level(big: bool) -> Value {
++    let side = 2 * HALF + 4000;
++    let mut brushes = vec![format!(
++        r#"{{"id":"floor","name":"floor","pos":[0,-8,0],"size":[{side},16,{side}]}}"#
++    )];
++    let mut things = vec![
++        r#"{"type":"playerstart","pos":[0,48,0],"properties":{"name":"Start","id":"start","primary":true,"angle":0,"starting_weapon":"gun5","friendly_fire":true}}"#.to_string(),
++    ];
++    if big {
++        things.push(
++            r#"{"type":"bigworldsettings","pos":[0,32,0],"properties":{"id":"bw","name":"bw","enabled":true,"disk_streaming":true,"activation_radius":2048.0,"deactivation_radius":2304.0}}"#.into(),
++        );
++    }
++    let mut n = 0;
++    for x in (-HALF..=HALF).step_by(APART as usize) {
++        for z in (-HALF..=HALF).step_by(APART as usize) {
++            if x.abs() < 2 * APART / 3 || z.abs() < 2 * APART / 3 {
++                continue;
++            }
++            n += 1;
++            let high = 64 + n % 5 * 64;
++            brushes.push(format!(
++                r#"{{"id":"b{n}","name":"b{n}","pos":[{x},{},{z}],"size":[96,{high},96]}}"#,
++                high / 2
++            ));
++            let (tx, tz) = (x + 150, z + 150);
++            things.push(format!(
++                r#"{{"type":"prop_physics","pos":[{tx},20,{tz}],"properties":{{"id":"p{n}","name":"p{n}","physics_enabled":true,"gravity":true,"render_mode":"billboard","collision_size":[32,32,32],"mass":8{}}}}}"#,
++                if n % 7 == 0 { r#","explosive":true,"explosive_health":10,"explosion_damage":10,"explosion_radius":160.0,"debris":3"# } else { "" }
++            ));
++            let (tx, tz) = (x - 150, z + 150);
++            things.push(match n % 4 {
++                0 => format!(r#"{{"type":"light","pos":[{tx},200,{tz}],"properties":{{"id":"l{n}","name":"l{n}","radius":400}}}}"#),
++                1 => format!(r#"{{"type":"pickup","pos":[{tx},24,{tz}],"properties":{{"id":"h{n}","name":"h{n}","item_type":"health","respawns":true}}}}"#),
++                2 => format!(r#"{{"type":"monster","pos":[{tx},64,{tz}],"properties":{{"id":"m{n}","name":"m{n}","monster_type":"human","triggered":true,"health":60}}}}"#),
++                _ => format!(r#"{{"type":"monster","pos":[{tx},64,{tz}],"properties":{{"id":"m{n}","name":"m{n}","monster_type":"human","health":60}}}}"#),
++            });
++            if n % 9 == 0 {
++                let x = x - 200;
++                brushes.push(format!(
++                    r#"{{"id":"v{n}","name":"v{n}","pos":[{x},8,{z}],"size":[96,16,96],"is_mover":true,"speed":60,"distance":160,"start_on":true,"loop":true}}"#
++                ));
++            }
++        }
++    }
++    for (n, (x, z)) in [
++        (200, 0),
++        (-200, 0),
++        (9000, 0),
++        (10200, 0),
++        (-9000, 0),
++        (-10200, 0),
++    ]
++    .into_iter()
++    .enumerate()
++    {
++        let team = ["orange", "green"][n % 2];
++        things.push(format!(
++            r#"{{"type":"monster","pos":[{x},64,{z}],"properties":{{"id":"bot{n}","name":"bot{n}","monster_type":"human","team":"{team}","health":100000,"awake":true,"speed":4}}}}"#
++        ));
++    }
++    let doc = format!(
++        r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
++        brushes.join(","),
++        things.join(",")
++    );
++    fio_json::parse(&doc).unwrap()
++}
++
++/// What a machine's world is, tick by tick: the digest, and what is parked.
++type Mark = (Digest, u64);
++
++struct Machine {
++    w: World,
++    s: PlaySession,
++    /// By tick, since the last beginning.
++    marks: Vec<Mark>,
++    /// Seconds in ticks, and the most things and brushes live.
++    took: f64,
++    live: (usize, usize),
++}
++
++impl Machine {
++    fn begins(
++        level: &Value,
++        players: usize,
++        mine: usize,
++        key: [u8; 16],
++        save: Option<fio_json::Map>,
++    ) -> Machine {
++        let mut w = World::from_level(level).unwrap();
++        let mut s = PlaySession::start(&mut w).unwrap();
++        let had = save.as_ref().map_or(1, |s| {
++            s.get(doc::PLAYERS)
++                .and_then(Value::as_array)
++                .map_or(1, |p| p.len())
++        });
++        let mut other = key;
++        other[0] ^= 0x80;
++        s.share(0, other);
++        while s.players.len() < had {
++            s.add_player(&w).unwrap();
++        }
++        if let Some(save) = save {
++            let plan = doc::plan(save, Some(level), "map", false).ok().unwrap();
++            s.restore_save(&mut w, plan);
++        }
++        while s.players.len() < players {
++            s.add_player(&w).unwrap();
++        }
++        s.share(mine, key);
++        Machine {
++            w,
++            s,
++            marks: Vec::new(),
++            took: 0.0,
++            live: (0, 0),
++        }
++    }
++
++    fn from_disk(mut self, name: &str) -> Machine {
++        let options = PagingOptions {
++            store: StoreOptions {
++                dir: std::env::temp_dir().join("fio-big-match").join(name),
++                ..Default::default()
++            },
++            map: None,
++        };
++        assert!(self.s.stream_from_disk(&self.w, &options));
++        self
++    }
++
++    /// Every frame there is is run.
++    fn runs(&mut self) {
++        loop {
++            let at = Instant::now();
++            let ran = self
++                .s
++                .advance(&mut self.w, TICK_DT * 1.0001, Held::default());
++            self.took += at.elapsed().as_secs_f64();
++            if ran == 0 {
++                return;
++            }
++            assert_eq!(ran, 1);
++            let parked = |flags: &[u16]| {
++                flags.iter().fold(1u64, |a, f| {
++                    (a.rotate_left(23) ^ u64::from(*f)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
++                })
++            };
++            let (b, t) = (&self.w.brushes, &self.w.things);
++            self.marks.push((
++                digest(&self.s, &self.w),
++                parked(&b.flags) ^ parked(&t.flags).rotate_left(1),
++            ));
++            let live = (
++                (0..t.len()).filter(|&r| !t.is_parked(r)).count(),
++                (0..b.len()).filter(|&r| !b.is_parked(r)).count(),
++            );
++            self.live = (self.live.0.max(live.0), self.live.1.max(live.1));
++        }
++    }
++
++    fn at(&self, place: usize) -> [f64; 3] {
++        self.s.players[place].body.pos.to_array().map(f64::from)
++    }
++
++    fn bot(&self, n: usize) -> usize {
++        let id = format!("bot{n}");
++        let row = |t: &fio_world::store::ThingStore| t.ids.iter().position(|i| **i == *id);
++        row(&self.w.things).unwrap()
++    }
++}
++
++fn number(n: &mut u64) -> u64 {
++    *n ^= *n << 13;
++    *n ^= *n >> 7;
++    *n ^= *n << 17;
++    *n
++}
++
++/// What the player at `place` does in `tick`: out, back, out another way,
++/// the other the other way.
++fn does(place: usize, tick: u64, luck: &mut u64) -> SeatInput {
++    let mut input = PlayerInput::default();
++    let way = [1.0, -1.0][place % 2];
++    match tick / LEG {
++        0 => input.move_z = way,
++        1 => input.move_z = -way,
++        _ => input.move_x = way,
++    }
++    let n = number(luck);
++    input.actions.set(Action::Jump, n.is_multiple_of(60));
++    if n.is_multiple_of(311) {
++        input.slots.push((n % 5) as u8 + 1);
++    }
++    SeatInput {
++        input,
++        click: n.is_multiple_of(9),
++        ..SeatInput::default()
++    }
++}
++
++fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
++    (a[0] - b[0]).hypot(a[2] - b[2])
++}
++
++/// One match: two machines, the guest's from the disk; a third comes when the
++/// two are far apart, and all begin again from the host's world, as the app
++/// does it.
++fn a_match(round: u64) {
++    let map = level(true);
++    let mut key = [round as u8 + 1; 16];
++    let mut all = vec![
++        Machine::begins(&map, 2, 0, key, None),
++        Machine::begins(&map, 2, 1, key, None).from_disk("guest"),
++    ];
++    let mut luck = [
++        0x1234_5678_9abc + round,
++        0xfeed_beef_0042 + round,
++        77 + round,
++    ];
++    let mut late = 5 + round;
++    let (mut lead, mut follow) = (Lead::new(1, &[None, Some(9)]), vec![Follow::new(1)]);
++    // Frames under way to each guest: they run some ticks behind, now more
++    // and now less.
++    let mut on_the_way: Vec<VecDeque<Vec<Vec<u8>>>> = vec![VecDeque::new()];
++    let (mut farthest, mut nearest) = (0.0f64, f64::MAX);
++    let mut alone = 0;
++    let mut waits = 0;
++    let from: Vec<_> = (0..6).map(|n| all[0].w.things.pos[all[0].bot(n)]).collect();
++    for tick in 0..3 * LEG {
++        if tick == LEG - 100 {
++            // Somebody comes: everybody has run what there was, and begins
++            // from the host's save.
++            for (g, m) in all.iter_mut().skip(1).enumerate() {
++                for packets in on_the_way[g].drain(..) {
++                    for f in packets.iter().flat_map(|p| follow[g].hear(p).unwrap()) {
++                        m.s.together.as_mut().unwrap().push(f);
++                    }
++                }
++                m.runs();
++            }
++            one_world(&mut all, tick);
++            waits += all[1].s.paging(&all[1].w).unwrap().waits;
++            let host = &mut all[0];
++            host.s.whole_world(&mut host.w);
++            host.s.players.act_as(0);
++            let save = host.s.capture_save(&host.w, "map", "now");
++            key[1] ^= 0x55;
++            let took: Vec<f64> = all.iter().map(|m| m.took).collect();
++            all = vec![
++                Machine::begins(&map, 3, 0, key, Some(save.clone())).from_disk("host"),
++                Machine::begins(&map, 3, 1, key, Some(save.clone())),
++                Machine::begins(&map, 3, 2, key, Some(save)).from_disk("third"),
++            ];
++            for (m, t) in all.iter_mut().zip(took) {
++                m.took = t;
++            }
++            lead = Lead::new(2, &[None, Some(9), Some(8)]);
++            follow = vec![Follow::new(2), Follow::new(2)];
++            on_the_way = vec![VecDeque::new(); 2];
++        }
++        // What the guests do, the frame, and the host's tick.
++        for g in 0..follow.len() {
++            follow[g].does(&does(g + 1, tick, &mut luck[g + 1]).as_sent());
++            let packet = follow[g].packet(all[g + 1].s.together.as_ref().unwrap().ran);
++            if let Some(p) = packet {
++                assert_eq!(lead.hear([9, 8][g], &p), Some(None));
++            }
++        }
++        let frame = lead.make(&does(0, tick, &mut luck[0]));
++        all[0].s.together.as_mut().unwrap().push(frame);
++        all[0].runs();
++        for g in 0..follow.len() {
++            on_the_way[g].push_back(lead.packets([9, 8][g]));
++            let behind = number(&mut late) as usize % 12;
++            while on_the_way[g].len() > behind {
++                for p in on_the_way[g].pop_front().unwrap() {
++                    for f in follow[g].hear(&p).unwrap() {
++                        all[g + 1].s.together.as_mut().unwrap().push(f);
++                    }
++                }
++            }
++            all[g + 1].runs();
++        }
++        one_world(&mut all, tick);
++        let d = apart(all[0].at(0), all[0].at(1));
++        farthest = farthest.max(d);
++        if tick > LEG {
++            nearest = nearest.min(d);
++        }
++        // A bot nobody is near is live, and so is the floor under it.
++        let m = &all[0];
++        let bot = m.bot(2);
++        let at = m.w.things.pos[bot].to_array();
++        assert!(!m.w.things.is_parked(bot), "tick {tick}");
++        let near = (0..m.s.players.len()).any(|p| apart(m.at(p), at) < 3000.0);
++        alone += u64::from(!near);
++    }
++    assert!(
++        farthest > 6000.0 && nearest < 1500.0,
++        "{farthest} {nearest}"
++    );
++    assert!(alone > LEG, "{alone}");
++    let m = &all[0];
++    let went = (2..6).map(|n| (m.w.things.pos[m.bot(n)] - from[n]).length());
++    assert!(went.clone().any(|d| d > 200.0), "the bots alone moved");
++    let (t, b) = (m.w.things.len(), m.w.brushes.len());
++    assert!(m.live.0 < t && m.live.1 < b, "{:?}", m.live);
++    let away: Vec<_> = all
++        .iter()
++        .map(|m| m.s.paging(&m.w).map(|c| (c.away, c.waits, c.lost)))
++        .collect();
++    assert!(
++        away[0].unwrap().0 > 0 && away[1].is_none() && away[2].unwrap().0 > 0,
++        "{away:?}"
++    );
++    if std::env::var_os("FIO_SAYS").is_some() {
++        println!(
++            "round {round}: {farthest:.0} apart, then {nearest:.0}; of {t} things and {b} brushes at most {:?} live; away, waited for, lost: {away:?} ({waits} before); ms a tick {:?}",
++            m.live,
++            all.iter().map(|m| (m.took * 1000.0 / (3 * LEG) as f64 * 100.0).round() / 100.0).collect::<Vec<_>>(),
++        );
++    }
++}
++
++/// Every tick that two machines have both run, alike in both.
++fn one_world(all: &mut [Machine], tick: u64) {
++    let have = all.iter().map(|m| m.marks.len()).min().unwrap();
++    for n in 0..have {
++        for m in 1..all.len() {
++            let (a, b) = (all[0].marks[n], all[m].marks[n]);
++            assert!(
++                a == b,
++                "apart by tick {tick}: machine {m}: {:?}, parked alike: {}",
++                differs(&a.0, &b.0),
++                a.1 == b.1
++            );
++        }
++    }
++    all.iter_mut().for_each(|m| drop(m.marks.drain(..have)));
++}
++
++#[test]
++fn far_apart_with_bots_they_are_one_world() {
++    let rounds = std::env::var("FIO_ROUNDS").map_or(2, |v| v.parse().unwrap());
++    (0..rounds).for_each(a_match);
++}
