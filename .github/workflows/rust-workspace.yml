@@ -266,7 +266,10 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     # The owner's Mac as above.
     runs-on: ${{ matrix.os == 'macos-latest' && github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env: &quick-to-build
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps: &package-steps
       - run: git config --global core.autocrlf false
         if: ${{ runner.os == 'Windows' }}
@@ -321,11 +324,25 @@ jobs:
           FIO_TRANSFER_WORLDS: 24
         run: cargo test --release -p fio-app --test transfer_worlds --test package_edges
 
+      # A match over the network is one world on every machine, whatever its
+      # system: what a host here sends is played on the others, tick by tick.
+      - name: Record a match on two machines here
+        if: ${{ github.job == 'package-out' }}
+        env:
+          FIO_CROSS_OUT: ${{ runner.temp }}/packages-out
+        run: cargo test --release -p fio-app --bin fio-app a_recorded_match -- --nocapture
+
       - name: Play what every system exported
         if: ${{ github.job == 'package-in' }}
         env:
           FIO_CROSS_IN: ${{ runner.temp }}/packages-in
         run: cargo test --release -p fio-app --test transfer_worlds from_another -- --nocapture
+
+      - name: Play the matches every system recorded
+        if: ${{ github.job == 'package-in' }}
+        env:
+          FIO_CROSS_IN: ${{ runner.temp }}/packages-in
+        run: cargo test --release -p fio-app --bin fio-app a_match_from_another_system -- --nocapture
 
       - uses: actions/upload-artifact@v7
         if: ${{ github.job == 'package-out' }}
@@ -352,5 +369,6 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     # The owner's Mac as above.
     runs-on: ${{ matrix.os == 'macos-latest' && github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env: *quick-to-build
     steps: *package-steps

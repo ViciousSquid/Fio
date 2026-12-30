@@ -92,12 +92,18 @@ impl Hand {
 pub(super) fn frame(all: &mut [&mut Desk]) {
     for d in all.iter_mut() {
         d.app.net_frame();
+        let dt = d.real.replace(Instant::now()).map(|t| t.elapsed());
+        if dt.is_none() {
+            d.real = None;
+        }
         if d.app.playing() {
-            d.app.play_frame(TICK_DT);
+            d.app
+                .play_frame(dt.map_or(TICK_DT, |t| t.as_secs_f64().min(0.1)));
             d.app.sim_home();
         }
     }
-    std::thread::sleep(Duration::from_millis(1));
+    let real = all.iter().any(|d| d.real.is_some());
+    std::thread::sleep(Duration::from_millis(if real { 7 } else { 1 }));
 }
 
 pub(super) fn frames_until(what: &str, all: &mut [&mut Desk], done: impl Fn(&[&mut Desk]) -> bool) {
@@ -555,15 +561,18 @@ fn frames(all: &mut [&mut Desk], n: usize) {
     (0..n).for_each(|_| frame(all));
 }
 
+/// It has the Multiplayer that comes with Fio.
+fn has_the_game(d: &Desk) {
+    let shipped = fio_sim::assets::default_project_root().join("packages/Multiplayer.fiopak");
+    std::fs::create_dir_all(d.root.join("packages")).unwrap();
+    std::fs::copy(&shipped, d.root.join("packages/Multiplayer.fiopak")).unwrap();
+}
+
 /// Two of them, the first with the Multiplayer that comes with Fio open.
 fn two_with_the_game(tag: &str, through: impl Fn(u16) -> u16) -> (Desk, Desk) {
     let hall = hall();
     let (mut a, mut b) = two(tag, &[("Hall", &hall)], through);
-    let shipped = fio_sim::assets::default_project_root().join("packages/Multiplayer.fiopak");
-    for d in [&a, &b] {
-        std::fs::create_dir_all(d.root.join("packages")).unwrap();
-        std::fs::copy(&shipped, d.root.join("packages/Multiplayer.fiopak")).unwrap();
-    }
+    [&a, &b].into_iter().for_each(has_the_game);
     a.app
         .play_package(&a.root.join("packages/Multiplayer.fiopak"));
     until("the package is open", &mut [&mut a, &mut b], |d| {
@@ -601,12 +610,20 @@ fn button(d: &mut Desk, name: &str, along: f64) -> (f64, f64) {
     panic!("no {name} in {}: {}", d.app.world_name(), d.app.ui.status);
 }
 
-/// The host presses a button of the menu, with the mouse.
-fn clicks(a: &mut Desk, b: &mut Desk, name: &str, along: f64) {
-    a.app.gui_play.at = Some(button(a, name, along));
-    frames(&mut [a, b], 3);
-    a.app.shot = true;
-    frames(&mut [a, b], 6);
+/// The host, the first of `all`, presses a button of the menu, with the mouse.
+fn clicks(all: &mut [&mut Desk], name: &str, along: f64) {
+    all[0].app.gui_play.at = Some(button(all[0], name, along));
+    // (As many ticks as that, however long a frame is.)
+    let ticks = |all: &mut [&mut Desk], n: u64| {
+        frames(all, 1);
+        let (epoch, until) = (all[0].app.net.play.epoch, ran(all[0]) + n - 1);
+        while ran(all[0]) < until && all[0].app.net.play.epoch == epoch {
+            frames(all, 1);
+        }
+    };
+    ticks(all, 3);
+    all[0].app.shot = true;
+    ticks(all, 6);
 }
 
 /// What the console of this machine warned of.
@@ -624,6 +641,42 @@ fn fighters(d: &mut Desk) -> Vec<crate::multiplayer_tests::Row> {
         .collect()
 }
 
+/// The first of `all` hosts, and the others are in: a match as it is set up in
+/// Multiplayer's menu, with `bots` bots. Its epoch.
+fn the_match_begins(all: &mut [&mut Desk], arena: Option<&str>, bots: usize) -> u32 {
+    all[0].app.play_or_open();
+    frames_until("all are in", all, |d| {
+        ran(d[0]) > 30 && d.iter().all(|d| ran(d) > 1) && !d[0].app.play_awaits()
+    });
+    clicks(all, "Host", 0.5);
+    if let Some(arena) = arena {
+        clicks(all, "ArenaPick", 0.5);
+        let name = |a: &mut Desk, n: usize| {
+            crate::example_game_tests::on_screen(&mut a.app, "Menu", &format!("Arena{n}Name"))
+        };
+        let at = (1..=6)
+            .find(|n| name(all[0], *n).as_deref() == Some(arena))
+            .expect(arena);
+        clicks(all, &format!("Arena{at}"), 0.5);
+    }
+    clicks(all, "Bots", 0.02 + 0.96 * bots as f64 / 8.0);
+    // The hardest.
+    let hardest = (1..=5).rev().find(|n| {
+        crate::example_game_tests::on_screen(&mut all[0].app, "Menu", &format!("Skill{n}"))
+            .is_some()
+    });
+    clicks(all, &format!("Skill{}", hardest.unwrap()), 0.5);
+    clicks(all, "Next", 0.5);
+    let epoch = all[0].app.net.play.epoch;
+    clicks(all, "Play", 0.5);
+    let goes = arena.is_some();
+    frames_until("the match", all, |d| {
+        d.iter()
+            .all(|d| ran(d) > 0 && d.app.net.play.epoch == epoch + u32::from(goes))
+    });
+    all[0].app.net.play.epoch
+}
+
 /// A match as the host sets it up in Multiplayer's menu, with `bots` bots:
 /// `minutes` of it on both machines.
 fn a_match_with_bots(
@@ -635,36 +688,7 @@ fn a_match_with_bots(
 ) {
     let _one = crate::files_tests::one_package();
     let (mut a, mut b) = two_with_the_game(tag, way);
-    a.app.play_or_open();
-    frames_until("both are in", &mut [&mut a, &mut b], |d| {
-        ran(d[0]) > 30 && ran(d[1]) > 1
-    });
-    clicks(&mut a, &mut b, "Host", 0.5);
-    if let Some(arena) = arena {
-        clicks(&mut a, &mut b, "ArenaPick", 0.5);
-        let name = |a: &mut Desk, n: usize| {
-            crate::example_game_tests::on_screen(&mut a.app, "Menu", &format!("Arena{n}Name"))
-        };
-        let at = (1..=6)
-            .find(|n| name(&mut a, *n).as_deref() == Some(arena))
-            .expect(arena);
-        clicks(&mut a, &mut b, &format!("Arena{at}"), 0.5);
-    }
-    clicks(&mut a, &mut b, "Bots", 0.02 + 0.96 * bots as f64 / 8.0);
-    // The hardest.
-    let hardest = (1..=5).rev().find(|n| {
-        crate::example_game_tests::on_screen(&mut a.app, "Menu", &format!("Skill{n}")).is_some()
-    });
-    clicks(&mut a, &mut b, &format!("Skill{}", hardest.unwrap()), 0.5);
-    clicks(&mut a, &mut b, "Next", 0.5);
-    let epoch = a.app.net.play.epoch;
-    clicks(&mut a, &mut b, "Play", 0.5);
-    let goes = arena.is_some();
-    frames_until("the match", &mut [&mut a, &mut b], |d| {
-        d.iter()
-            .all(|d| ran(d) > 0 && d.app.net.play.epoch == epoch + u32::from(goes))
-    });
-    let epoch = a.app.net.play.epoch;
+    let epoch = the_match_begins(&mut [&mut a, &mut b], arena, bots);
     let mut hands = [Hand(31), Hand(97)];
     let (began, from) = (Instant::now(), ran(&a));
     let ticks = (minutes * 3600.0) as u64;
@@ -718,3 +742,6 @@ fn flags_with_bots_is_one_match_on_a_bad_connection() {
     };
     a_match_with_bots("play-ctf", Some("CTF TUNNEL"), 6, 1.0, way);
 }
+
+#[path = "net_far_tests.rs"]
+mod far;

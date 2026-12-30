@@ -184,6 +184,10 @@ pub(crate) struct NetPlay {
     /// What every digest was, for tests.
     #[cfg(test)]
     pub digests: Vec<(u32, u64, fio_sim::together::Digest)>,
+    /// As guest: what the match began from, and what came of it since; for
+    /// tests.
+    #[cfg(test)]
+    pub came: Vec<Vec<u8>>,
 }
 
 fn s(text: &str) -> Value {
@@ -432,6 +436,8 @@ impl NetPlay {
     /// Packets that came, for the next frame of Play.
     pub fn hears(&mut self, machine: u8, packet: Vec<u8>) {
         if self.side.is_some() && self.inbox.len() < 4096 {
+            #[cfg(test)]
+            self.came.push(packet.clone());
             self.inbox.push((machine, packet));
         }
     }
@@ -602,7 +608,13 @@ impl App {
         let why = line(m.get("why"), 200);
         match m.get("says").and_then(Value::as_str) {
             Some("begin") => match Begin::heard(m) {
-                Some(b) => self.begin_shared(b),
+                Some(b) => {
+                    #[cfg(test)]
+                    {
+                        self.net.play.came = vec![bytes.to_vec()];
+                    }
+                    self.begin_shared(b)
+                }
                 None => self.log("Warning", "Networking: the host's match could not be read"),
             },
             Some("hold") => self.net.play.waiting = Some((why, None)),
