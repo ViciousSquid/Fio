@@ -986,7 +986,7 @@ index 00000000..897bcbed
 +    }
 +}
 diff --git a/engine/fio-sim/src/streaming/play.rs b/engine/fio-sim/src/streaming/play.rs
-index d10e79ab..cd6899b5 100644
+index d10e79ab..5d774fe2 100644
 --- a/engine/fio-sim/src/streaming/play.rs
 +++ b/engine/fio-sim/src/streaming/play.rs
 @@ -22,9 +22,12 @@ use crate::portals::MOST_FAR_SIDES;
@@ -1027,39 +1027,49 @@ index d10e79ab..cd6899b5 100644
          let (at, mut n) = self.players.positions();
          let mut places = [[0.0; 3]; MOST_PLACES];
          places[..n].copy_from_slice(&at[..n]);
-@@ -172,9 +178,31 @@ impl PlaySession {
+@@ -172,9 +178,41 @@ impl PlaySession {
                  }
              }
          }
-+        for at in self.match_bots(world).take(MOST_BOTS) {
-+            places[n] = at;
-+            n += 1;
++        for &bot in self.together.iter().flat_map(|t| &t.bots) {
++            let at = world
++                .things
++                .row(bot)
++                .map(|r| world.things.pos[r].to_array());
++            if let Some(at) = at.filter(|at| fio_world::reach::in_world(*at)) {
++                places[n] = at;
++                n += 1;
++            }
 +        }
          (places, n)
      }
  
-+    /// Where the bots of a match on several machines are: the monsters of a
-+    /// team that nothing but the streaming has switched off, dead ones too
-+    /// (they start again). None in any other Play.
-+    fn match_bots<'a>(&'a self, world: &'a World) -> impl Iterator<Item = [f64; 3]> + 'a {
++    /// Who the bots of a match on several machines in a Big World are, once
++    /// a tick: the monsters of a team that nothing but the streaming has
++    /// switched off, dead ones too (they start again). None in other Play.
++    fn find_bots(&mut self, world: &World) {
 +        use fio_world::store::thing_flags::{DISABLED_ITSELF, HIDDEN_ITSELF};
-+        let all = match self.together.is_some() {
-+            true => self.monsters.handles(),
-+            false => &[],
++        let Some(match_) = self.together.as_mut().filter(|_| self.streaming.is_some()) else {
++            return;
 +        };
 +        let t = &world.things;
-+        let rows = all.iter().filter_map(|&h| t.row(h));
-+        let on = rows.filter(|&r| t.flags[r] & (HIDDEN_ITSELF | DISABLED_ITSELF) == 0);
-+        // (A record on the disk keeps its team here: `paging::MONSTER_KEEPS`.)
-+        on.filter(|&r| fio_ai::props::team(&t.props[r]).is_some())
-+            .map(|r| t.pos[r].to_array())
-+            .filter(|at| fio_world::reach::in_world(*at))
++        let is_bot = |h: &&Handle| {
++            t.row(**h).is_some_and(|r| {
++                // (A record on the disk keeps its team here:
++                // `paging::MONSTER_KEEPS`.)
++                t.flags[r] & (HIDDEN_ITSELF | DISABLED_ITSELF) == 0
++                    && fio_ai::props::team(&t.props[r]).is_some()
++            })
++        };
++        let all = self.monsters.handles().iter().filter(is_bot);
++        match_.bots.clear();
++        match_.bots.extend(all.take(MOST_BOTS));
 +    }
 +
      /// How far the player at `place` can see: as far as the world round
      /// them, or round the cutscene's camera, is live. `None`: no streaming.
      pub fn view_limit(&self, place: usize) -> Option<f64> {
-@@ -189,7 +217,7 @@ impl PlaySession {
+@@ -189,7 +227,7 @@ impl PlaySession {
      /// The streaming's own place in the tick: what the players' movement
      /// (and a cutscene's camera) switches on and off.
      pub(crate) fn stream(&mut self, world: &mut World) {
@@ -1068,16 +1078,17 @@ index d10e79ab..cd6899b5 100644
          let Some(streaming) = self.streaming.as_mut() else {
              return;
          };
-@@ -247,7 +275,7 @@ impl PlaySession {
+@@ -247,7 +285,8 @@ impl PlaySession {
      /// when it is over, have what is round them live.
      pub(crate) fn stream_moved(&mut self, world: &mut World) {
          self.follow_sections(world);
 -        let (at, n) = self.streamed_places();
++        self.find_bots(world);
 +        let (at, n) = self.streamed_places(world);
          let at = &at[..n];
          let Some(streaming) = self.streaming.as_mut() else {
              return;
-@@ -271,7 +299,7 @@ impl PlaySession {
+@@ -271,7 +310,7 @@ impl PlaySession {
      /// own code): the place is live before anything meets it, and drawn.
      pub(crate) fn stream_put(&mut self, world: &mut World) {
          self.follow_sections(world);
@@ -1086,7 +1097,7 @@ index d10e79ab..cd6899b5 100644
          let crossed = |s: &Streaming| s.cells.crossed(&at[..n]);
          if self.streaming.as_ref().is_some_and(crossed) {
              self.stream(world);
-@@ -280,7 +308,7 @@ impl PlaySession {
+@@ -280,7 +319,7 @@ impl PlaySession {
  
      /// The bodies that crossed a cell on the step just taken.
      pub(crate) fn stream_bodies(&mut self, world: &mut World, bodies: &[ObjectRef]) {
@@ -1095,15 +1106,30 @@ index d10e79ab..cd6899b5 100644
          let at = &at[..n];
          let Some(streaming) = self.streaming.as_mut() else {
              return;
-@@ -309,7 +337,7 @@ impl PlaySession {
+@@ -309,7 +348,8 @@ impl PlaySession {
      /// residents), then the cells round the players are switched on.
      pub(crate) fn stream_restored(&mut self, world: &mut World) {
          self.fit_streaming();
 -        let (at, n) = self.streamed_places();
++        self.find_bots(world);
 +        let (at, n) = self.streamed_places(world);
          let Some(streaming) = self.streaming.as_mut() else {
              return;
          };
+diff --git a/engine/fio-sim/src/together.rs b/engine/fio-sim/src/together.rs
+index 4b070ba3..ce30499c 100644
+--- a/engine/fio-sim/src/together.rs
++++ b/engine/fio-sim/src/together.rs
+@@ -461,6 +461,9 @@ pub struct Together {
+     /// (`crate::ahead`; a guest's).
+     pub foresees: bool,
+     pub(crate) ahead: Ahead,
++    /// In a Big World: its bots, round whom the world is live too
++    /// (`crate::streaming`).
++    pub(crate) bots: Vec<fio_world::Handle>,
+     /// What it all came to, with how many frames had been run then.
+     pub digests: Vec<(u64, Digest)>,
+ }
 diff --git a/engine/fio-sim/tests/big_map/mod.rs b/engine/fio-sim/tests/big_map/mod.rs
 index ef6874f6..44b98ef0 100644
 --- a/engine/fio-sim/tests/big_map/mod.rs
