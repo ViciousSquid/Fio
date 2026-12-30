@@ -1,3 +1,54 @@
+diff --git a/.github/workflows/rust-workspace.yml b/.github/workflows/rust-workspace.yml
+index eb144901..b1ede616 100644
+--- a/.github/workflows/rust-workspace.yml
++++ b/.github/workflows/rust-workspace.yml
+@@ -266,7 +266,10 @@ jobs:
+         os: [ubuntu-24.04, macos-latest, windows-latest]
+     # The owner's Mac as above.
+     runs-on: ${{ matrix.os == 'macos-latest' && github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+-    timeout-minutes: 45
++    timeout-minutes: 60
++    env: &quick-to-build
++      CARGO_PROFILE_RELEASE_LTO: "off"
++      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+     steps: &package-steps
+       - run: git config --global core.autocrlf false
+         if: ${{ runner.os == 'Windows' }}
+@@ -321,12 +324,26 @@ jobs:
+           FIO_TRANSFER_WORLDS: 24
+         run: cargo test --release -p fio-app --test transfer_worlds --test package_edges
+ 
++      # A match over the network is one world on every machine, whatever its
++      # system: what a host here sends is played on the others, tick by tick.
++      - name: Record a match on two machines here
++        if: ${{ github.job == 'package-out' }}
++        env:
++          FIO_CROSS_OUT: ${{ runner.temp }}/packages-out
++        run: cargo test --release -p fio-app --bin fio-app a_recorded_match -- --nocapture
++
+       - name: Play what every system exported
+         if: ${{ github.job == 'package-in' }}
+         env:
+           FIO_CROSS_IN: ${{ runner.temp }}/packages-in
+         run: cargo test --release -p fio-app --test transfer_worlds from_another -- --nocapture
+ 
++      - name: Play the matches every system recorded
++        if: ${{ github.job == 'package-in' }}
++        env:
++          FIO_CROSS_IN: ${{ runner.temp }}/packages-in
++        run: cargo test --release -p fio-app --bin fio-app a_match_from_another_system -- --nocapture
++
+       - uses: actions/upload-artifact@v7
+         if: ${{ github.job == 'package-out' }}
+         with:
+@@ -352,5 +369,6 @@ jobs:
+         os: [ubuntu-24.04, macos-latest, windows-latest]
+     # The owner's Mac as above.
+     runs-on: ${{ matrix.os == 'macos-latest' && github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+-    timeout-minutes: 45
++    timeout-minutes: 60
++    env: *quick-to-build
+     steps: *package-steps
 diff --git a/app/fio-app/src/multiplayer_tests.rs b/app/fio-app/src/multiplayer_tests.rs
 index 8a83cb24..09bc4f04 100644
 --- a/app/fio-app/src/multiplayer_tests.rs
@@ -202,6 +253,576 @@ index 8a83cb24..09bc4f04 100644
 +    assert_eq!(title(&mut a, 0), "Bob wins with 3");
 +    std::fs::remove_dir_all(dir).unwrap();
 +}
+diff --git a/app/fio-app/src/net_far_tests.rs b/app/fio-app/src/net_far_tests.rs
+new file mode 100644
+index 00000000..15abd563
+--- /dev/null
++++ b/app/fio-app/src/net_far_tests.rs
+@@ -0,0 +1,324 @@
++//! Matches as between two real machines: two programs, each in its own time,
++//! and what one system recorded played on another.
++
++use super::*;
++
++const PATIENCE: Duration = Duration::from_secs(120);
++
++fn chunks(all: &[Vec<u8>]) -> Vec<u8> {
++    let of = |c: &Vec<u8>| [&(c.len() as u32).to_le_bytes()[..], c].concat();
++    all.iter().flat_map(of).collect()
++}
++
++fn unchunked(mut from: &[u8]) -> Vec<Vec<u8>> {
++    let mut all = Vec::new();
++    while let Some((n, rest)) = from.split_first_chunk() {
++        let (chunk, rest) = rest.split_at(u32::from_le_bytes(*n) as usize);
++        all.push(chunk.to_vec());
++        from = rest;
++    }
++    all
++}
++
++/// What the world of the match that runs came to here, and when.
++fn digests(d: &Desk) -> BTreeMap<u64, Digest> {
++    let play = &d.app.net.play;
++    let own = play.digests.iter().filter(|x| x.0 == play.epoch);
++    own.map(|(_, n, d)| (*n, *d)).collect()
++}
++
++fn digests_said(all: &BTreeMap<u64, Digest>) -> Vec<u8> {
++    let one = |(n, d): (&u64, &Digest)| {
++        let mut b = n.to_le_bytes().to_vec();
++        d.iter().for_each(|p| b.extend(p.to_le_bytes()));
++        b
++    };
++    all.iter().flat_map(one).collect()
++}
++
++fn digests_heard(bytes: &[u8]) -> BTreeMap<u64, Digest> {
++    const PARTS: usize = fio_sim::together::PARTS.len();
++    let one = |b: &[u8]| {
++        let mut d = Digest::default();
++        for (p, b) in d.iter_mut().zip(b[8..].chunks_exact(4)) {
++            *p = u32::from_le_bytes(b.try_into().unwrap());
++        }
++        (u64::from_le_bytes(b[..8].try_into().unwrap()), d)
++    };
++    bytes.chunks_exact(8 + 4 * PARTS).map(one).collect()
++}
++
++/// How many are in both; what differs first, if anything does.
++fn compared(a: &BTreeMap<u64, Digest>, b: &BTreeMap<u64, Digest>) -> Result<usize, String> {
++    let mut both = 0;
++    for (at, d) in a {
++        let Some(other) = b.get(at) else { continue };
++        let parts = fio_sim::together::differs(d, other);
++        if !parts.is_empty() {
++            return Err(format!("{parts:?} at tick {at}, after {both} the same"));
++        }
++        both += 1;
++    }
++    Ok(both)
++}
++
++/// A match of `minutes` with six bots between two machines here: what came to
++/// the guest, and what the host's world came to.
++fn recorded(tag: &str, arena: Option<&str>, minutes: f64) -> Vec<u8> {
++    let (mut a, mut b) = two_with_the_game(tag, |p| p);
++    let epoch = the_match_begins(&mut [&mut a, &mut b], arena, 6);
++    let mut hands = [Hand(31), Hand(97)];
++    let until = ran(&a) + (minutes * 3600.0) as u64;
++    let end = Instant::now() + 4 * PATIENCE;
++    while ran(&a) < until {
++        hands[0].plays(&mut a.app);
++        hands[1].plays(&mut b.app);
++        frame(&mut [&mut a, &mut b]);
++        assert!(Instant::now() < end && b.app.playing() && a.app.net.play.epoch == epoch);
++    }
++    agree(&a, &b);
++    let mut all = vec![digests_said(&digests(&a))];
++    all.append(&mut b.app.net.play.came);
++    chunks(&all)
++}
++
++/// The same match as this machine makes it of what was recorded: how many
++/// digests are what they were there.
++fn plays_the_recorded(tag: &str, record: &[u8]) -> Result<usize, String> {
++    let mut all = unchunked(record).into_iter();
++    let there = digests_heard(&all.next().ok_or("nothing was recorded")?);
++    let begin = all.next().and_then(|b| unpacked(&b, MOST));
++    let begin = begin.and_then(Begin::heard).ok_or("no beginning")?;
++    let epoch = begin.epoch;
++    let hall = hall();
++    let mut d = Desk::new(tag, "Cleo", &[("Hall", &hall)]);
++    has_the_game(&d);
++    host(&mut d);
++    d.app.begin_shared(begin);
++    if !d.app.playing() {
++        return Err(format!("{}\n{}", d.app.ui.status, warnings(&d)));
++    }
++    // (It is nobody's guest: the packets are all there is.)
++    d.app.net.play.side = Some(Side::Follow(Box::new(Following {
++        follow: Follow::new(epoch),
++        clock: 0.0,
++        ready: false,
++        sent: Instant::now(),
++        heard: Instant::now(),
++    })));
++    let mut still = 0;
++    while still < 600 {
++        let waiting = |d: &Desk| {
++            let play = d.app.session.as_ref().unwrap();
++            play.together.as_ref().unwrap().waiting()
++        };
++        if waiting(&d) < 4 {
++            d.app.net.play.inbox.extend(all.next().map(|p| (0, p)));
++        }
++        let was = ran(&d);
++        d.app.play_frame(TICK_DT);
++        d.app.sim_home();
++        still = if ran(&d) == was && all.len() == 0 {
++            still + 1
++        } else {
++            0
++        };
++    }
++    let same = compared(&there, &digests(&d))?;
++    match same + 3 > there.len() && same > 3 {
++        true => Ok(same),
++        false => Err(format!("{same} of {} came to be", there.len())),
++    }
++}
++
++/// A match is what the host's packets say, and nothing else of the machine it
++/// is played on. For other systems it is left in the folder `FIO_CROSS_OUT`,
++/// and then it is a longer one.
++#[test]
++fn a_recorded_match_is_the_same_match() {
++    let _one = crate::files_tests::one_package();
++    let out = std::env::var_os("FIO_CROSS_OUT").map(PathBuf::from);
++    for (tag, arena) in [("dm", None), ("ctf", Some("CTF TUNNEL"))] {
++        let minutes = if out.is_some() { 2.0 } else { 0.25 };
++        let record = recorded(&format!("record-{tag}"), arena, minutes);
++        let same = plays_the_recorded(&format!("again-{tag}"), &record);
++        println!("{tag}: {} bytes, {same:?} digests the same", record.len());
++        if let Some(out) = &out {
++            std::fs::create_dir_all(out).unwrap();
++            std::fs::write(out.join(format!("{tag}.match")), &record).unwrap();
++        }
++        assert!(same.is_ok(), "{tag}: {same:?}");
++    }
++}
++
++/// Those that Fio recorded on Windows, a Mac and Linux, in the folders of
++/// `FIO_CROSS_IN`, are here what they were there.
++#[test]
++fn a_match_from_another_system_is_the_same_match() {
++    let Some(from) = std::env::var_os("FIO_CROSS_IN") else {
++        return;
++    };
++    let _one = crate::files_tests::one_package();
++    let mut bad = Vec::new();
++    let mut n = 0;
++    for dir in std::fs::read_dir(from).unwrap().flatten() {
++        for tag in ["dm", "ctf"] {
++            let file = dir.path().join(format!("{tag}.match"));
++            let Ok(record) = std::fs::read(&file) else {
++                continue;
++            };
++            let came = plays_the_recorded(&format!("from-{n}"), &record);
++            println!("{}: {came:?} digests the same", file.display());
++            n += 1;
++            bad.extend(came.err().map(|e| format!("{}: {e}", file.display())));
++        }
++    }
++    assert!(n > 0 && bad.is_empty(), "of {n}:\n{}", bad.join("\n"));
++}
++
++/// Files by which the two programs know how far the other is.
++fn wait_for(file: &Path, mut meanwhile: impl FnMut()) -> Vec<u8> {
++    let end = Instant::now() + PATIENCE;
++    loop {
++        if let Ok(bytes) = std::fs::read(file) {
++            return bytes;
++        }
++        assert!(Instant::now() < end, "no {}", file.display());
++        meanwhile();
++    }
++}
++
++fn leaves(file: &Path, bytes: &[u8]) {
++    let part = file.with_extension("part");
++    std::fs::write(&part, bytes).unwrap();
++    std::fs::rename(part, file).unwrap();
++}
++
++/// One of the two programs of the test below, by `FIO_LAN_PART`.
++#[test]
++fn one_program_of_two() {
++    let var = |n: &str| std::env::var(n).ok();
++    let (Some(part), Some(dir)) = (var("FIO_LAN_PART"), var("FIO_LAN_DIR").map(PathBuf::from))
++    else {
++        return;
++    };
++    let _one = crate::files_tests::one_package();
++    let minutes: f64 = var("FIO_LAN_MINUTES").unwrap().parse().unwrap();
++    let arena = var("FIO_LAN_ARENA");
++    let hall = hall();
++    let mut d = Desk::new(&format!("two-{part}"), &part, &[("Hall", &hall)]);
++    has_the_game(&d);
++    d.real = Some(Instant::now());
++    let seed = var("FIO_LAN_SEED")
++        .and_then(|s| s.parse().ok())
++        .unwrap_or(1u64);
++    let mut hand = Hand(seed * 0x9E37_79B9 + part.len() as u64);
++    if part == "host" {
++        let port = host(&mut d);
++        leaves(&dir.join("port"), port.to_string().as_bytes());
++        until("a guest", &mut [&mut d], |d| {
++            !d[0].app.net.play.friends.is_empty()
++        });
++        let file = d.root.join("packages/Multiplayer.fiopak");
++        d.app.play_package(&file);
++        until("the package is open", &mut [&mut d], |d| {
++            d[0].app.package.is_some()
++        });
++        let epoch = the_match_begins(&mut [&mut d], arena.as_deref(), 6);
++        let ticks = ran(&d) + (minutes * 3600.0) as u64;
++        let end = Instant::now() + Duration::from_secs_f64(minutes * 90.0) + PATIENCE;
++        while ran(&d) < ticks {
++            hand.plays(&mut d.app);
++            frame(&mut [&mut d]);
++            assert!(
++                Instant::now() < end && d.app.playing(),
++                "{}",
++                d.app.ui.status
++            );
++            let play = &d.app.net.play;
++            assert_eq!(
++                (play.epoch, play.seats.len()),
++                (epoch, 2),
++                "{}",
++                warnings(&d)
++            );
++        }
++        let rows = fighters(&mut d);
++        println!("{rows:?}");
++        assert_eq!(rows.iter().filter(|r| r.bot).count(), 6);
++        leaves(&dir.join("host"), &digests_said(&digests(&d)));
++        // (The guest is still in it.)
++        wait_for(&dir.join("guest"), || frame(&mut [&mut d]));
++    } else {
++        let port = wait_for(&dir.join("port"), || {
++            std::thread::sleep(Duration::from_millis(20))
++        });
++        let mut port: u16 = String::from_utf8(port).unwrap().parse().unwrap();
++        if let Some(lost) = var("FIO_LAN_LOST") {
++            let ms = Duration::from_millis;
++            port = bad_way(port, lost.parse().unwrap(), ms(8), ms(12));
++        }
++        join(&mut d, port);
++        let mut most = 0;
++        wait_for(&dir.join("host"), || {
++            if d.app.playing() {
++                hand.plays(&mut d.app);
++            }
++            frame(&mut [&mut d]);
++            let play = d.app.session.as_ref().and_then(|s| s.together.as_ref());
++            most = most.max(play.map_or(0, |t| t.waiting()));
++        });
++        println!("{} ticks, at most {most} frames waited", ran(&d));
++        leaves(&dir.join("guest"), &digests_said(&digests(&d)));
++    }
++}
++
++/// Two programs with nothing between them but UDP, each in the time it takes,
++/// play one match. Longer ones: `FIO_LAN_MINUTES`; packets lost in a hundred:
++/// `FIO_LAN_LOST`.
++#[test]
++fn two_programs_play_one_match() {
++    let minutes = std::env::var("FIO_LAN_MINUTES").unwrap_or("0.2".into());
++    for (tag, arena) in [("dm", None), ("ctf", Some("CTF TUNNEL"))] {
++        let dir = std::env::temp_dir().join(format!("fio-two-{tag}-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&dir);
++        std::fs::create_dir_all(&dir).unwrap();
++        let start = |part: &str| {
++            let mut c = std::process::Command::new(std::env::current_exe().unwrap());
++            c.args(["one_program_of_two", "--nocapture"])
++                .env("FIO_LAN_PART", part)
++                .env("FIO_LAN_DIR", &dir)
++                .env("FIO_LAN_MINUTES", &minutes)
++                .stdout(std::process::Stdio::piped())
++                .stderr(std::process::Stdio::piped());
++            if let Some(arena) = arena {
++                c.env("FIO_LAN_ARENA", arena);
++            }
++            c.spawn().unwrap()
++        };
++        let both = ["host", "guest"].map(|part| (part, start(part)));
++        // (Each one's words are read as they come, so that neither waits.)
++        let said =
++            both.map(|(part, c)| (part, std::thread::spawn(|| c.wait_with_output().unwrap())));
++        for (part, said) in said {
++            let o = said.join().unwrap();
++            let text = [o.stdout, o.stderr].map(|t| String::from_utf8_lossy(&t).into_owned());
++            let own = |l: &&str| l.contains("ticks,") || l.contains("Row {");
++            text[0]
++                .lines()
++                .filter(own)
++                .for_each(|l| println!("{tag} {part}: {l}"));
++            assert!(o.status.success(), "{tag} {part}: {}\n{}", text[0], text[1]);
++        }
++        let [host, guest] =
++            ["host", "guest"].map(|p| digests_heard(&std::fs::read(dir.join(p)).unwrap()));
++        let same = compared(&host, &guest);
++        println!("{tag}: {minutes} minutes, {same:?} digests the same");
++        let least = minutes.parse::<f64>().unwrap() * 60.0 - 4.0;
++        assert!(
++            same.as_ref().is_ok_and(|n| *n as f64 >= least),
++            "{tag}: {same:?}"
++        );
++        std::fs::remove_dir_all(dir).unwrap();
++    }
++}
+diff --git a/app/fio-app/src/net_play.rs b/app/fio-app/src/net_play.rs
+index 1d293744..27d68a93 100644
+--- a/app/fio-app/src/net_play.rs
++++ b/app/fio-app/src/net_play.rs
+@@ -184,6 +184,10 @@ pub(crate) struct NetPlay {
+     /// What every digest was, for tests.
+     #[cfg(test)]
+     pub digests: Vec<(u32, u64, fio_sim::together::Digest)>,
++    /// As guest: what the match began from, and what came of it since; for
++    /// tests.
++    #[cfg(test)]
++    pub came: Vec<Vec<u8>>,
+ }
+ 
+ fn s(text: &str) -> Value {
+@@ -432,6 +436,8 @@ impl NetPlay {
+     /// Packets that came, for the next frame of Play.
+     pub fn hears(&mut self, machine: u8, packet: Vec<u8>) {
+         if self.side.is_some() && self.inbox.len() < 4096 {
++            #[cfg(test)]
++            self.came.push(packet.clone());
+             self.inbox.push((machine, packet));
+         }
+     }
+@@ -602,7 +608,13 @@ impl App {
+         let why = line(m.get("why"), 200);
+         match m.get("says").and_then(Value::as_str) {
+             Some("begin") => match Begin::heard(m) {
+-                Some(b) => self.begin_shared(b),
++                Some(b) => {
++                    #[cfg(test)]
++                    {
++                        self.net.play.came = vec![bytes.to_vec()];
++                    }
++                    self.begin_shared(b)
++                }
+                 None => self.log("Warning", "Networking: the host's match could not be read"),
+             },
+             Some("hold") => self.net.play.waiting = Some((why, None)),
+diff --git a/app/fio-app/src/net_play_tests.rs b/app/fio-app/src/net_play_tests.rs
+index 0abd0204..c45c725d 100644
+--- a/app/fio-app/src/net_play_tests.rs
++++ b/app/fio-app/src/net_play_tests.rs
+@@ -92,12 +92,18 @@ impl Hand {
+ pub(super) fn frame(all: &mut [&mut Desk]) {
+     for d in all.iter_mut() {
+         d.app.net_frame();
++        let dt = d.real.replace(Instant::now()).map(|t| t.elapsed());
++        if dt.is_none() {
++            d.real = None;
++        }
+         if d.app.playing() {
+-            d.app.play_frame(TICK_DT);
++            d.app
++                .play_frame(dt.map_or(TICK_DT, |t| t.as_secs_f64().min(0.1)));
+             d.app.sim_home();
+         }
+     }
+-    std::thread::sleep(Duration::from_millis(1));
++    let real = all.iter().any(|d| d.real.is_some());
++    std::thread::sleep(Duration::from_millis(if real { 7 } else { 1 }));
+ }
+ 
+ pub(super) fn frames_until(what: &str, all: &mut [&mut Desk], done: impl Fn(&[&mut Desk]) -> bool) {
+@@ -555,15 +561,18 @@ fn frames(all: &mut [&mut Desk], n: usize) {
+     (0..n).for_each(|_| frame(all));
+ }
+ 
++/// It has the Multiplayer that comes with Fio.
++fn has_the_game(d: &Desk) {
++    let shipped = fio_sim::assets::default_project_root().join("packages/Multiplayer.fiopak");
++    std::fs::create_dir_all(d.root.join("packages")).unwrap();
++    std::fs::copy(&shipped, d.root.join("packages/Multiplayer.fiopak")).unwrap();
++}
++
+ /// Two of them, the first with the Multiplayer that comes with Fio open.
+ fn two_with_the_game(tag: &str, through: impl Fn(u16) -> u16) -> (Desk, Desk) {
+     let hall = hall();
+     let (mut a, mut b) = two(tag, &[("Hall", &hall)], through);
+-    let shipped = fio_sim::assets::default_project_root().join("packages/Multiplayer.fiopak");
+-    for d in [&a, &b] {
+-        std::fs::create_dir_all(d.root.join("packages")).unwrap();
+-        std::fs::copy(&shipped, d.root.join("packages/Multiplayer.fiopak")).unwrap();
+-    }
++    [&a, &b].into_iter().for_each(has_the_game);
+     a.app
+         .play_package(&a.root.join("packages/Multiplayer.fiopak"));
+     until("the package is open", &mut [&mut a, &mut b], |d| {
+@@ -601,12 +610,20 @@ fn button(d: &mut Desk, name: &str, along: f64) -> (f64, f64) {
+     panic!("no {name} in {}: {}", d.app.world_name(), d.app.ui.status);
+ }
+ 
+-/// The host presses a button of the menu, with the mouse.
+-fn clicks(a: &mut Desk, b: &mut Desk, name: &str, along: f64) {
+-    a.app.gui_play.at = Some(button(a, name, along));
+-    frames(&mut [a, b], 3);
+-    a.app.shot = true;
+-    frames(&mut [a, b], 6);
++/// The host, the first of `all`, presses a button of the menu, with the mouse.
++fn clicks(all: &mut [&mut Desk], name: &str, along: f64) {
++    all[0].app.gui_play.at = Some(button(all[0], name, along));
++    // (As many ticks as that, however long a frame is.)
++    let ticks = |all: &mut [&mut Desk], n: u64| {
++        frames(all, 1);
++        let (epoch, until) = (all[0].app.net.play.epoch, ran(all[0]) + n - 1);
++        while ran(all[0]) < until && all[0].app.net.play.epoch == epoch {
++            frames(all, 1);
++        }
++    };
++    ticks(all, 3);
++    all[0].app.shot = true;
++    ticks(all, 6);
+ }
+ 
+ /// What the console of this machine warned of.
+@@ -624,47 +641,54 @@ fn fighters(d: &mut Desk) -> Vec<crate::multiplayer_tests::Row> {
+         .collect()
+ }
+ 
+-/// A match as the host sets it up in Multiplayer's menu, with `bots` bots:
+-/// `minutes` of it on both machines.
+-fn a_match_with_bots(
+-    tag: &str,
+-    arena: Option<&str>,
+-    bots: usize,
+-    minutes: f64,
+-    way: impl Fn(u16) -> u16,
+-) {
+-    let _one = crate::files_tests::one_package();
+-    let (mut a, mut b) = two_with_the_game(tag, way);
+-    a.app.play_or_open();
+-    frames_until("both are in", &mut [&mut a, &mut b], |d| {
+-        ran(d[0]) > 30 && ran(d[1]) > 1
++/// The first of `all` hosts, and the others are in: a match as it is set up in
++/// Multiplayer's menu, with `bots` bots. Its epoch.
++fn the_match_begins(all: &mut [&mut Desk], arena: Option<&str>, bots: usize) -> u32 {
++    all[0].app.play_or_open();
++    frames_until("all are in", all, |d| {
++        ran(d[0]) > 30 && d.iter().all(|d| ran(d) > 1) && !d[0].app.play_awaits()
+     });
+-    clicks(&mut a, &mut b, "Host", 0.5);
++    clicks(all, "Host", 0.5);
+     if let Some(arena) = arena {
+-        clicks(&mut a, &mut b, "ArenaPick", 0.5);
++        clicks(all, "ArenaPick", 0.5);
+         let name = |a: &mut Desk, n: usize| {
+             crate::example_game_tests::on_screen(&mut a.app, "Menu", &format!("Arena{n}Name"))
+         };
+         let at = (1..=6)
+-            .find(|n| name(&mut a, *n).as_deref() == Some(arena))
++            .find(|n| name(all[0], *n).as_deref() == Some(arena))
+             .expect(arena);
+-        clicks(&mut a, &mut b, &format!("Arena{at}"), 0.5);
++        clicks(all, &format!("Arena{at}"), 0.5);
+     }
+-    clicks(&mut a, &mut b, "Bots", 0.02 + 0.96 * bots as f64 / 8.0);
++    clicks(all, "Bots", 0.02 + 0.96 * bots as f64 / 8.0);
+     // The hardest.
+     let hardest = (1..=5).rev().find(|n| {
+-        crate::example_game_tests::on_screen(&mut a.app, "Menu", &format!("Skill{n}")).is_some()
++        crate::example_game_tests::on_screen(&mut all[0].app, "Menu", &format!("Skill{n}"))
++            .is_some()
+     });
+-    clicks(&mut a, &mut b, &format!("Skill{}", hardest.unwrap()), 0.5);
+-    clicks(&mut a, &mut b, "Next", 0.5);
+-    let epoch = a.app.net.play.epoch;
+-    clicks(&mut a, &mut b, "Play", 0.5);
++    clicks(all, &format!("Skill{}", hardest.unwrap()), 0.5);
++    clicks(all, "Next", 0.5);
++    let epoch = all[0].app.net.play.epoch;
++    clicks(all, "Play", 0.5);
+     let goes = arena.is_some();
+-    frames_until("the match", &mut [&mut a, &mut b], |d| {
++    frames_until("the match", all, |d| {
+         d.iter()
+             .all(|d| ran(d) > 0 && d.app.net.play.epoch == epoch + u32::from(goes))
+     });
+-    let epoch = a.app.net.play.epoch;
++    all[0].app.net.play.epoch
++}
++
++/// A match as the host sets it up in Multiplayer's menu, with `bots` bots:
++/// `minutes` of it on both machines.
++fn a_match_with_bots(
++    tag: &str,
++    arena: Option<&str>,
++    bots: usize,
++    minutes: f64,
++    way: impl Fn(u16) -> u16,
++) {
++    let _one = crate::files_tests::one_package();
++    let (mut a, mut b) = two_with_the_game(tag, way);
++    let epoch = the_match_begins(&mut [&mut a, &mut b], arena, bots);
+     let mut hands = [Hand(31), Hand(97)];
+     let (began, from) = (Instant::now(), ran(&a));
+     let ticks = (minutes * 3600.0) as u64;
+@@ -718,3 +742,6 @@ fn flags_with_bots_is_one_match_on_a_bad_connection() {
+     };
+     a_match_with_bots("play-ctf", Some("CTF TUNNEL"), 6, 1.0, way);
+ }
++
++#[path = "net_far_tests.rs"]
++mod far;
+diff --git a/app/fio-app/src/net_same_tests.rs b/app/fio-app/src/net_same_tests.rs
+index 2cb00920..feee84c3 100644
+--- a/app/fio-app/src/net_same_tests.rs
++++ b/app/fio-app/src/net_same_tests.rs
+@@ -14,6 +14,9 @@ pub(crate) struct Desk {
+     // (Several of them are more than a test's stack holds.)
+     pub app: Box<App>,
+     pub root: PathBuf,
++    /// Its frames take the time they take, as on a screen: when the last was.
++    /// None: each is a tick's, as fast as it goes.
++    pub real: Option<Instant>,
+ }
+ 
+ impl Desk {
+@@ -38,6 +41,7 @@ impl Desk {
+         Desk {
+             app: Box::new(app),
+             root,
++            real: None,
+         }
+     }
+ 
+diff --git a/sdk/examples/multiplayer/README.md b/sdk/examples/multiplayer/README.md
+index 2c0ff4aa..ebb18abc 100644
+--- a/sdk/examples/multiplayer/README.md
++++ b/sdk/examples/multiplayer/README.md
+@@ -36,8 +36,8 @@ The menu begins with **START** and **JOIN**, and a cog for the player's own sett
+ good they are, limits, sides) and then lets each player choose a character: with teams the marine or the hazmat suit in the team's
+ colour, or the team's flying monster. In **Flying Deathmatch** and **Flying CTF** everybody is a flying monster: charcoal, or with teams the
+ team's colour. The game is for a single player, local, or over the Internet, and
+-only the rows that matter for it show. The right side shows the chosen arena; **PLAY** under it begins at once for whoever plays alone. SAVE OR LEAVE, on the cog's page and on the first page over a match, is Fio's own pause menu, and so are the **Fio** tab on the menu and **Shift+Escape**. JOIN, and a local or Internet game, connect the machines; playing one match
+-together over the connection is still to come in Fio. Over a match **Escape** brings the first page up, with RESUME, NEW MATCH and RESTART, **M** goes to the match page, and either puts it away; **Tab** shows
++only the rows that matter for it show. The right side shows the chosen arena; **PLAY** under it begins at once for whoever plays alone. SAVE OR LEAVE, on the cog's page and on the first page over a match, is Fio's own pause menu, and so are the **Fio** tab on the menu and **Shift+Escape**. JOIN, and a local or Internet game, connect the machines, which then
++play one match together: the menu, R and M are the host's, and everybody has their own name, scores and messages (`Fighter::named`). Over a match **Escape** brings the first page up, with RESUME, NEW MATCH and RESTART, **M** goes to the match page, and either puts it away; **Tab** shows
+ the scores, **R** begins again and **V** leaves the match to spectate, and comes back into it. To spectate from the start, press **SPECTATE** beside NEXT on the match page: the bots fight
+ and you fly about unseen (with fewer than two bots chosen there are two). **Left click** goes to the
+ next player and **right click** to the one before, with their health and ammunition; **Space** goes from a player's eyes to behind them, where the
 diff --git a/sdk/examples/multiplayer/game/game.wasm b/sdk/examples/multiplayer/game/game.wasm
 index 4aaf7aef9bad92e86e3956ec62a258246d755093..045c8c16862a515f358a8c43240657ae46a04658 100644
 GIT binary patch
@@ -3089,3 +3710,84 @@ index 7e89af08..2ba54ec0 100644
                  // (Nor what plays.)
                  match self.phase {
                      Phase::Over => self.show_end(fio),
+diff --git a/wiki/Multiplayer.md b/wiki/Multiplayer.md
+index f801e73c..b4ffbca6 100644
+--- a/wiki/Multiplayer.md
++++ b/wiki/Multiplayer.md
+@@ -8,9 +8,7 @@ Fio's first official extension: five kinds of match on six arenas, or on maps of
+ 
+ **To play a map of your own:** open it in the editor and press **Play**. That is all, when its name begins with `DM_` (Deathmatch) or `CTF_` (Capture the Flag): the match begins at once, with 7 bots. For any other map, or another kind of match, set **Play with** on its [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#play-with). A map without flags is played as Team Deathmatch instead of Capture the Flag.
+ 
+-> Playing one match together over the Internet is still to come. Play alone with bots, or two at one computer (**F9**).
+->
+-> Fio connects the machines already. Everybody must have the same version of the map and of Multiplayer, or it does not start: [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking#the-same-map-for-all).
++**To play with a friend on the same Wi-Fi:** the host presses **START** and puts **GAME** on **LOCAL**; the friend opens **Tools > Networking** and clicks the game under **Games on this network**. Then the host begins a match, with bots if you like. Step by step, and what to do when it does not show up: [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking#a-match-with-a-friend-on-the-same-wi-fi). Two can also play at one computer (**F9**).
+ 
+ ## Arenas
+ 
+@@ -39,6 +37,8 @@ CTF Fortress is for Flying CTF alone: it is in the list when that is the **MODE*
+ | **Escape** | The menu: resume, a new match, restart, or save or leave |
+ | **M** | The match page, to change the match |
+ 
++Over a network **R** and **M** are the host's, and nobody spectates.
++
+ ### Spectating
+ 
+ | Key | Does |
+diff --git a/wiki/Networking.md b/wiki/Networking.md
+index d3ffb282..0c8e7b98 100644
+--- a/wiki/Networking.md
++++ b/wiki/Networking.md
+@@ -1,8 +1,41 @@
+ # Networking
+ 
+-*New in 4.0.* Fio can connect up to 8 machines, over the Internet or on your own network. Open it with **Tools > Networking**; a game can open it from its own menu.
++*New in 4.0.* Fio can connect up to 8 machines, over the Internet or on your own network, and they play one match together: bots, monsters, props and all are the same for everybody. Open it with **Tools > Networking**; a game can open it from its own menu.
+ 
+-> This Fio connects the machines. Playing one match together over the connection is still to come.
++## A match with a friend on the same Wi-Fi
++
++You both need the same version of Fio, and the same `packages/Multiplayer.fiopak`. Windows, Mac and Linux can play together.
++
++**The one who hosts:**
++
++1. Open `packages/Multiplayer.fiopak` and press **Play**, so that its menu is there.
++2. **START**. Put **GAME** on **LOCAL**, leave **PLAYERS HERE** at 1, and choose mode, arena and bots.
++3. **CHOOSE YOUR FIGHTER**. Fio asks **Use the network?**: press **Allow**. The Networking window opens, and says **Hosting**.
++4. Wait until your friend is in the list under **Connected machines**. Then press **Continue**.
++5. Choose your fighter, and press **PLAY**.
++
++Your name is in the Networking window under **Host a game**: open it with **Tools > Networking** before you host, and type **Your name**. You can host from there as well: choose **Local** and press **Host a game**.
++
++**The one who joins:**
++
++1. Choose how you look in **Settings > Appearance**.
++2. **Tools > Networking**. Type **Your name**.
++3. The game is under **Games on this network** after a few seconds. Click it.
++4. That is all. The host's game opens by itself, and you read **Waiting for the host** until the match begins.
++
++The match is the host's: only they choose it, begin it again or change the arena. Who joins has their own scores (**Tab**), their own Escape menu, and can leave and come back at any time.
++
++### Let Fio through
++
++- **Windows** asks once whether Fio may use the network. Tick **Private networks** and allow it. If you said no: **Windows Security > Firewall & network protection > Allow an app through firewall**, and tick Fio under **Private**. The Wi-Fi itself must be set to **Private network** in Windows' network settings.
++- **macOS** asks whether Fio may **find devices on local networks**. Allow it. If you said no: **System Settings > Privacy & Security > Local Network**, and turn Fio on. If the Mac's firewall is on, it also asks about incoming connections: allow them.
++
++### It does not show up
++
++1. Are both on the same network? A **guest Wi-Fi** often keeps its machines apart, and so does a VPN. Use the main Wi-Fi, or a phone's hotspot.
++2. Type the address instead. The host reads it in the Networking window, such as `192.168.1.20:39750`; the other types it under **Join a friend** and presses **Join**.
++3. If that does not work either, a firewall is in the way: see above. Fio uses **UDP port 39750**, or one of the next three when that is taken.
++4. If you are sent away with "differs from the Host's", you do not have the same file: copy the host's `Multiplayer.fiopak` over yours.
+ 
+ ## With a friend, over the Internet
+ 
+@@ -14,7 +47,7 @@
+ 
+ ## On your own network
+ 
+-Choose **Local**. The game shows by itself under **Games on this network**, and nobody needs a code. You can also type an address, such as `192.168.1.20:39750`.
++Choose **Local**. The game shows by itself under **Games on this network**, and nobody needs a code. You can also type an address, such as `192.168.1.20:39750`. Step by step: [above](#a-match-with-a-friend-on-the-same-wi-fi).
+ 
+ ## Who is connected
+ 
