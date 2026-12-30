@@ -1095,6 +1095,7 @@ impl Multiplayer {
         self.let_fall(fio, i);
         let f = &mut self.fighters[i];
         (f.out, f.away, f.safe) = (true, None, 0);
+        self.looking.retain(|id| *id != f.id);
         self.show_scores(fio);
     }
 
