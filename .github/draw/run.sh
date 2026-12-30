@@ -13,10 +13,13 @@ a=(); while read -r map name at; do [ "$map" = "$m" ] && a+=(--shot "$at=$out/$n
 o="$out/film_$m"; mkdir -p "$o"; a=(); i=1000; while read -r at; do i=$((i+1)); a+=(--shot "$at=$o/f$i.png"); done < ".github/draw/path_$m.txt"
 "$app" --no-window --play --map "maps/$m.json" --seed 1234 --renderer Advanced --quality high --view-size 1280x720 --frames 3 "${a[@]}" < /dev/null >> "$out/log.txt" 2>&1
 sips -s format jpeg -s formatOptions 84 "$o"/*.png --out "$o" > /dev/null; rm -f "$o"/*.png; done
+# no film, no speed: pictures only
+if ls .github/draw/path_*.txt > /dev/null 2>&1; then
 now() { python3 -c 'import time;print(time.time())'; }
 for q in medium high; do for c in above=-453,478,-20,-33,-60 floor=0,6,-64,169,20 green=578,406,-257,175,-23; do for m in $maps; do
 a=$(now); "$app" --no-window --map maps/$m.json --play --seed 1234 --quality $q --view-size 1920x1080 --frames 60 --shot "${c#*=}=$out/t.png" < /dev/null > /dev/null 2>&1
 b=$(now); "$app" --no-window --map maps/$m.json --play --seed 1234 --quality $q --view-size 1920x1080 --frames 460 --shot "${c#*=}=$out/t.png" < /dev/null > /dev/null 2>&1; e=$(now)
 python3 -c "print('$q ${c%%=*} $m  %.2f ms a frame'%((($e-$b)-($b-$a))/400*1000))" >> "$out/play.txt"; done; done; done
 rm -f "$out/t.png"
+fi
 sips -s format jpeg -s formatOptions 92 "$out"/*.png --out "$out" > /dev/null; rm -f "$out"/*.png
