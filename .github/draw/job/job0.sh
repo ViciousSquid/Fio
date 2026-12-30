@@ -1,21 +1,13 @@
-export RUST_MIN_STACK=8388608 RUST_TEST_THREADS=4
-cargo test -p fio-app --bin fio-app --test big_match_scene --no-run > "$1/build.txt" 2>&1; echo "app builds $?"
-cargo test -p fio-sim --lib --tests --no-run > "$1/build2.txt" 2>&1; echo "sim builds $?"
-B=$(grep -o 'Executable.*main.rs (\(.*\))' "$1/build.txt" | sed 's/.*(\(.*\))/\1/' | head -1); case "$B" in /*) ;; *) B="$PWD/$B";; esac; echo "bin $B"
-cargo test -p fio-net > "$1/net_lib.txt" 2>&1; echo "fio-net $?"
-cargo test -p fio-app --test big_match_scene -- --nocapture > "$1/scene.txt" 2>&1; echo "big_match_scene $?"
-( FIO_SAYS=1 FIO_ROUNDS=10 cargo test -p fio-sim --test big_match -- --nocapture > "$1/big_match.txt" 2>&1; echo "sim big_match $?"
-  cargo test -p fio-sim --lib --test together --test big_world_edges > "$1/sim.txt" 2>&1; echo "sim tests $?" ) &
-( cd app/fio-app; "$B" net_play > "$1/net.txt" 2>&1; echo "net tests $?" ) &
-wait
-cd app/fio-app
-for r in 1 2 3; do
-  ( "$B" a_big_world --nocapture > "$1/big$r.txt" 2>&1; echo "big match $r: $?" ) &
-  ( "$B" bots_that_come_and_go --nocapture > "$1/bots$r.txt" 2>&1; echo "bots $r: $?" ) &
-  wait
-done
-cd ../..
-cargo test --release -p fio-app --test big_match_scene -- --ignored --nocapture > "$1/cost.txt" 2>&1; echo "cost $?"
-grep -h '^round' "$1/big_match.txt" | cut -c1-400
-tail -n 9 "$1/cost.txt"
-grep -E '^error|panicked|FAILED|test result' -A4 "$1"/*.txt | cut -c1-400 | head -80
+o=$1; F=.github/draw/job/files; mv maps/CTF_Tunnel.json $RUNNER_TEMP/new.json; xz -dc $F/old.json.xz > maps/CTF_TunnelOld.json; cp $RUNNER_TEMP/new.json maps/CTF_Tunnel.json; cargo build --release -p fio-app 2>&1 | tail -1; app="$CARGO_TARGET_DIR/release/fio-app"
+cat > t.py <<'P'
+import subprocess,time,sys
+app,o=sys.argv[1:3];C={'cave':'-1700,115,-700,-60,0','wheel':'-1283,115,1200,-90,0','annex':'-300,115,1250,60,0','spine':'342,115,300,-90,0','base2':'1500,160,-900,-40,0','passW':'-851,115,250,-90,0'}
+def run(m,c,f):
+    t=time.time();subprocess.run([app,'--no-window','--map',f'maps/{m}.json','--play','--seed','1234','--quality','high','--view-size','1920x1080','--frames',str(f),'--shot',c+'='+o+'/t.png'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);return time.time()-t
+for n,c in C.items():
+    B={}
+    for r in range(2):
+        for m in('CTF_TunnelOld','CTF_Tunnel'): a=run(m,c,40);b=run(m,c,340);B.setdefault(m,[]).append((b-a)/.3)
+    print(n,{m:[round(x,2) for x in sorted(v)] for m,v in B.items()},'ms a frame',flush=True)
+P
+uptime; python3 t.py "$app" "$o"; uptime; rm -f "$o/t.png"
