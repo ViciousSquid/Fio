@@ -91,6 +91,10 @@ const MOST_STUCK: usize = 256;
 /// A door that would not open or a mover that did not come is left alone for
 /// so many ticks.
 const CLOSED_TICKS: u64 = 600;
+/// How many places one could not get to are remembered for as long, and how
+/// near where it was held.
+const LEFT_ALONE: usize = 4;
+const HELD_NEAR: f64 = 256.0;
 /// A mover is at its stop this near it.
 const AT_STOP: f64 = 24.0;
 const NONE: u32 = u32::MAX;
@@ -268,6 +272,24 @@ struct Follow {
     held: f64,
     counted: bool,
     stray: stray::Stretch,
+    /// The nodes it was held on its way to ([`NONE`]: where it goes itself),
+    /// though they were in sight, and where that was: from about there it goes
+    /// by others until these ticks.
+    left: [(u32, u64, P3); LEFT_ALONE],
+}
+
+impl Follow {
+    /// It does not get to `node` from here: another one, for a while.
+    fn leave(&mut self, node: u32, tick: u64, here: P3) {
+        let oldest = (0..LEFT_ALONE).min_by_key(|&k| self.left[k].1);
+        self.left[oldest.unwrap_or(0)] = (node, tick + CLOSED_TICKS, here);
+    }
+
+    fn leaves(&self, node: u32, tick: u64, here: P3) -> bool {
+        self.left
+            .iter()
+            .any(|&(n, until, at)| n == node && until > tick && distance(at, here) < HELD_NEAR)
+    }
 }
 
 /// How a tick by navigation went.
@@ -1257,6 +1279,7 @@ impl MonsterAi {
             held: 0.0,
             counted: false,
             stray: Default::default(),
+            left: Default::default(),
         });
         f.walked = tick;
         // (A volume that turned may have another floor under that place.)
@@ -1284,6 +1307,10 @@ impl MonsterAi {
             f.goal_up = pull.up;
             f.goal = turn::world(pull.up, [x, under.unwrap_or(y - half), z]);
             if distance(f.goal, f.seen) > GOAL_MOVED {
+                f.left
+                    .iter_mut()
+                    .filter(|l| l.0 == NONE)
+                    .for_each(|l| l.1 = 0);
                 f.look = f.look.min(f.looked + LOOK_SOON);
             }
         }
@@ -1366,7 +1393,15 @@ impl MonsterAi {
             if !std::mem::replace(&mut f.counted, true) {
                 nav.count_stuck(f.mesh, now);
             }
-            if let Going::Route { by, leg: None, .. } = f.going {
+            // (The same look from the same place would find the same again.)
+            if f.going == Going::Straight {
+                f.leave(NONE, tick, now);
+            }
+            if let Going::Route {
+                to, by, leg: None, ..
+            } = f.going
+            {
+                f.leave(to, tick, now);
                 // A door on its way that would not open.
                 if by != NONE && nav.doc.meshes[f.mesh].links[by as usize].kind == LinkKind::Door {
                     nav.close(f.mesh, by);
@@ -1401,6 +1436,7 @@ impl MonsterAi {
         };
         let straight = body::way(&live, &body, foot, end, false);
         if straight.clear
+            && !f.leaves(NONE, nav.tick, feet)
             && who.passes(cx, &straight.doors)
             && !self.crossed(who.monster, feet, goal)
         {
@@ -1429,7 +1465,7 @@ impl MonsterAi {
             _ => None,
         };
         nav.ready(f.mesh, who.can);
-        let mut work = nav.work;
+        let (mut work, tick) = (nav.work, nav.tick);
         let doc = nav.doc.clone();
         let mesh = &doc.meshes[f.mesh];
         let ready = nav.ready(f.mesh, who.can);
@@ -1459,6 +1495,9 @@ impl MonsterAi {
             if graph.leads(by, to, keys) && starts.iter().all(|s| s.1 != to) {
                 starts.push((distance(graph.places[to as usize], feet), to));
             }
+        }
+        if starts.iter().any(|s| !f.leaves(s.1, tick, feet)) {
+            starts.retain(|s| !f.leaves(s.1, tick, feet));
         }
         let (asked, ways) = ready.ways.get_mut(&key).expect("put there");
         *asked = ready.asked;
@@ -2377,6 +2416,7 @@ impl MonsterAi {
                     held: 0.0,
                     counted: false,
                     stray: Default::default(),
+                    left: Default::default(),
                 },
             );
             if matches!(phase, Phase::Ride | Phase::GetOff) {

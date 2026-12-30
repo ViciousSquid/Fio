@@ -128,6 +128,13 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
         if f.stray.until > nav.tick {
             o.insert("stray_until", tick(f.stray.until));
         }
+        let left = f.left.iter().filter(|l| l.1 > nav.tick);
+        let left: Vec<Value> = left
+            .map(|l| list([names.node(doc, f.mesh, l.0), tick(l.1), Value::vec3(l.2)]))
+            .collect();
+        if !left.is_empty() {
+            o.insert("left", Value::Array(left.into_iter().collect()));
+        }
         for (key, at) in [("look", f.look), ("looked", f.looked), ("walked", f.walked)] {
             o.insert(key, tick(at));
         }
@@ -451,6 +458,20 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
         }
         let here = pos64(world, h);
         let opens = monster_opens_doors(props(world, h));
+        let mut left = [(0, 0, here); LEFT_ALONE];
+        let leaves = rows(o, "left").iter().filter_map(Value::as_array);
+        for (l, v) in left.iter_mut().zip(leaves) {
+            let node = match v.first() {
+                None | Some(Value::Null) => NONE,
+                // (One that is not there any more: nobody goes there.)
+                node => match places.node(mesh, node) {
+                    Some(n) => n,
+                    None => continue,
+                },
+            };
+            let until = int(v.get(1)).min(nav.tick + CLOSED_TICKS);
+            *l = (node, until, vec3(v.get(2)).unwrap_or(here));
+        }
         let follow = Follow {
             goal: vec3(o.get("goal")).unwrap_or(here),
             goal_up: int(o.get("goal_up")).min(5) as u8,
@@ -473,6 +494,7 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
                 to: vec3(o.get("stray")),
                 until: int(o.get("stray_until")).min(nav.tick + CLOSED_TICKS),
             },
+            left,
         };
         nav.follows.insert(h, follow);
     }
