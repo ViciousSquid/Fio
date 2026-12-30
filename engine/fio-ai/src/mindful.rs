@@ -93,7 +93,7 @@ pub struct Mindful {
     pub sees: bool,
     pub looks_at: u32,
     /// The monster it is after, of those it sees, and when it looks round for
-    /// one again. (Not saved: it looks round at once.)
+    /// one again. (Whom, a save keeps with its errand, by their id.)
     pub foe: Option<Handle>,
     pub foe_at: u32,
     /// Where it last saw or heard its enemy, how fast they went, and whether
@@ -722,6 +722,7 @@ impl Mindful {
         let whole = |n: u32| Value::Int(i64::from(n));
         put("sees", self.sees.then_some(Value::Bool(true)));
         put("looks_at", Some(whole(self.looks_at)));
+        put("foe_at", (self.foe_at > 0).then(|| whole(self.foe_at)));
         put("last", self.last.map(|l| floats(l.at)));
         put("last_tick", self.last.map(|l| whole(l.tick)));
         put("going", self.last.map(|_| floats(self.going)));
@@ -782,7 +783,7 @@ impl Mindful {
             sees: flag("sees"),
             looks_at: tick(m, "looks_at").unwrap_or(0),
             foe: None,
-            foe_at: 0,
+            foe_at: tick(m, "foe_at").unwrap_or(0),
             last: at("last")
                 .zip(tick(m, "last_tick"))
                 .map(|(at, tick)| Last { at, tick }),

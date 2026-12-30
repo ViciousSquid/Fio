@@ -327,6 +327,79 @@ fn it_is_the_same_every_time() {
     assert_eq!(read(&Value::Object(once.to_map())).mind, once.mind);
 }
 
+/// Two sides fight in a hall with a lamp or two; saved at any time of it and
+/// loaded, each goes on after the one it was after, and looks round again when
+/// it would have.
+#[test]
+fn a_fight_goes_on_alike_after_a_load() {
+    let all =
+        r#","fooled_by_dark":true,"remembers":true,"hunts":true,"ai_skill":70,"uses_weapons":true"#;
+    let things = || {
+        let mut things: Vec<String> = (0..8)
+            .map(|i| {
+                let (side, z) = (i % 2, i / 2 * 260 - 390);
+                let more = format!(
+                    r#"{all},"team":"{}","health":4000"#,
+                    ["one", "two"][side as usize]
+                );
+                monster(&format!("m{i}"), [side * 900 - 450, z], &more)
+            })
+            .collect();
+        things.extend(
+            [[-300, -200], [250, 300]]
+                .into_iter()
+                .enumerate()
+                .map(|(i, at)| lamp(at).replace("lamp", &format!("lamp{i}"))),
+        );
+        things
+    };
+    let walls = wall("w1", [0, 0], [16, 300]) + &wall("w2", [200, -500], [300, 16]);
+    let now = |s: &PlaySession, w: &World| -> Vec<String> {
+        let t = &w.things;
+        let one = |i: usize| {
+            let h = at(w, &format!("m{i}"));
+            let foe = s.monsters.ai.states[&h].mind.as_ref().and_then(|m| m.foe);
+            let foe = foe.and_then(|f| t.row(f)).map(|r| t.ids[r].to_string());
+            format!(
+                "{:?} {foe:?} {:?}",
+                place(w, &format!("m{i}")),
+                s.monsters.ai.states[&h].to_map()
+            )
+        };
+        (0..8).map(one).collect()
+    };
+    let (mut w, mut s) = play(&things(), &walls);
+    s.players.vitals.god_mode = true;
+    player_to(&mut s, [3000.0, 3000.0]);
+    let (mut saves, mut after) = (Vec::new(), 0);
+    for tick in 0..900 {
+        s.step(&mut w, &TickInput::default());
+        s.step_monster_ai(&mut w);
+        if tick > 120 && tick % 37 == 0 {
+            // As it is in a file.
+            let save = Value::from(s.capture_save(&w, "maps/x.json", "now"));
+            let save = fio_json::parse(&fio_json::dumps_compact(&save)).unwrap();
+            saves.push((tick, save.as_object().unwrap().clone()));
+            after += now(&s, &w)
+                .iter()
+                .filter(|m| m.contains("Some(\"m"))
+                .count();
+        }
+    }
+    assert!(after > 20, "they fight: {after}");
+    let end = now(&s, &w);
+    for (tick, save) in saves {
+        let (mut w, mut s) = play(&things(), &walls);
+        let save = fio_format::savegame::plan(save, None, "maps/x.json", true).unwrap();
+        s.restore_save(&mut w, save);
+        for _ in tick + 1..900 {
+            s.step(&mut w, &TickInput::default());
+            s.step_monster_ai(&mut w);
+        }
+        assert_eq!(now(&s, &w), end, "saved after {tick}");
+    }
+}
+
 /// Milliseconds of a second's AI steps, of 50 monsters in a hall with pillars
 /// and lamps, the player going round it.
 #[test]

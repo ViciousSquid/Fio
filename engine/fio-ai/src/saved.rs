@@ -358,14 +358,19 @@ impl MonsterAi {
     }
 
     /// What each monster is off to fetch, for how long it has got no nearer,
-    /// when it looks for something again and what it leaves out then
-    /// (Rust-only). `id`: an object's id, empty for one that is not there.
+    /// when it looks for something again and what it leaves out then, and
+    /// which monster it is after of those it sees (Rust-only). `id`: an
+    /// object's id, empty for one that is not there.
     pub fn saved_errands(&self, id: impl Fn(Handle) -> String) -> Vec<(Handle, Value)> {
+        let foe = |s: &MonsterState| s.mind.as_ref().and_then(|m| m.foe);
         let mut all: Vec<_> = self
             .states
             .iter()
             .filter(|(_, s)| {
-                s.errand.is_some() || s.errand_wait > 0.0 || s.errand_shunned.is_some()
+                s.errand.is_some()
+                    || s.errand_wait > 0.0
+                    || s.errand_shunned.is_some()
+                    || foe(s).is_some()
             })
             .map(|(h, s)| {
                 let mut m = Map::new();
@@ -377,6 +382,9 @@ impl MonsterAi {
                 m.insert("wait", Value::Float(s.errand_wait));
                 if let Some(shunned) = s.errand_shunned {
                     m.insert("shunned", Value::Str(id(shunned)));
+                }
+                if let Some(foe) = foe(s) {
+                    m.insert("foe", Value::Str(id(foe)));
                 }
                 (*h, Value::Object(m))
             })
@@ -405,6 +413,9 @@ impl MonsterAi {
             });
             st.errand_wait = number(m, "wait").unwrap_or(0.0);
             st.errand_shunned = named("shunned");
+            if let Some(mind) = &mut st.mind {
+                mind.foe = named("foe");
+            }
         }
     }
 
