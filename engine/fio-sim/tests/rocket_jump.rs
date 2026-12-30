@@ -75,4 +75,10 @@ fn a_walker_with_a_rocket_gets_up_to_a_ledge() {
     for without in [r#","rocket_jumps":100,"inventory":{"gun3":1,"rockets":0}"#, r#","inventory":{"gun3":1,"rockets":5}"#] {
         assert!(!goes(&level, &nav, foot, edge, without).leapt);
     }
+    // Nor through a gravity volume between: it would hold a player down, too.
+    let (x, y, z) = ((foot[0] + edge[0]) / 2.0, edge[1] + 20.0, (foot[2] + edge[2]) / 2.0);
+    let lock = format!(r#""brushes": [{{"id":"lock","pos":[{x},{y},{z}],"size":[900,60,900],"is_gravity_volume":true,"gravity_direction":"down","gravity_strength":8.0}},"#);
+    let locked = level.replacen(r#""brushes": ["#, &lock, 1);
+    assert_ne!(locked, level);
+    assert!(!goes(&locked, &nav, foot, edge, armed).leapt);
 }

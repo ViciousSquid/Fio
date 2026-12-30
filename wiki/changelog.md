@@ -89,7 +89,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Multiplayer's menu is clearer.** The map is chosen from a list with a picture of each. **BACK** is always at the bottom left and the page's main button at the right. Every map can be played in every mode. Example: choose CTF Tunnel for a Deathmatch. The bots are **Mixed** at first: half of them fly.
 - **Who killed you.** In Multiplayer the camera follows your killer when you die, and says who did it with what. Example: "Killed by Gooch with Rocket Launcher". Turn the view with the mouse; the left button brings you back.
 - **Damage over heads.** In Multiplayer a hit shows its damage in red over who was hit, such as -14, for two seconds.
-- **Rocket jumps.** A rocket at your feet throws you up, and costs you health. Bots do it to reach a ledge.
+- **Rocket jumps.** A rocket at your feet throws you up, and costs you health. Bots do it to reach a ledge. A strong **gravity volume** that pulls down stops them, as it stops you: put one under a drop, and it is one way.
 - **Bots clear their way.** A bot that a Prop stands in the way of goes round it, or picks it up and throws it aside. One with 20 health or less looks for a health pickup first.
 - **New Oil Barrels.** Photographs of real drums, in Blue, Orange, Avocado, Black and White. White takes any colour. A barrel that explodes is always red, and no other is. **Variant** is a row of the Prop's properties. A drum is 70 units tall, and a full one weighs 190 kg unless you set another mass.
 - **Fio's logo covers a game package while it starts**, until the game's own menu is up.

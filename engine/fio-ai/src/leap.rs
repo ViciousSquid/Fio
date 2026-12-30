@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use fio_math::Vec3;
 use fio_nav::{LinkKind, Navigation, P3};
+use fio_physics::gravity_volumes::AFFECTS_MONSTERS;
 use fio_world::{Handle, World};
 
 use crate::ai::{pos64, set_pos, v3, Cx, MonsterAi};
@@ -195,10 +196,15 @@ impl MonsterAi {
         if stock.health() < costs + KEEPS {
             return false;
         }
+        // A gravity volume on the way up that holds a player down holds it, too.
+        let volumes = cx.host.gravity_volumes().filter(|v| v.active);
+        let pulled = |x: f64, y: f64, z: f64| {
+            volumes.is_some_and(|v| v.gravity_at(cx.grid, x, y, z, AFFECTS_MONSTERS).volume.is_some())
+        };
         let free = |leap: &Leap| {
             (1..=20).all(|i| {
                 let [x, y, z] = leap.at(leap.takes * f64::from(i) / 20.0);
-                self.has_room(cx, mesh, half, v3(x, y + half + 2.0, z), SLIM)
+                !pulled(x, y + half, z) && self.has_room(cx, mesh, half, v3(x, y + half + 2.0, z), SLIM)
             })
         };
         let leaps =
