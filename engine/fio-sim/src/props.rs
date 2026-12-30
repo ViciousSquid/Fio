@@ -1011,6 +1011,14 @@ impl PropPhysics {
         }
     }
 
+    /// [`Self::body_colliders`], for who only looks: nothing changes by it.
+    pub(crate) fn colliders_seen(&self, player: &Player) -> Vec<fio_physics::Collider> {
+        match player.physics_enabled && !self.soma.is_empty() {
+            true => self.soma.colliders_seen(player),
+            false => Vec::new(),
+        }
+    }
+
     /// How far a shot along the unit ray gets before a physics Prop, within
     /// `reach`: the body as it stands now. Not one carried or collected, a
     /// physics brush (a brush of the world: where its body is) nor one of

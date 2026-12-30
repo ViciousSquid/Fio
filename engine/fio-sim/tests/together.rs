@@ -418,3 +418,63 @@ fn a_hiccup_is_over_when_the_line_is_back() {
     let felt = play_on(true, 1500, HICCUP, true);
     assert!(felt.after < felt.before + 2.0, "{felt:?}");
 }
+
+/// A guest's own shot is heard and seen in the tick in which they click, and
+/// once; the other's is heard from where they stand.
+#[test]
+fn an_own_shot_is_heard_at_once_and_once() {
+    use fio_sim::sounds::SoundRequest;
+    let shots = |s: &mut PlaySession| {
+        let of = s.players[0].arms.held_weapon().unwrap().sound.clone();
+        assert!(!of.is_empty());
+        let all = std::mem::take(&mut s.gameplay.state.sounds);
+        let shot = all.into_iter().filter_map(|r| match r {
+            SoundRequest::Play(p) if p.file == of => Some(p.position),
+            _ => None,
+        });
+        shot.collect::<Vec<_>>()
+    };
+    let (mut w, mut s) = begin_on(level(true), 1);
+    let mut lead = Lead::new(1, &[None, Some(9)]);
+    let mut follow = Follow::new(1);
+    let mut on_the_way: VecDeque<Vec<u8>> = VecDeque::new();
+    let (mut heard, mut clicked) = (Vec::new(), Vec::new());
+    for tick in 0..240u64 {
+        let mut does = SeatInput::default();
+        // (Faster than the weapon goes: some of them are none.)
+        does.click = tick % 20 == 0 && tick < 200;
+        let other = SeatInput {
+            click: tick == 100,
+            ..SeatInput::default()
+        };
+        follow.does(&does);
+        s.together.as_mut().unwrap().sent(&does);
+        lead.hear(9, &follow.packet(0));
+        let f = lead.make(&other);
+        // (Ten ticks there and back.)
+        on_the_way.push_back(lead.packets(9).remove(0));
+        let _ = f;
+        if on_the_way.len() > 10 {
+            for f in follow.hear(&on_the_way.pop_front().unwrap()).unwrap() {
+                s.together.as_mut().unwrap().push(f);
+            }
+        }
+        s.advance(&mut w, TICK_DT * 1.0001, Held::default());
+        let seen = s.shots_seen(1);
+        s.foresee(&w, 1.0);
+        clicked.extend((s.shots_seen(1) > seen).then_some(tick));
+        heard.extend(shots(&mut s).into_iter().map(|at| (tick, at)));
+    }
+    let own: Vec<u64> = heard
+        .iter()
+        .filter(|h| h.1.is_none())
+        .map(|h| h.0)
+        .collect();
+    let others: Vec<_> = heard.iter().filter(|h| h.1.is_some()).collect();
+    assert_eq!(own, clicked, "each when it was clicked, and not again");
+    assert_eq!(own.len() as u64, s.players[1].arms.shots, "{own:?}");
+    assert!(own.iter().all(|t| t % 20 == 0) && own.len() >= 3, "{own:?}");
+    assert_eq!(others.len(), 1, "{others:?}");
+    let e = s.foreseen();
+    assert_eq!((e.shots, e.blanks), (own.len() as u64, 0));
+}

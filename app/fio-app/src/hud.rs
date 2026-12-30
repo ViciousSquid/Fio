@@ -911,10 +911,10 @@ impl PlayHud {
             self.switch_seen = self.state.switch_serial;
             self.switch_at = Some(now);
         }
-        if self.state.shots != self.shots_seen {
-            self.shots_seen = self.state.shots;
+        if self.state.shots > self.shots_seen {
             self.flash_frames = MUZZLE_FLASH_FRAMES;
         }
+        self.shots_seen = self.state.shots;
         for &(at, hit) in &self.state.marks {
             if hit > self.hits_seen {
                 self.marks.push((at, now));

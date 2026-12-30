@@ -10,6 +10,10 @@
 //! Where the frames then say otherwise (a rocket's push, two inputs in one
 //! tick), the eye does not jump: what is missing melts away. The place one
 //! is seen from is all that does; the way one looks and shoots is as it is.
+//!
+//! One's own shot is seen and heard at once too: its flash, its light and its
+//! sound, and not again when the frame with it comes. Whom it hits, what is
+//! left to shoot and where a rocket flies is the frames' alone.
 
 use fio_math::DVec3;
 use fio_physics::gravity_frame;
@@ -17,8 +21,9 @@ use fio_physics::rules::SV_GRAVITY;
 use fio_physics::{GravityState, Ground, MoveInput, Player, Scene};
 use fio_world::{Handle, World};
 
-use crate::input::{Action, PlayerInput};
+use crate::input::Action;
 use crate::session::{eye_of, turned, PlaySession, PUT_THERE, TICK_DT};
+use crate::together::SeatInput;
 
 /// No more ticks than these are guessed: then one stands until a frame comes.
 const FAR: usize = 30;
@@ -33,11 +38,21 @@ pub(crate) struct Open {
     pub look: (f64, f64),
     turn: (f64, f64),
     go: MoveInput,
+    click: bool,
+    /// Another weapon was asked for.
+    switches: bool,
+    /// Its shot was seen and heard already.
+    pub shot: bool,
 }
 
 impl Open {
-    pub fn of(i: &PlayerInput) -> Open {
+    pub fn of(does: &SeatInput) -> Open {
+        let i = &does.input;
+        let next = i.does(Action::NextWeapon) || i.does(Action::PrevWeapon);
         Open {
+            click: does.click,
+            switches: next || !i.slots.is_empty(),
+            shot: false,
             look: i.look,
             turn: i.turn,
             go: MoveInput {
@@ -60,6 +75,9 @@ pub struct Errors {
     /// All of it, and the most at once.
     pub sum: f64,
     pub most: f64,
+    /// Shots that were shown at once, and those of them that never were.
+    pub shots: u64,
+    pub blanks: u64,
 }
 
 #[derive(Debug, Default)]
@@ -77,11 +95,25 @@ pub(crate) struct Ahead {
     /// Where the true body was, and at which tick.
     body: DVec3,
     ran: u64,
+    /// The shot of the tick that runs was seen and heard already.
+    pub heard: bool,
     /// Inputs sent since it was looked at last.
     pub fresh: usize,
     /// What one stands on, and where that was.
     lift: Option<(Handle, DVec3)>,
     pub errors: Errors,
+}
+
+/// What `sounds` were only in one player's ears comes from `at`, where they
+/// are.
+pub(crate) fn from_there(sounds: &mut [crate::sounds::SoundRequest], at: [f64; 3]) {
+    for s in sounds {
+        if let crate::sounds::SoundRequest::Play(p) = s {
+            if p.position.is_none() && p.owner.is_none() && !p.global {
+                p.position = Some(at);
+            }
+        }
+    }
 }
 
 fn v3(a: [f64; 3]) -> DVec3 {
@@ -128,7 +160,10 @@ impl PlaySession {
             let may = self.may_foresee(place);
             let drawn = v3(self.render_eye_of(place).pos);
             let ends = match may {
-                true => self.go_ahead(world, place, t.open()),
+                true => {
+                    self.shoot_ahead(place, t.open(), fresh);
+                    self.go_ahead(world, place, t.open())
+                }
                 false => Vec::new(),
             };
             let body = v3(self.players[place].pos());
@@ -180,17 +215,94 @@ impl PlaySession {
         self.together = Some(t);
     }
 
+    /// The shots of the last `fresh` of `open` are seen and heard, where the
+    /// frames will have them as far as can be told.
+    fn shoot_ahead(&mut self, place: usize, open: &mut [Open], fresh: usize) {
+        let from = open.len() - fresh.min(open.len());
+        for k in from..open.len() {
+            let p = &self.players[place];
+            let Some(weapon) = p.arms.held_weapon().filter(|w| open[k].click && w.fires()) else {
+                continue;
+            };
+            let busy = p.arms.switch.is_some()
+                || p.arms.gui_lower != 0.0
+                || open.iter().any(|o| o.switches);
+            let holds = p.hands.held.is_some() || p.gui.focus.is_some();
+            let shot = open[..k].iter().filter(|o| o.shot).count() as i64;
+            let left = p.arms.shots_for(weapon) >= weapon.ammo_per_shot * (shot + 1);
+            let wait = weapon.cooldown / p.arms.fires;
+            let last = open[..k].iter().rposition(|o| o.shot);
+            let since = match last {
+                Some(at) => (k - at) as f64 * TICK_DT,
+                None => self.clock + (k + 1) as f64 * TICK_DT - p.arms.last_shot,
+            };
+            if busy || holds || !left || since + 1e-6 < wait {
+                continue;
+            }
+            let (sound, held) = (weapon.sound.clone(), !p.arms.uses_mouth());
+            let eye = self.render_eye_of(place);
+            let ahead = eye.dir();
+            open[k].shot = true;
+            if !sound.is_empty() {
+                let play = crate::sounds::Play::new(sound, 1.0);
+                let sounds = &mut self.gameplay.state.sounds;
+                sounds.push(crate::sounds::SoundRequest::Play(play));
+            }
+            if held {
+                let at = std::array::from_fn(|i| eye.pos[i] + 36.0 * ahead[i]);
+                self.monsters.combat.flashes.note(at);
+            }
+        }
+    }
+
+    /// How many shots of the player at `place` were seen: those that are to
+    /// come too, if they were.
+    pub fn shots_seen(&self, place: usize) -> u64 {
+        let early = self.together.as_ref().filter(|t| t.mine == place);
+        self.players[place].arms.shots + early.map_or(0, |t| t.shots_early())
+    }
+
+    /// The player at `place` has had their turn to shoot, `shots` of theirs
+    /// and `from` sounds having been before it. In a match on several
+    /// machines what others do is heard from where they are, and what was
+    /// heard already not again.
+    pub(crate) fn hear_shots(&mut self, place: usize, shots: u64, from: usize) {
+        let seat = self.seat();
+        let Some(t) = self.together.as_mut() else {
+            return;
+        };
+        let p = &self.players[place];
+        let sounds = &mut self.gameplay.state.sounds;
+        if place != seat {
+            let from = from.min(sounds.len());
+            return from_there(&mut sounds[from..], p.pos());
+        }
+        if !std::mem::take(&mut t.ahead.heard) {
+            return;
+        }
+        t.ahead.errors.shots += 1;
+        if p.arms.shots == shots {
+            t.ahead.errors.blanks += 1;
+            return;
+        }
+        let own = p.arms.held_weapon().map(|w| &w.sound[..]);
+        let is = |s: &crate::sounds::SoundRequest| s.file().is_some() && s.file() == own;
+        let first = sounds.iter().skip(from).position(is);
+        if let Some(at) = first {
+            sounds.remove(from + at);
+        }
+    }
+
     /// Where the eye of the player at `place` would be now, and after each of
     /// `open`, by a copy of its body.
-    fn go_ahead(&mut self, world: &World, place: usize, open: &[Open]) -> Vec<DVec3> {
+    fn go_ahead(&self, world: &World, place: usize, open: &[Open]) -> Vec<DVec3> {
         let mut body: Player = self.players[place].body.clone();
         let mut ends = vec![v3(eye_of(&body).pos)];
         if open.is_empty() {
             return ends;
         }
         let state = self.gravity_of_seat;
-        let mut bodies = std::mem::take(&mut self.body_colliders);
-        self.props.body_colliders(&body, &mut bodies);
+        let bodies = self.props.colliders_seen(&body);
         let scene = Scene {
             world,
             grid: Some(&self.grid),
@@ -215,7 +327,6 @@ impl PlaySession {
             ends.push(v3(eye_of(&body).pos));
         }
         ends.resize(open.len() + 1, ends[ends.len() - 1]);
-        self.body_colliders = bodies;
         ends
     }
 

@@ -2208,14 +2208,22 @@ impl PlaySession {
         self.ticks += 1;
         self.gameplay.state.colour_fades.step();
         self.clock += TICK_DT;
-        for p in self.players.iter_mut().filter(|p| !p.vitals.dead) {
+        let mine = self.together.as_ref().map(|t| t.mine);
+        for (place, p) in self.players.iter_mut().enumerate() {
+            if p.vitals.dead {
+                continue;
+            }
             let state = &mut self.gameplay.state;
+            let from = state.sounds.len();
             water_sounds(
                 p,
                 &mut state.sounds,
                 &mut self.monsters.combat.noise,
                 self.clock,
             );
+            if mine.is_some_and(|m| m != place) {
+                crate::ahead::from_there(&mut state.sounds[from..], p.pos());
+            }
         }
         drop(_span);
         tally::stage("gui boards");
@@ -2280,8 +2288,14 @@ impl PlaySession {
             self.portals.held_transits.clear();
             self.dispatch_portal_events(world);
         }
-        for p in self.players.iter_mut() {
-            p.arms.take_switch_sounds(&mut self.gameplay.state.sounds);
+        let mine = self.together.as_ref().map(|t| t.mine);
+        for (place, p) in self.players.iter_mut().enumerate() {
+            let sounds = &mut self.gameplay.state.sounds;
+            let from = sounds.len();
+            p.arms.take_switch_sounds(sounds);
+            if mine.is_some_and(|m| m != place) {
+                crate::ahead::from_there(&mut sounds[from..], p.pos());
+            }
         }
         tally::stage("physics");
         // `physics_world.step(delta, player)`, after the player and props.
@@ -2439,7 +2453,12 @@ impl PlaySession {
         // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
         for place in 0..self.players.len() {
             self.players.act_as(place);
+            let (shots, from) = (self.players.arms.shots, self.gameplay.state.sounds.len());
+            let seen = self.together.as_ref().is_some_and(|t| t.mine == place && t.ahead.heard);
+            self.monsters.combat.flashes.seen = seen;
             judged!(self, self.player_combat(world, now));
+            self.monsters.combat.flashes.seen = false;
+            self.hear_shots(place, shots, from);
         }
         self.players.act_as(0);
         tally::stage("marks, noise, projectiles");

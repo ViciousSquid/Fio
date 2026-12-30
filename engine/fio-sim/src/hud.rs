@@ -127,7 +127,7 @@ impl Hud {
         set!(shown, shown);
         set!(offset, offset);
         set!(switch_serial, arms.weapon_switch_serial);
-        set!(shots, arms.shots);
+        set!(shots, s.shots_seen(place));
         set!(cinematic, s.cutscene.takes_view());
         let keys = &player.keys;
         if !self.keys.iter().eq(keys.iter()) {

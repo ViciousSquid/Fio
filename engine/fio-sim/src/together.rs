@@ -482,13 +482,17 @@ impl Together {
     /// This machine's input has gone to the host.
     pub fn sent(&mut self, does: &SeatInput) {
         self.unsent = (0.0, 0.0);
-        self.open.push_back(Open::of(&does.input));
+        self.open.push_back(Open::of(does));
         self.ahead.fresh += 1;
     }
 
     /// What it sent that is in no frame run yet.
-    pub(crate) fn open(&mut self) -> &[Open] {
+    pub(crate) fn open(&mut self) -> &mut [Open] {
         self.open.make_contiguous()
+    }
+
+    pub(crate) fn shots_early(&self) -> u64 {
+        self.open.iter().filter(|o| o.shot).count() as u64
     }
 
     /// How many inputs of this machine's are in no frame run yet.
@@ -687,7 +691,7 @@ impl PlaySession {
         for (place, (used, seat)) in frame.seats.into_iter().enumerate() {
             if let Some(t) = self.together.as_mut().filter(|t| t.mine == place) {
                 let used = usize::from(used).min(t.open.len());
-                t.open.drain(..used);
+                t.ahead.heard = t.open.drain(..used).filter(|o| o.shot).count() > 0;
             }
             self.take_seat(place, seat);
         }
