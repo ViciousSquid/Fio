@@ -1,6 +1,6 @@
-CTF_Rise 1_from_the_lane -1080,60,-380,180,0
-CTF_Rise 2_from_the_north -1330,45,-640,107,-4
-CTF_Rise 3_from_the_south -1400,40,-60,-90,2
-CTF_Rise 4_from_the_stairs -1590,110,-340,-4,-14
-CTF_Rise 5_the_hole -1300,66,-440,144,-34
-CTF_Rise 6_corner_east -1235,150,-190,224,-26
+CTF_Final9 1_from_the_lane -1080,60,-380,180,0
+CTF_Final9 2_from_the_north -1330,45,-640,107,-4
+CTF_Final9 3_from_the_south -1400,40,-60,-90,2
+CTF_Final9 4_from_the_stairs -1590,110,-340,-4,-14
+CTF_Final9 5_the_hole -1300,66,-440,144,-34
+CTF_Final9 6_corner_east -1235,150,-190,224,-26
