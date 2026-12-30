@@ -317,6 +317,7 @@ mod tests {
     /// Nothing changed, nothing is looked at; one thing changed, no more than
     /// on a small map; and without sections, nothing ever.
     #[test]
+    #[cfg_attr(not(debug_assertions), ignore = "counted in debug builds alone")]
     fn a_frame_looks_at_what_was_edited_alone() {
         let rows = |s: &mut EditorSections, ed: &mut Editor| {
             fio_prof::tally::begin();

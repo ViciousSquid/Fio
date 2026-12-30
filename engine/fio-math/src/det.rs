@@ -348,8 +348,10 @@ mod tests {
                 );
             }
             // So does the standard library, but where it calls Windows' own
-            // `pow`, which rounds otherwise.
-            if cfg!(not(windows)) {
+            // `pow`, which rounds otherwise, and where the compiler works
+            // powers out its own way: optimised, `x.powi(3)` of an `f32` came
+            // out rounded once, not twice (7.1958823, one bit off).
+            if cfg!(all(debug_assertions, not(windows))) {
                 for n in -5..=7 {
                     assert_eq!(powi(x, n).to_bits(), x.powi(n).to_bits(), "{x:e}^{n}");
                 }
