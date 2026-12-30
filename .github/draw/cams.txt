@@ -1,7 +1,3 @@
-CTF_Stone A1_stone_from_lane -1100,60,-420,180,2
-CTF_Stone A2_stone_close -1255,50,-415,146,16
-CTF_Stone A3_stone_from_below -1300,0,-285,206,42
-CTF_Stone A4_stone_from_side -1250,60,-250,192,10
 CTF_Final9 B1_wall_from_lane -1100,60,-420,212,2
 CTF_Final9 B2_wall_close -1330,45,-560,217,8
 CTF_Final9 B3_wall_in_front -1365,-10,-765,180,14
