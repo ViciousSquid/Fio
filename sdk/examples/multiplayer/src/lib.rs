@@ -1021,12 +1021,15 @@ impl Multiplayer {
     /// Whether any is another than before.
     fn name_players(&mut self, fio: &Fio) -> bool {
         let mut changed = false;
+        // (Then the first has one, and who sent an empty one is no `Player 2`.)
+        let apart = fio.property(fio.object("!player"), "name").is_some();
         for i in 0..self.fighters.len() {
             let f = &self.fighters[i];
             if f.bot || (f.out && !f.first()) {
                 continue;
             }
-            let name = fio.property(f.who, "name");
+            let name = fio.property(f.who, "name").filter(|_| apart);
+            let name = name.or(apart.then(String::new));
             let mut title = match (&name, f.first()) {
                 (Some(name), first) => called(name, first),
                 (None, true) => "You".into(),
