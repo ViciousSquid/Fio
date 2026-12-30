@@ -75,7 +75,7 @@ window, the file, Reset, Detect, `--bench-rows` and the tests take it from there
 | Shadow edges | `shadow_edges` | with Shadow quality | " | " | " |  | row; softness: light's own `shadow_softness` | taps a pixel a lamp |
 | Sun shadow size | `sun_shadow_size` | with Shadow quality | " | " | " |  | row | 4 n x n bytes |
 | Cloud shadows | `cloud_shadows` | Off | On | On | On | yes | row; map `hd_cloud_shadows` | 2 reads a sunlit pixel (*r*) |
-| Player shadows | `playershadows` | Off | Off | Off | Off |  | row; console `playershadows` | a box of pixels round each player or monster, every lamp near it |
+| Player shadows | `playershadows` | Off | Off | Off | Off |  | row; console `playershadows` | a box of pixels round each of the 12 nearest players and monsters within 1,800 units, every lamp near it |
 | **Textures and surfaces** | | | | | | | | |
 | Texture memory | `texture_memory` | 256 MB | by the machine | by the machine | by the machine | | row, in MB (DATA_LAYOUT.md, "The textures' memory") | the largest use of memory |
 | Smallest texture | `texture_smallest` | 64 px | 256 px | 256 px | 256 px |  | row | what shrinking stops at |

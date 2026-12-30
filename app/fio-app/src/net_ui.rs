@@ -100,9 +100,18 @@ fn stop_button(ui: &mut Ui, text: &str) -> egui::Response {
     resp
 }
 
+/// How good the connection is: there and back, and what of it is lost.
+fn line_of(ping: Option<u32>, lost: Option<u8>) -> String {
+    let ping = ping.map_or("\u{2013}".into(), |p| format!("{p} ms"));
+    match lost {
+        Some(n) if n > 0 => format!("{ping}, {n} % lost"),
+        _ => ping,
+    }
+}
+
 /// The machines, and which of them is to go.
-fn machines(ui: &mut Ui, all: &[Machine], may_remove: bool) -> Option<u8> {
-    const COLS: [Option<f32>; 5] = [None, Some(130.0), Some(150.0), Some(60.0), Some(74.0)];
+fn machines(ui: &mut Ui, all: &[Machine], play: &crate::net_play::NetPlay, may_remove: bool) -> Option<u8> {
+    const COLS: [Option<f32>; 5] = [None, Some(130.0), Some(150.0), Some(110.0), Some(74.0)];
     let (q, mut goes) = (qt::p(), None);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
     for (c, t) in qt::columns(r.shrink2(vec2(8.0, 0.0)), &COLS, 8.0).into_iter().zip(["Name", "Status", "Address", "Ping", ""]) {
@@ -126,7 +135,7 @@ fn machines(ui: &mut Ui, all: &[Machine], may_remove: bool) -> Option<u8> {
             a => a,
         };
         cell(ui, c[2], address, q.dim);
-        cell(ui, c[3], &m.ping.map_or("\u{2013}".into(), |p| format!("{p} ms")), q.dim);
+        cell(ui, c[3], &line_of(m.ping, play.lost(m.id, m.host)), q.dim);
         if may_remove && !m.you && qt::button(ui, c[4].shrink2(vec2(0.0, 2.0)), sid(("net-remove", i)), "Remove", false).clicked() {
             goes = Some(m.id);
         }
@@ -675,7 +684,7 @@ impl NetWin {
             ui.label(RichText::new(&self.shown.local).font(FontId::monospace(19.0)).color(HOST));
         }
         head(ui, "Connected machines");
-        if let Some(id) = machines(ui, &self.shown.machines, true) {
+        if let Some(id) = machines(ui, &self.shown.machines, &self.play, true) {
             wants.push(Want::Do(Do::Remove(id)));
         }
         if self.shown.internet {
@@ -707,7 +716,7 @@ impl NetWin {
         let title = format!("Connected with {host}: {}", self.shown.game);
         ui.label(RichText::new(title).strong().size(17.0));
         head(ui, "Connected machines");
-        machines(ui, &self.shown.machines, false);
+        machines(ui, &self.shown.machines, &self.play, false);
         self.foot(ui, false, wants);
     }
 

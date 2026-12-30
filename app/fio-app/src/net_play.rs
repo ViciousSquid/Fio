@@ -47,6 +47,8 @@ const READY_IN: Duration = Duration::from_secs(60);
 /// A guest so many ticks behind is waited for, and for so long.
 const BEHIND: u64 = 90;
 const PATIENCE: Duration = Duration::from_secs(8);
+/// A guest who has heard nothing for so long is shown it.
+const STUCK: Duration = Duration::from_millis(500);
 /// Between two packets when nothing moves.
 const BEAT: Duration = Duration::from_millis(40);
 /// So long the host's bots may have for finding their ways, before others
@@ -410,7 +412,24 @@ impl NetPlay {
         }
     }
 
-    /// A key that moves the game is pressed and let go of, as this player.
+    /// How many of a hundred packets to or from `machine` are lost. As a
+    /// guest: to or from the host.
+    pub fn lost(&self, machine: u8, host: bool) -> Option<u8> {
+        match self.side.as_ref()? {
+            Side::Lead(l) => l.lead.has(machine).then(|| l.lead.lost(machine)),
+            Side::Follow(f) => host.then(|| f.follow.lost()),
+        }
+    }
+
+    /// Whether nothing comes from the host at the moment.
+    pub fn stuck(&self) -> bool {
+        match &self.side {
+            Some(Side::Follow(f)) => f.ready && f.heard.elapsed() > STUCK,
+            _ => false,
+        }
+    }
+
+    /// Packets that came, for the next frame of Play.
     pub fn hears(&mut self, machine: u8, packet: Vec<u8>) {
         if self.side.is_some() && self.inbox.len() < 4096 {
             self.inbox.push((machine, packet));
@@ -1375,7 +1394,9 @@ impl App {
                     let ran = play.together.as_ref().map_or(0, |t| t.ran);
                     let packet = f.follow.packet(ran);
                     let quiet = f.heard.elapsed() > Duration::from_secs(2);
-                    self.net_quick(None, packet);
+                    if let Some(packet) = packet {
+                        self.net_quick(None, packet);
+                    }
                     if quiet && self.net.play.waiting.is_none() {
                         self.net.play.waiting = Some(("Waiting for the host".into(), None));
                     }

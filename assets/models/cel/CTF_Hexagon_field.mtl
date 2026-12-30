@@ -1,0 +1,288 @@
+newmtl fld_h0o
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d 1
+map_Kd assets/textures/cel/fld_h0o.webp
+newmtl fld_h1o
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d 1
+map_Kd assets/textures/cel/fld_h1o.webp
+newmtl fld_h2o
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d 1
+map_Kd assets/textures/cel/fld_h2o.webp
+newmtl fld_h3o
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d 1
+map_Kd assets/textures/cel/fld_h3o.webp
+newmtl fld_h4o
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d 1
+map_Kd assets/textures/cel/fld_h4o.webp
+newmtl fld_h5o
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d 1
+map_Kd assets/textures/cel/fld_h5o.webp
+newmtl fld_h6o
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d 1
+map_Kd assets/textures/cel/fld_h6o.webp
+newmtl fld_h7o
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d 1
+map_Kd assets/textures/cel/fld_h7o.webp
+newmtl fld_h0v
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d 1
+map_Kd assets/textures/cel/fld_h0v.webp
+newmtl fld_h1v
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d 1
+map_Kd assets/textures/cel/fld_h1v.webp
+newmtl fld_h2v
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d 1
+map_Kd assets/textures/cel/fld_h2v.webp
+newmtl fld_h3v
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d 1
+map_Kd assets/textures/cel/fld_h3v.webp
+newmtl fld_h4v
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d 1
+map_Kd assets/textures/cel/fld_h4v.webp
+newmtl fld_h5v
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d 1
+map_Kd assets/textures/cel/fld_h5v.webp
+newmtl fld_h6v
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d 1
+map_Kd assets/textures/cel/fld_h6v.webp
+newmtl fld_h7v
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d 1
+map_Kd assets/textures/cel/fld_h7v.webp
+newmtl fld_h0o_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d .99
+map_Kd assets/textures/cel/fld_h0o_g.webp
+newmtl fld_h1o_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d .99
+map_Kd assets/textures/cel/fld_h1o_g.webp
+newmtl fld_h2o_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d .99
+map_Kd assets/textures/cel/fld_h2o_g.webp
+newmtl fld_h3o_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d .99
+map_Kd assets/textures/cel/fld_h3o_g.webp
+newmtl fld_h4o_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d .99
+map_Kd assets/textures/cel/fld_h4o_g.webp
+newmtl fld_h5o_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d .99
+map_Kd assets/textures/cel/fld_h5o_g.webp
+newmtl fld_h6o_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d .99
+map_Kd assets/textures/cel/fld_h6o_g.webp
+newmtl fld_h7o_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.2470 0.0884 0.0104
+d .99
+map_Kd assets/textures/cel/fld_h7o_g.webp
+newmtl fld_h0v_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d .99
+map_Kd assets/textures/cel/fld_h0v_g.webp
+newmtl fld_h1v_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d .99
+map_Kd assets/textures/cel/fld_h1v_g.webp
+newmtl fld_h2v_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d .99
+map_Kd assets/textures/cel/fld_h2v_g.webp
+newmtl fld_h3v_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d .99
+map_Kd assets/textures/cel/fld_h3v_g.webp
+newmtl fld_h4v_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d .99
+map_Kd assets/textures/cel/fld_h4v_g.webp
+newmtl fld_h5v_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d .99
+map_Kd assets/textures/cel/fld_h5v_g.webp
+newmtl fld_h6v_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d .99
+map_Kd assets/textures/cel/fld_h6v_g.webp
+newmtl fld_h7v_g
+Kd 1 1 1
+Ks 0 0 0
+Ns 1
+Pr 1
+Pm 0
+Ke 0.1040 0.1456 0.0260
+d .99
+map_Kd assets/textures/cel/fld_h7v_g.webp

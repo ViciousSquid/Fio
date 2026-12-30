@@ -329,7 +329,7 @@ fn fios_own_arenas_are_played_from_the_editor() {
         ("DM_Fan", "free"),
         ("DM_Retro", "free"),
         ("CTF_Tunnel", "flags"),
-        ("CTF_Causeway", "flags"),
+        ("CTF_Hexagon", "flags"),
     ];
     let root = fio(
         "play-arenas",
