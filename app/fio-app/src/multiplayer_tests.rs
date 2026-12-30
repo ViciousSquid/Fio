@@ -2223,7 +2223,7 @@ fn a_long_play_in_an_arena() {
     let rules = var("FIO_LONG_RULES", "");
     let mut all = vec![("menu", "no")];
     all.extend(rules.split(',').filter_map(|r| r.trim().split_once(' ')));
-    let file = package_of(&dir, "multiplayer", &map, &all);
+    let file = whole(&dir, &map, &all);
     let mut a = play(&dir, &file);
     for second in 1..=var("FIO_LONG_SECONDS", "120").parse().unwrap() {
         run(&mut a, SECOND);
