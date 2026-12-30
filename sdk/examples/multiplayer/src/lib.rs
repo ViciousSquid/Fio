@@ -448,6 +448,8 @@ struct Fighter {
     captures: u32,
     /// Not in the match: a bot too many, a player who watches or has left.
     out: bool,
+    /// Gone only since the match was over: what they won stays theirs.
+    late: bool,
     /// Dead, and back in so many ticks.
     away: Option<u32>,
     /// What it was last hurt with.
@@ -1100,7 +1102,9 @@ impl Multiplayer {
     /// `i` is no longer in the match.
     fn leave(&mut self, fio: &Fio, i: usize) {
         self.let_fall(fio, i);
+        let over = self.phase == Phase::Over;
         let f = &mut self.fighters[i];
+        f.late = over && (f.late || !f.out);
         (f.out, f.away, f.safe) = (true, None, 0);
         self.looking.retain(|id| *id != f.id);
         self.show_scores(fio);
@@ -1927,7 +1931,8 @@ impl Multiplayer {
                 .map(|t| (TEAMS[t].title, self.team_score(t)))
                 .collect(),
             false => {
-                let of = self.fighters.iter().filter(|f| !f.out);
+                let over = self.phase == Phase::Over;
+                let of = self.fighters.iter().filter(|f| !f.out || f.late && over);
                 of.map(|f| (f.title.as_str(), f.frags)).collect()
             }
         };
@@ -3769,6 +3774,9 @@ impl Multiplayer {
             text += &format!("{}\t{}\t{x}\t{y}\t{z}\t", f.wants.byte(), f.skill.word());
             text += &format!("{}\t{}\n", f.tint, f.title);
             text += &f.mind.kept();
+            if f.late {
+                text += "late\t1\n";
+            }
             if f.bare > 0 {
                 text += &format!("bare\t{}\n", f.bare);
             }
@@ -3869,6 +3877,7 @@ impl Multiplayer {
                     f.flies = f.bot && is.as_deref() == Some("flying");
                     self.fighters.push(f);
                 }
+                "late" => self.fighters.last_mut()?.late = rest == "1",
                 "bare" => self.fighters.last_mut()?.bare = next!(),
                 "round" => self.fighters.last_mut()?.round = (next!(), next!()),
                 "haste" => self.fighters.last_mut()?.haste = next!(),
