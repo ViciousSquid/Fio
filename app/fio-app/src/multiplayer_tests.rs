@@ -818,6 +818,58 @@ fn the_menu_over_a_match_changes_bots_and_ends_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Whatever colour a player picks, with teams everybody is in their team's:
+/// from the beginning, and picked in the middle of a match (the owner).
+#[test]
+fn with_teams_everybody_is_in_the_colour_of_their_team() {
+    let _one = one_package();
+    let dir = folder("multiplayer-team-colours");
+    let (orange, avocado) = ("#be4812", "#a4ac48");
+    for (n, (map, mode)) in [
+        ("courtyard", "teams"),
+        ("crossfire", "flags"),
+        ("CTF_Fortress", "flying_flags"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let picked = "7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7";
+        let rules = [("menu", "no"), ("bots", "5"), ("mode", mode), ("colours", picked)];
+        let mut a = package(&dir.join(n.to_string()), map, &rules);
+        run(&mut a, 10);
+        let all_right = |a: &mut App| {
+            let all = rows(a);
+            let team = |r: &Row| [orange, avocado][r.team];
+            let me = all.iter().find(|r| !r.bot).unwrap();
+            assert!(character(a, "character").ends_with(team(me)), "{mode}");
+            let bots: Vec<&Row> = all.iter().filter(|r| r.bot && !r.out).collect();
+            assert_eq!(bots.len(), 5, "{mode}");
+            for bot in bots {
+                let (h, w) = (named(a, &bot.name), &a.ed.world.things);
+                let ObjectRef::Thing(h) = h else { panic!() };
+                let tint = w.props[w.row(h).unwrap()].get("tint").unwrap().to_string();
+                let c = u32::from_str_radix(&team(bot)[1..], 16).unwrap();
+                let c = format!("{}{}{}", c >> 16, c >> 8 & 255, c & 255);
+                let digits: String = tint.chars().filter(char::is_ascii_digit).collect();
+                assert_eq!(digits, c, "{mode}: {}", bot.name);
+            }
+        };
+        all_right(&mut a);
+        // There is no colour to pick, nor does it matter if one is.
+        command(&mut a, "fire Menu GuiOn");
+        run(&mut a, 3);
+        press(&mut a, "MatchSettings");
+        press(&mut a, "TabSettingsCharacter");
+        assert_eq!(on_screen(&mut a, "Menu", "Whose").as_deref(), Some("Choose your fighter"));
+        assert_eq!(on_screen(&mut a, "Menu", "Colour3"), None);
+        press(&mut a, "Look2");
+        command(&mut a, "fire Menu PressElement Colour3");
+        run(&mut a, 5);
+        all_right(&mut a);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The cog's page changes the player's own settings, by the player's own
 /// press; the game, and the console, press its buttons in vain.
 #[test]
