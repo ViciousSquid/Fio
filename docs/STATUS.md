@@ -20,7 +20,8 @@ player, a monster's is its property).
 **Players' own shadows (on trial, off), Rust only:** `playershadows` (row "Player shadows", Off at every level): the 12 nearest players
 and monsters within 1,800 units throw their picture as a shadow, away from each lamp and the sun (`passes/sprites.rs`, `shade_fs`,
 `MOST_SHADES`). It takes away light that is there already, so it shows most where one lamp is much the brightest, and hardly at all where
-many light the same place. The round shadow under everybody's feet is another thing and is always there (`sprites.rs`, `blob`).
+many light the same place, or none does. Measured in `DM_Retro` (M5, 1920x1080, full lighting): one fighter near the camera costs 1.1 to
+1.6 ms a frame, eight together 10.5 to 12.8 ms, on top of about 10. The round shadow under everybody's feet is another thing and is always there (`sprites.rs`, `blob`).
 
 **Blood and spit go along with the brush they are on (2026-12-29), Rust only:** `combat.rs`, `LiesOn`: a mark keeps the brush and
 where that was when it was made, and is drawn carried from there. Test: `a_mark_goes_along_with_its_brush`.
