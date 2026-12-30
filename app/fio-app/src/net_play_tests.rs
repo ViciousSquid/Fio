@@ -575,6 +575,14 @@ fn clicks(a: &mut Desk, b: &mut Desk, name: &str, along: f64) {
     frames(&mut [a, b], 6);
 }
 
+/// What the console of this machine warned of.
+fn warnings(d: &Desk) -> String {
+    let all = d.app.ui.console.entries().iter().map(|e| e.plain());
+    all.filter(|l| l.contains("Networking"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn fighters(d: &mut Desk) -> Vec<crate::multiplayer_tests::Row> {
     crate::multiplayer_tests::rows(&mut d.app)
         .into_iter()
@@ -630,7 +638,9 @@ fn a_match_with_bots(
         hands[0].plays(&mut a.app);
         hands[1].plays(&mut b.app);
         frame(&mut [&mut a, &mut b]);
-        assert!(b.app.playing(), "{}", b.app.ui.status);
+        if !b.app.playing() || a.app.net.play.epoch != epoch {
+            panic!("{}\n{}", b.app.ui.status, warnings(&a));
+        }
         assert!(
             began.elapsed() < Duration::from_secs(500),
             "{} {}",

@@ -37,10 +37,24 @@ pub struct SpawnFactory {
 
 /// UUIDs for a match on several machines: each the next that follows from the
 /// match's own key, which is another for every match. So all machines make the
-/// same ones, and no two things anywhere have one between them.
+/// same ones, and no two things anywhere have one between them. `maker`: who
+/// makes them, another for each that counts for itself.
 struct MatchIds {
     key: [u8; 16],
+    maker: &'static str,
     made: u64,
+}
+
+/// Where the ids of a match that begins with `key` come from, for `maker`.
+pub(crate) fn match_ids(
+    key: [u8; 16],
+    maker: &'static str,
+) -> Box<dyn fio_entities::naming::IdGen> {
+    Box::new(MatchIds {
+        key,
+        maker,
+        made: 0,
+    })
 }
 
 impl fio_entities::naming::IdGen for MatchIds {
@@ -49,6 +63,7 @@ impl fio_entities::naming::IdGen for MatchIds {
         let mut sum = fio_format::sha256::Sha256::new();
         sum.update(&self.key);
         sum.update(&self.made.to_le_bytes());
+        sum.update(self.maker.as_bytes());
         let mut b = [0; 16];
         b.copy_from_slice(&sum.digest()[..16]);
         fio_format::ids::format_uuid4(b)
@@ -74,7 +89,7 @@ impl SpawnFactory {
     /// From now on ids are the match's (`crate::together`), and the numbers
     /// begin anew.
     pub(crate) fn ids_from(&mut self, key: [u8; 16]) {
-        self.cx.ids = Box::new(MatchIds { key, made: 0 });
+        self.cx.ids = match_ids(key, "spawner");
         self.rng = PyRandom::new(0);
     }
 

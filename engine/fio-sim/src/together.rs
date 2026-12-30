@@ -568,6 +568,13 @@ pub fn digest(s: &PlaySession, world: &World) -> Digest {
             .iter()
             .for_each(|v| things.add(v.to_bits().into()));
     }
+    for id in &world.things.ids {
+        for part in id.as_bytes().chunks(8) {
+            let mut eight = [0; 8];
+            eight[..part.len()].copy_from_slice(part);
+            things.add(u64::from_le_bytes(eight));
+        }
+    }
     let rows = &s.props.soma.rows;
     for i in 0..rows.len() {
         rows.position[i]

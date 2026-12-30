@@ -3388,6 +3388,7 @@ impl PlaySession {
     /// The UUIDs of what is made from now on come from `key`.
     pub(crate) fn ids_from(&mut self, key: [u8; 16]) {
         self.spawn_factory().ids_from(key);
+        self.explosions.ids_from(&self.root, key);
     }
 
     fn spawn_factory(&mut self) -> &mut crate::io_world_inputs::SpawnFactory {
