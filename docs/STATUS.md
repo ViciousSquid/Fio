@@ -2484,7 +2484,9 @@ cache generated simplified meshes on disk. Big World deferral of far Props' coll
 
 ## Point-light shadows (`fio-app/src/shadow_maps.rs`, `passes/shadows.rs`) — 2026-12-16
 * Both renderers, as Python: lights with `casts_shadows` (8 at most, the
-  nearest to the camera when more, slots kept while picked), one depth-map
+  nearest to the camera when more, slots kept while picked; since 2026-12-30
+  two at most in a picture, see "Shadowed lights" in `docs/GRAPHICS.md`: the
+  8 of `MAX_SHADOW_LIGHTS` are only what there is room for), one depth-map
   array (6 layers a light, each map at its own size in its layer's
   corner), drawn as `depth_cube`. Classic samples as `calcPointShadow`,
   Advanced as `POINT_SHADOW_GLSL`; light volumes look up with the true
