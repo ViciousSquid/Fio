@@ -530,3 +530,76 @@ fn one_button_of_a_group_is_chosen_and_an_element_is_put_elsewhere() {
     }
     assert_eq!(rect(&w), (1.0, 2.0, 30.0, 40.0));
 }
+
+/// `@!player2 `: a text, a place and what is shown are one player's own,
+/// until the same is said for everybody.
+#[test]
+fn one_player_has_an_element_of_their_own() {
+    let (mut w, mut s) = play(3, "");
+    let third = s.players[2].id;
+    let say = |s: &mut PlaySession, w: &mut World, input: &str, what: &str| s.fire_input(w, "Log", input, what);
+    say(&mut s, &mut w, "SetGuiText", "said,all");
+    say(&mut s, &mut w, "SetGuiText", "@!player2 said,you, two");
+    let said = |s: &mut PlaySession, w: &World| [0, 1, 2].map(|p| log(s, w, p)[0].clone());
+    assert_eq!(said(&mut s, &w), ["all", "you, two", "all"]);
+    say(&mut s, &mut w, "MoveElement", "@!player2 said,0,10,300,40");
+    say(&mut s, &mut w, "HideElement", "@!player said");
+    let rect = |s: &mut PlaySession, w: &World, p: usize| {
+        gui::elements(&s.screen_guis(w, p)[0].layout)[0].get("rect").unwrap().as_array().unwrap()[1].as_f64()
+    };
+    assert_eq!([0, 1, 2].map(|p| rect(&mut s, &w, p)), [Some(0.0), Some(10.0), Some(0.0)]);
+    let shown = |s: &mut PlaySession, w: &World| [0, 1, 2].map(|p| s.screen_guis(w, p)[0].views[0].shown);
+    assert_eq!(shown(&mut s, &w), [false, true, true]);
+
+    // Nobody of that name, nothing of that name, and no word at all.
+    say(&mut s, &mut w, "SetGuiText", "@!player9 said,nine");
+    say(&mut s, &mut w, "SetGuiText", "@!player2 none,x");
+    say(&mut s, &mut w, "SetGuiText", "@ said,x");
+    assert_eq!(said(&mut s, &w)[1], "you, two");
+
+    // A save has it.
+    let save = s.capture_save(&w, "m", "");
+    let plan = fio_format::savegame::plan(save, None, "m", false).unwrap();
+    let (mut w2, mut s2) = play(3, "");
+    s2.restore_save(&mut w2, plan);
+    assert_eq!(said(&mut s2, &w2)[1..], ["you, two", "all"]);
+    assert_eq!(shown(&mut s2, &w2), [false, true, true]);
+
+    // What is said for everybody takes the text back, and only that.
+    say(&mut s, &mut w, "SetGuiText", "said,all again");
+    assert_eq!(said(&mut s, &w)[1], "all again");
+    assert_eq!((rect(&mut s, &w, 1), shown(&mut s, &w)), (Some(10.0), [false, true, true]));
+
+    // Who goes takes it along: the next at that place has none of it.
+    say(&mut s, &mut w, "SetGuiText", "@!player2 said,two");
+    say(&mut s, &mut w, "SetGuiText", &format!("@!player{third} said,three"));
+    assert!(s.remove_player(&mut w, 1));
+    assert_eq!([0, 1].map(|p| log(&mut s, &w, p)[0].clone()), ["all again", "three"]);
+    assert_eq!(rect(&mut s, &w, 1), Some(0.0));
+}
+
+/// `GuiFor`: for the others it is not there, whoever turns it on, and their
+/// Escape does not open it.
+#[test]
+fn a_gui_is_kept_to_some_players() {
+    let (mut w, mut s) = play(2, r#","takes_pointer":true,"escape_opens":true"#);
+    s.fire_input(&mut w, "Menu", "GuiFor", "!player");
+    assert!(s.escape_opens_gui(0));
+    s.tick_on(&mut w);
+    assert!(s.escape_opens_gui(0) && !s.escape_opens_gui(1));
+    s.fire_input(&mut w, "Menu", "GuiOn", "");
+    s.tick_on(&mut w);
+    assert_eq!(names(&mut s, &w, 0), ["Log", "Menu"]);
+    assert_eq!(names(&mut s, &w, 1), ["Log"]);
+    assert!(s.players[0].gui.holds_player() && !s.players[1].gui.holds_player());
+    // The one it is for puts it away, and the other cannot bring it back.
+    s.close_screen_gui(0);
+    s.tick_on(&mut w);
+    s.open_screen_gui(1);
+    s.tick_on(&mut w);
+    assert_eq!(names(&mut s, &w, 0), ["Log"]);
+    s.fire_input(&mut w, "Menu", "GuiFor", "");
+    s.fire_input(&mut w, "Menu", "GuiOn", "");
+    s.tick_on(&mut w);
+    assert_eq!(names(&mut s, &w, 1), ["Log", "Menu"]);
+}

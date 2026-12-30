@@ -387,17 +387,40 @@ impl App {
         self.watching.see(all, more.trim());
     }
 
-    /// `deathcam <killer or none> [| what is said]`, `deathcam off`.
+    /// `deathcam <killer or none> [| what is said [| who is dead]]`,
+    /// `deathcam off [| who]`: the first player, unless one is named. It is
+    /// seen at the machine they play at.
     pub(crate) fn cmd_deathcam(&mut self, a: &str) {
         if !self.require_play("deathcam") {
             return;
         }
         let (who, said) = a.split_once('|').unwrap_or((a, ""));
+        let (said, dead) = match who.trim() {
+            "off" => ("", said),
+            _ => said
+                .rsplit_once('|')
+                .filter(|(_, dead)| fio_logic::player_word(dead.trim()).is_some())
+                .unwrap_or((said, "")),
+        };
+        let dead = match dead.trim() {
+            "" => Some(0),
+            word => fio_logic::player_word(word),
+        };
+        let mut seen = false;
         if let Some(s) = self.session.as_mut() {
-            s.deathcam = who.trim() != "off";
+            let place = match dead {
+                Some(0) => Some(0),
+                id => id.and_then(|id| s.players.place(id)),
+            };
+            let Some(place) = place else {
+                return self.log("Error", format!("deathcam: there is no player {}", a.trim()));
+            };
+            s.players.get_mut(place).expect("a place of theirs").deathcam = who.trim() != "off";
+            seen = place == s.seat();
         }
         match who.trim() {
-            "" => self.log("Error", "Usage: deathcam <killer or none> [| what is said], deathcam off   (example: deathcam Gooch | Killed by Gooch with Pistol)"),
+            _ if !seen => {}
+            "" => self.log("Error", "Usage: deathcam <killer or none> [| what is said [| who is dead]], deathcam off [| who]   (example: deathcam Gooch | Killed by Gooch with Pistol)"),
             "off" => {
                 if self.watching.dying() {
                     self.watching = Watching::default();

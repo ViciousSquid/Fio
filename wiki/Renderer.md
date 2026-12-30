@@ -45,6 +45,10 @@ Every graphics setting has a slider. Further to the right is always more work fo
 
 **At most two lamps cast shadows at once**, the nearest ones (Low: one), and the sun beside them. The others still give light, but it goes through walls: give a lamp that casts no shadow a **Radius** that ends at its room's walls.
 
+**Up to 512 lamps give light at once** (Low: 32). When a map has more, the nearest shine. Some cards take only 256 or 128. **Lights at once** in Settings > Advanced sets it lower.
+
+**Players and monsters throw no shadow of their own shape** unless you switch on **Player shadows** in Settings > Advanced, or type `playershadows`. Then the 12 nearest to you throw one, up to 1,800 units away.
+
 A card that can't draw full lighting gets simple lighting, and the top of Settings > Advanced says so. If full lighting fails to start, Fio goes on with simple lighting.
 
 **Sun in simple lighting** is set on the [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start).

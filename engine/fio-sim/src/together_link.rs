@@ -10,7 +10,9 @@
 //! there and back is all that a guest is behind, and nobody else feels it.
 //!
 //! A packet may be lost, come twice or late: each repeats all that the other
-//! side has not said it has.
+//! side has not said it has. Each has its number, so that both know how many
+//! are [lost](Line); and while nothing at all comes from the other side, only
+//! one goes now and then, so that a line that is stuck is not filled up.
 
 use std::collections::VecDeque;
 
@@ -35,6 +37,15 @@ const TOO_MANY: usize = 10;
 /// The digests of this many comparisons are kept.
 const KEPT_DIGESTS: usize = 90;
 
+/// After so many turns without a word from the other side a packet goes only
+/// every so many turns (0.3 s, and ten in a second).
+const STUCK: u32 = 18;
+const SELDOM: u32 = 6;
+/// The newest packets that did not come may be on their way still, and of
+/// fewer than so many nothing is said.
+const ON_THE_WAY: u32 = 4;
+const ENOUGH: u32 = 30;
+
 const FROM_GUEST: u8 = 1;
 const FROM_HOST: u8 = 2;
 
@@ -43,6 +54,66 @@ pub fn epoch_of(packet: &[u8]) -> Option<u32> {
     let mut from = In(packet);
     from.byte()?;
     from.u32()
+}
+
+/// The packets to and from one machine, by their numbers.
+#[derive(Clone, Debug, Default)]
+struct Line {
+    sent: u32,
+    /// The newest that came, and by bit whether it and those before it did,
+    /// of so many.
+    newest: u32,
+    came: u128,
+    of: u32,
+    /// How many of a hundred of ours do not come there, as they say.
+    theirs: u8,
+    /// Turns since any came.
+    quiet: u32,
+}
+
+impl Line {
+    /// What each packet has after its match: its number, and how many of a
+    /// hundred of theirs are lost.
+    fn head(&mut self, out: &mut Out) {
+        self.sent = self.sent.wrapping_add(1);
+        out.u32(self.sent);
+        out.byte(self.lost_here());
+    }
+
+    fn came(&mut self, number: u32, lost: u8) {
+        if number > self.newest {
+            let on = number - self.newest;
+            self.came = self.came.checked_shl(on).unwrap_or(0) | 1;
+            self.of = self.of.saturating_add(on).min(u128::BITS);
+            if self.newest == 0 {
+                self.of = 1;
+            }
+            (self.newest, self.theirs, self.quiet) = (number, lost.min(100), 0);
+        } else {
+            self.came |= 1u128.checked_shl(self.newest - number).unwrap_or(0);
+        }
+    }
+
+    fn lost_here(&self) -> u8 {
+        if self.of < ENOUGH {
+            return 0;
+        }
+        let of = self.of - ON_THE_WAY;
+        let all = u128::MAX >> (u128::BITS - of);
+        let came = (self.came >> ON_THE_WAY & all).count_ones();
+        ((of - came) * 100 / of) as u8
+    }
+
+    /// The worse of both ways.
+    fn lost(&self) -> u8 {
+        self.lost_here().max(self.theirs)
+    }
+
+    /// One turn more. Whether something is to be sent in it.
+    fn turn(&mut self) -> bool {
+        self.quiet = self.quiet.saturating_add(1);
+        self.quiet <= STUCK || self.quiet.is_multiple_of(SELDOM)
+    }
 }
 
 /// The host's side.
@@ -88,6 +159,7 @@ struct Guest {
     ran: u64,
     /// The last comparison that was made with them.
     compared: u64,
+    line: Line,
 }
 
 /// A guest's world is another than the host's.
@@ -156,6 +228,7 @@ impl Lead {
             has: 0,
             ran: 0,
             compared: 0,
+            line: Line::default(),
         };
         Lead {
             epoch,
@@ -227,10 +300,12 @@ impl Lead {
         }
         let made = self.made;
         let guest = self.guests.iter_mut().find(|g| g.machine == machine)?;
+        let (number, lost) = (from.u32()?, from.byte()?);
         let (has, ran) = (u64::from(from.u32()?), u64::from(from.u32()?));
         if has > made || ran > has {
             return None;
         }
+        guest.line.came(number, lost);
         (guest.has, guest.ran) = (guest.has.max(has), guest.ran.max(ran));
         let mut n = from.u32()?;
         let seat = self.seats.iter_mut().find(|s| s.machine == Some(machine))?;
@@ -273,19 +348,25 @@ impl Lead {
         }
     }
 
-    /// What `machine` is to be sent now: every frame it has not said it has,
-    /// as many as go at once.
-    pub fn packets(&self, machine: u8) -> Vec<Vec<u8>> {
-        let Some(g) = self.guests.iter().find(|g| g.machine == machine) else {
+    /// What `machine` is to be sent in this turn: every frame it has not said
+    /// it has, as many as go at once. While nothing comes from it, seldom, and
+    /// the oldest alone.
+    pub fn packets(&mut self, machine: u8) -> Vec<Vec<u8>> {
+        let Some(g) = self.guests.iter_mut().find(|g| g.machine == machine) else {
             return Vec::new();
         };
+        if !g.line.turn() {
+            return Vec::new();
+        }
+        let most = if g.line.quiet > STUCK { 1 } else { AT_ONCE };
         let first = self.made - self.log.len() as u64;
         let mut at = g.has.max(first);
         let mut all = Vec::new();
-        while all.len() < AT_ONCE {
+        while all.len() < most {
             let mut out = Out::default();
             out.byte(FROM_HOST);
             out.u32(self.epoch);
+            g.line.head(&mut out);
             out.u32(g.next);
             out.u32(at as u32);
             let count = out.0.len();
@@ -311,6 +392,12 @@ impl Lead {
         all
     }
 
+    /// How many of a hundred packets to or from `machine` are lost.
+    pub fn lost(&self, machine: u8) -> u8 {
+        let guest = self.guests.iter().find(|g| g.machine == machine);
+        guest.map_or(0, |g| g.line.lost())
+    }
+
     /// The guest who is furthest behind, and by how many frames.
     pub fn behind(&self) -> Option<(u8, u64)> {
         let all = self.guests.iter().map(|g| (g.machine, self.made - g.ran));
@@ -328,6 +415,7 @@ pub struct Follow {
     /// The frames that have come.
     has: u64,
     digest: Option<(u64, Digest)>,
+    line: Line,
 }
 
 impl Follow {
@@ -359,11 +447,21 @@ impl Follow {
         self.digest = digests.into_iter().last().or(self.digest);
     }
 
-    /// The packet for the host, `ran` frames having been run.
-    pub fn packet(&self, ran: u64) -> Vec<u8> {
+    /// How many of a hundred packets to or from the host are lost.
+    pub fn lost(&self) -> u8 {
+        self.line.lost()
+    }
+
+    /// The packet for the host in this turn, `ran` frames having been run.
+    /// While nothing comes from there, only seldom one.
+    pub fn packet(&mut self, ran: u64) -> Option<Vec<u8>> {
+        if !self.line.turn() {
+            return None;
+        }
         let mut out = Out::default();
         out.byte(FROM_GUEST);
         out.u32(self.epoch);
+        self.line.head(&mut out);
         out.u32(self.has as u32);
         out.u32(ran.min(self.has) as u32);
         out.u32(self.first);
@@ -384,7 +482,7 @@ impl Follow {
             }
             None => out.byte(0),
         }
-        out.0
+        Some(out.0)
     }
 
     /// The frames in a packet of the host's that are new, in order. None: it
@@ -394,6 +492,7 @@ impl Follow {
         if from.byte()? != FROM_HOST || from.u32()? != self.epoch {
             return None;
         }
+        let (number, lost) = (from.u32()?, from.byte()?);
         let taken = from.u32()?.checked_sub(self.first);
         let mut at = u64::from(from.u32()?);
         let mut new = Vec::new();
@@ -404,6 +503,7 @@ impl Follow {
             }
             at += 1;
         }
+        self.line.came(number, lost);
         self.has += new.len() as u64;
         // (What came late says less than is known.)
         let taken = taken.map_or(0, |n| (n as usize).min(self.sent.len()));
@@ -443,7 +543,9 @@ mod tests {
                 assert!(follow.does(&press((tick % 200) as u8)));
             }
             if !lost() {
-                assert!(lead.hear(3, &follow.packet(got.len() as u64)).is_some());
+                assert!(lead
+                    .hear(3, &follow.packet(got.len() as u64).unwrap())
+                    .is_some());
             }
             made.push(lead.make(&press(9)));
             for packet in lead.packets(3) {
@@ -454,7 +556,8 @@ mod tests {
             }
         }
         for _ in 0..20 {
-            lead.hear(3, &follow.packet(got.len() as u64)).unwrap();
+            lead.hear(3, &follow.packet(got.len() as u64).unwrap())
+                .unwrap();
             for packet in lead.packets(3) {
                 got.extend(follow.hear(&packet).unwrap());
             }
@@ -488,7 +591,7 @@ mod tests {
         let own = SeatInput::default();
         for _ in 0..=RARE + 1 {
             follow.does(&shoots);
-            lead.hear(3, &follow.packet(0)).unwrap();
+            lead.hear(3, &follow.packet(0).unwrap()).unwrap();
             lead.make(&own);
             for p in lead.packets(3) {
                 follow.hear(&p);
@@ -501,7 +604,7 @@ mod tests {
             assert!(f.1.input.move_z == 1.0 && !f.1.click && !f.1.input.does(Action::Fire));
         }
         follow.does(&shoots);
-        lead.hear(3, &follow.packet(0)).unwrap();
+        lead.hear(3, &follow.packet(0).unwrap()).unwrap();
         let (used, all) = lead.make(&own).seats.remove(1);
         assert_eq!((used, all.input.slots.len(), all.input.look.0), (7, 7, 7.0));
         assert_eq!(lead.make(&own).seats[1].0, 0);
@@ -530,9 +633,9 @@ mod tests {
         }
         lead.came_to([(0, [1; PARTS.len()]), (2, [1; PARTS.len()])]);
         follow.came_to([(2, [1, 2, 1, 1, 1, 1])]);
-        let apart = lead.hear(1, &follow.packet(3)).unwrap().unwrap();
+        let apart = lead.hear(1, &follow.packet(3).unwrap()).unwrap().unwrap();
         assert_eq!((apart.frame, apart.parts), (2, vec!["things"]));
-        assert_eq!(lead.hear(1, &follow.packet(3)), Some(None));
+        assert_eq!(lead.hear(1, &follow.packet(3).unwrap()), Some(None));
     }
 
     #[test]
@@ -540,15 +643,15 @@ mod tests {
         let mut lead = Lead::new(1, &[None, Some(1)]);
         let mut follow = Follow::new(1);
         follow.does(&press(1));
-        let good = follow.packet(0);
+        let good = follow.packet(0).unwrap();
         for n in 0..good.len() {
-            assert!(lead.hear(1, &good[..n]).is_none() || n > 14, "{n}");
+            assert!(lead.hear(1, &good[..n]).is_none() || n > 19, "{n}");
         }
         assert_eq!(lead.hear(2, &good), None);
         assert_eq!(Follow::new(2).hear(&lead.packets(1)[0]), None);
         // Of a frame that never was.
         let mut far = good.clone();
-        far[5] = 9;
+        far[10] = 9;
         assert_eq!(lead.hear(1, &far), None);
         for at in 0..good.len() {
             let mut bad = good.clone();
@@ -564,5 +667,77 @@ mod tests {
             bad[at] ^= 0xff;
             let _ = follow.hear(&bad);
         }
+    }
+
+    /// Every fifth is lost one way, none the other: both know.
+    #[test]
+    fn what_is_lost_is_counted() {
+        let mut lead = Lead::new(1, &[None, Some(1)]);
+        let mut follow = Follow::new(1);
+        for n in 0..400 {
+            follow.does(&press(1));
+            let packet = follow.packet(0).unwrap();
+            assert!(lead.hear(1, &packet).is_some());
+            // (Twice is once.)
+            assert!(lead.hear(1, &packet).is_some());
+            lead.make(&press(2));
+            // (Of the frames each is told alone here.)
+            lead.guests[0].has = lead.made - 1;
+            follow.has = lead.made - 1;
+            for p in lead.packets(1) {
+                if n % 5 > 0 {
+                    follow.hear(&p).unwrap();
+                }
+            }
+        }
+        assert!((18..=22).contains(&follow.lost()), "{}", follow.lost());
+        assert_eq!(follow.line.theirs, 0);
+        assert!((18..=22).contains(&lead.lost(1)), "{}", lead.lost(1));
+        assert_eq!((lead.guests[0].line.lost_here(), lead.lost(7)), (0, 0));
+    }
+
+    #[test]
+    fn packets_out_of_order_and_far_apart_are_counted_right() {
+        let mut line = Line::default();
+        let all = 1..=200u32;
+        all.map(|n| n ^ 1).for_each(|n| line.came(n, 0));
+        assert_eq!(line.lost_here(), 0);
+        line.came(u32::MAX, 200);
+        assert_eq!((line.lost_here(), line.theirs), (100, 100));
+        line.came(0, 0);
+        assert_eq!(line.newest, u32::MAX);
+    }
+
+    /// Nothing comes for two seconds: ten packets a second go, and after the
+    /// first word all of it is there at once.
+    #[test]
+    fn a_stuck_line_is_not_filled_up() {
+        let mut lead = Lead::new(1, &[None, Some(1)]);
+        let mut follow = Follow::new(1);
+        let mut sent = [0, 0];
+        for _ in 0..120 {
+            follow.does(&press(1));
+            lead.make(&press(2));
+            sent[0] += usize::from(follow.packet(0).is_some());
+            sent[1] += lead.packets(1).len();
+        }
+        assert!(sent.iter().all(|n| (30..=40).contains(n)), "{sent:?}");
+        let word = (0..SELDOM).find_map(|_| follow.packet(0));
+        lead.hear(1, &word.unwrap()).unwrap();
+        let mut came = 0;
+        for p in lead.packets(1) {
+            came += follow.hear(&p).unwrap().len();
+        }
+        assert_eq!(came, 120);
+        // (All they did does not fit one packet: it is there after the next.)
+        let used = lead.make(&press(2)).seats[1].0;
+        for p in lead.packets(1) {
+            follow.hear(&p).unwrap();
+        }
+        lead.hear(1, &follow.packet(121).unwrap()).unwrap();
+        assert_eq!(
+            u32::from(used) + lead.make(&press(2)).seats[1].0 as u32,
+            118
+        );
     }
 }

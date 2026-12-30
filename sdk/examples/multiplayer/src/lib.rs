@@ -152,9 +152,18 @@ const WINS: [&str; 2] = [
 const COUNTING: f64 = 3.25;
 /// And how many seconds there still are.
 const REMAINING: [(f64, &str); 3] = [
-    (600.0, "assets/sounds/multiplayer/{options.announcer}_10mins_remaining.mp3"),
-    (300.0, "assets/sounds/multiplayer/{options.announcer}_5mins_remaining.mp3"),
-    (60.0, "assets/sounds/multiplayer/{options.announcer}_1min_remaining.mp3"),
+    (
+        600.0,
+        "assets/sounds/multiplayer/{options.announcer}_10mins_remaining.mp3",
+    ),
+    (
+        300.0,
+        "assets/sounds/multiplayer/{options.announcer}_5mins_remaining.mp3",
+    ),
+    (
+        60.0,
+        "assets/sounds/multiplayer/{options.announcer}_1min_remaining.mp3",
+    ),
 ];
 /// How long the announcer takes for one, and how many can wait: of more than
 /// that nobody wants to hear any more.
@@ -256,7 +265,8 @@ const OPTIONS: [&str; 11] = [
 const CHANGED: &str = "#46be64";
 /// The menu's rows for a match, from the top.
 pub const ROWS: [&str; 11] = [
-    "Game", "Humans", "Arena", "Mode", "Side", "Friendly", "Bots", "Kinds", "Skill", "Limit", "Time",
+    "Game", "Humans", "Arena", "Mode", "Side", "Friendly", "Bots", "Kinds", "Skill", "Limit",
+    "Time",
 ];
 /// The list of arenas shows as many at once; the others come as one goes along.
 pub const ARENAS_SHOWN: usize = 6;
@@ -404,6 +414,8 @@ const FEEDS: usize = 1;
 const STATUS: usize = 2;
 const BOARD: usize = 3;
 const MENU: usize = 4;
+/// So many letters of a player's name are shown.
+const NAME: usize = 14;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Phase {
@@ -423,6 +435,9 @@ struct Fighter {
     id: String,
     title: String,
     bot: bool,
+    /// A player at a machine of their own: they have a name, and a screen
+    /// that says things to them alone.
+    named: bool,
     /// Its colour when it has no team's.
     tint: String,
     skill: Skill,
@@ -498,6 +513,12 @@ impl Fighter {
     fn place(&self) -> usize {
         let n = self.id.trim_start_matches("!player").parse::<usize>();
         n.map_or(0, |n| n.saturating_sub(1))
+            .min(settings::PLAYERS - 1)
+    }
+
+    /// Whether it is the first player: over a network, the host.
+    fn first(&self) -> bool {
+        self.id == "!player"
     }
 
     /// How high its middle is over the floor.
@@ -537,6 +558,10 @@ struct Multiplayer {
     track: Option<usize>,
     /// The first player flies about and is in no match.
     watching: bool,
+    /// The menu is up.
+    menu: bool,
+    /// Who hold Tab, each at a machine of their own.
+    looking: Vec<String>,
     /// The player whose character the menu is about.
     whose: usize,
     /// The next match begins in so many ticks: when the second player has
@@ -630,7 +655,7 @@ fn needed(fio: &Fio, kind: &str, name: &str) -> Object {
 /// Everybody there is.
 fn bodies(fio: &Fio) -> Vec<Object> {
     let mut all = fio.find("monster");
-    all.extend(["!player", "!player2"].map(|id| fio.object(id)));
+    all.extend(fio.find("player"));
     all
 }
 
@@ -662,6 +687,22 @@ fn built(fio: &Fio, bodies: &[Object], from: [f64; 3], to: [f64; 3]) -> Option<[
 /// Whether monster `who` is one the kit has for a bot.
 fn from_kit(fio: &Fio, who: Object) -> bool {
     fio.property(who, "bot").as_deref() == Some("true")
+}
+
+/// What the player `id` is called whose machine says `name`. It comes from
+/// another computer: only what is letters and the like is left of it, so that
+/// no text or command it is put in reads anything else in it.
+fn called(name: &str, first: bool) -> String {
+    let plain = |c: &char| c.is_alphanumeric() || " -_.'".contains(*c);
+    let kept: String = name.chars().filter(plain).collect();
+    let words: Vec<&str> = kept.split_whitespace().collect();
+    let short: String = words.join(" ").chars().take(NAME).collect();
+    match (short.trim(), first) {
+        // (`Player` is Fio's word for who has set no name.)
+        ("" | "Player", true) => "Host".into(),
+        ("" | "Player", false) => "Guest".into(),
+        (name, _) => name.into(),
+    }
 }
 
 fn lower([x, y, z]: [f64; 3], by: f64) -> [f64; 3] {
@@ -920,28 +961,42 @@ impl Multiplayer {
         let here = fio.find("player");
         for i in 0..self.fighters.len() {
             let f = &self.fighters[i];
-            if !f.bot && !f.out && !here.contains(&f.who) {
-                self.leave(fio, i);
+            if !f.bot && !here.contains(&f.who) {
+                self.fighters[i].named = false;
+                if !self.fighters[i].out {
+                    self.leave(fio, i);
+                }
             }
         }
         if here.len() > 1 && self.watching {
             self.watch(fio, false);
         }
         for who in here {
-            if self.place_of(who).is_some() {
-                continue;
+            let i = match self.place_of(who) {
+                // (Somebody who left and is here again.)
+                Some(i) if self.fighters[i].out && !self.fighters[i].first() => {
+                    let f = &mut self.fighters[i];
+                    (f.out, f.team) = (false, self.settings.side);
+                    (f.frags, f.deaths, f.captures) = (0, 0, 0);
+                    i
+                }
+                Some(_) => continue,
+                None => {
+                    let Some(id) = fio.name(who) else { continue };
+                    self.fighters.push(Fighter {
+                        who,
+                        out: id == "!player" && self.watching,
+                        id,
+                        team: self.settings.side,
+                        ..Fighter::default()
+                    });
+                    self.fighters.len() - 1
+                }
+            };
+            let was = self.apart();
+            if self.name_players(fio) && (was || self.apart()) {
+                self.show_all(fio);
             }
-            let Some(id) = fio.name(who) else { continue };
-            let title = if id == "!player" { "You" } else { "Player 2" };
-            self.fighters.push(Fighter {
-                who,
-                title: title.into(),
-                out: id == "!player" && self.watching,
-                id,
-                team: self.settings.side,
-                ..Fighter::default()
-            });
-            let i = self.fighters.len() - 1;
             let playing = matches!(self.phase, Phase::Fighting | Phase::Counting);
             if playing && !self.fighters[i].out {
                 self.bring_back(fio, i);
@@ -951,6 +1006,88 @@ impl Multiplayer {
                 self.show_scores(fio);
             }
         }
+        let was = self.apart();
+        if self.name_players(fio) && (was || self.apart()) {
+            self.show_all(fio);
+        }
+    }
+
+    /// Everybody's title: at one computer they are `You` and `Player 2`; each
+    /// at a machine of their own they have the name that is set there.
+    /// Whether any is another than before.
+    fn name_players(&mut self, fio: &Fio) -> bool {
+        let mut changed = false;
+        for i in 0..self.fighters.len() {
+            let f = &self.fighters[i];
+            if f.bot || (f.out && !f.first()) {
+                continue;
+            }
+            let name = fio.property(f.who, "name");
+            let mut title = match (&name, f.first()) {
+                (Some(name), first) => called(name, first),
+                (None, true) => "You".into(),
+                (None, false) => "Player 2".into(),
+            };
+            // (No two are called the same.)
+            let others = self.fighters.iter().enumerate();
+            let taken: Vec<String> = others
+                .filter(|(o, f)| *o != i && (f.bot || (*o < i && !f.out)))
+                .map(|(_, f)| f.title.to_lowercase())
+                .collect();
+            let own = title.clone();
+            let mut n = 2;
+            while taken.contains(&title.to_lowercase()) {
+                let short: String = own.chars().take(NAME - 2).collect();
+                title = format!("{} {n}", short.trim_end());
+                n += 1;
+            }
+            let f = &mut self.fighters[i];
+            changed |= f.named != name.is_some() || f.title != title;
+            (f.named, f.title) = (name.is_some(), title);
+        }
+        changed
+    }
+
+    /// Whether the players are each at a machine of their own.
+    fn apart(&self) -> bool {
+        self.fighters.iter().any(|f| f.named)
+    }
+
+    /// Those whose screens say something to them alone.
+    fn each(&self) -> impl Iterator<Item = (usize, &Fighter)> {
+        self.fighters.iter().enumerate().filter(|(_, f)| f.named)
+    }
+
+    /// All screens again, for those who are there now.
+    fn show_all(&self, fio: &Fio) {
+        self.show_menu(fio);
+        // (`{match.leader}` is what the map has there.)
+        self.write(fio, CLOCK, "leader", "{match.leader}");
+        self.show_scores(fio);
+        self.show_clock(fio);
+        self.show_feed(fio);
+        self.keep_screens(fio);
+        self.show_status(fio);
+    }
+
+    /// Over a network the menu is the host's, who has the line that says how
+    /// things are only while it is away; and who holds Tab sees the scores.
+    fn keep_screens(&self, fio: &Fio) {
+        let only = |screen: usize, who: &[&str]| {
+            fio.input(self.screens[screen], "GuiFor", &who.join(" "));
+        };
+        let apart = self.apart();
+        only(MENU, if apart { &["!player"] } else { &[] });
+        let guests: Vec<&str> = self
+            .each()
+            .filter(|(_, f)| !f.first())
+            .map(|(_, f)| &f.id[..])
+            .collect();
+        let status = apart && self.menu;
+        only(STATUS, if status { &guests } else { &[] });
+        self.show(fio, STATUS, !self.menu || !guests.is_empty());
+        let looking: Vec<&str> = self.looking.iter().map(|id| &id[..]).collect();
+        only(BOARD, &looking);
     }
 
     /// `i` is no longer in the match.
@@ -1345,6 +1482,7 @@ impl Multiplayer {
         for (screen, on) in [(MENU, false), (BOARD, false), (CLOCK, true)] {
             self.show(fio, screen, on);
         }
+        self.look_at_scores(fio, None, false);
         self.show_feed(fio);
         self.calls.clear();
         self.quiet = 0;
@@ -1457,7 +1595,9 @@ impl Multiplayer {
 
     fn step_calls(&mut self, fio: &Fio) {
         let ends = self.phase == Phase::Fighting
-            && self.left().is_some_and(|left| left < ticks(COUNTING + SAYING));
+            && self
+                .left()
+                .is_some_and(|left| left < ticks(COUNTING + SAYING));
         if self.quiet > 0 {
             self.quiet -= 1;
         } else if !self.calls.is_empty() && !ends {
@@ -1477,7 +1617,8 @@ impl Multiplayer {
         }
         self.show_scores(fio);
         self.show_clock(fio);
-        fio.log(&format!("The match is over. {}", self.leader()));
+        fio.log(&format!("The match is over. {}", self.leader(self.me())));
+        self.look_at_scores(fio, None, false);
         self.show(fio, BOARD, true);
         self.show_end(fio);
         self.music(fio, false);
@@ -1519,8 +1660,10 @@ impl Multiplayer {
         let flies = self.is_flyer(i);
         let f = &mut self.fighters[i];
         (f.away, f.safe, f.arms, f.wants) = (None, safe, 0, Want::Fight);
-        if f.id == "!player" {
+        if f.first() {
             fio.command("deathcam off");
+        } else if f.named {
+            fio.command(&format!("deathcam off | {}", f.id));
         }
         (f.mind.view, f.mind.goes) = (None, None);
         f.bare = if f.bot { BARE } else { 0 };
@@ -1568,9 +1711,10 @@ impl Multiplayer {
             fio.command(&format!("gib {} by {by}", self.fighters[victim].id));
         }
         // (A player clicks to come back, and sees to it before long.)
-        let wait = match self.fighters[victim].id.as_str() {
-            "!player" => PLAYER_WAITS,
-            _ => ticks(self.settings.respawn),
+        let own = self.fighters[victim].first() || self.fighters[victim].named;
+        let wait = match own {
+            true => PLAYER_WAITS,
+            false => ticks(self.settings.respawn),
         };
         let v = &mut self.fighters[victim];
         (v.deaths, v.away) = (v.deaths + 1, Some(wait));
@@ -1598,12 +1742,13 @@ impl Multiplayer {
             (_, "a fall" | "") => "Killed by a fall".into(),
             (_, _) => format!("Killed by your own {with}"),
         };
-        if self.fighters[victim].id == "!player" {
+        if own {
             let who = killer
                 .filter(|&k| k != victim)
                 .map(|k| &self.fighters[k].id);
             let who = who.map_or("none", |id| id);
-            fio.command(&format!("deathcam {who} | {said}"));
+            let dead = &self.fighters[victim].id;
+            fio.command(&format!("deathcam {who} | {said} | {dead}"));
         }
         self.tell(fio, line);
         self.let_fall(fio, victim);
@@ -1655,7 +1800,9 @@ impl Multiplayer {
         (name, most, first.next().is_some())
     }
 
-    fn leader(&self) -> String {
+    /// How it stands, or ended, as `me` reads it.
+    fn leader(&self, me: Option<&Fighter>) -> String {
+        let me = me.map(|f| &f.title[..]);
         let of = match self.settings.limit() {
             0 => String::new(),
             limit => format!(" of {limit}"),
@@ -1663,7 +1810,7 @@ impl Multiplayer {
         match (self.best(), self.phase, self.settings.teams()) {
             ((_, most, true), Phase::Over, _) => format!("A draw at {most}"),
             ((name, most, _), Phase::Over, true) => format!("{name} wins with {most}"),
-            ((name, most, _), Phase::Over, _) if name == "You" => format!("You win with {most}"),
+            ((name, most, _), Phase::Over, _) if Some(name) == me => format!("You win with {most}"),
             ((name, most, _), Phase::Over, _) => format!("{name} wins with {most}"),
             (_, _, true) => {
                 let [one, two] = [0, 1].map(|t| self.team_score(t));
@@ -1677,6 +1824,11 @@ impl Multiplayer {
             ((_, most, true), _, _) => format!("Level at {most}{of}"),
             ((name, most, _), _, _) => format!("{name}: {most}{of}"),
         }
+    }
+
+    /// The player at this computer, when all of them are.
+    fn me(&self) -> Option<&Fighter> {
+        self.fighters.iter().find(|f| f.first() && !f.named)
     }
 
     // The flags.
@@ -1831,6 +1983,11 @@ impl Multiplayer {
         );
     }
 
+    /// The same on the screen of `of` alone.
+    fn write_for(&self, fio: &Fio, of: &Fighter, screen: usize, element: &str, text: &str) {
+        self.write(fio, screen, &format!("@{} {element}", of.id), text);
+    }
+
     fn put_value(&self, fio: &Fio, key: &str, text: &str) {
         fio.input(self.state, "SetValue", &format!("{key}:string={text}"));
     }
@@ -1862,9 +2019,18 @@ impl Multiplayer {
         );
         let foot = match self.phase {
             Phase::Over => format!("The next match begins in {seconds}, or with R.  M: menu"),
+            _ if self.apart() => "R: restart    M: change match    Esc: menu".into(),
             _ => "R: restart    M: change match    V: spectate    Esc: menu".into(),
         };
         self.write(fio, BOARD, "foot", &foot);
+        // (What only the host may do is not said to the others.)
+        for (_, f) in self.each().filter(|(_, f)| !f.first()) {
+            let foot = match self.phase {
+                Phase::Over => &format!("The next match begins in {seconds}"),
+                _ => "Esc: menu",
+            };
+            self.write_for(fio, f, BOARD, "foot", foot);
+        }
     }
 
     fn show_feed(&self, fio: &Fio) {
@@ -1899,8 +2065,15 @@ impl Multiplayer {
                 fio.input(self.screens[BOARD], "MoveElement", &place);
             }
         };
-        let me = rows.iter().position(|f| f.id == "!player");
-        band("You", 30, SCORES_WIDE - 60, me.unwrap_or(0), usize::from(me.is_some()));
+        let line = |of: &Fighter| rows.iter().position(|f| f.id == of.id);
+        let me = self.me().and_then(line);
+        band(
+            "You",
+            30,
+            SCORES_WIDE - 60,
+            me.unwrap_or(0),
+            usize::from(me.is_some()),
+        );
         let first = rows.iter().filter(|f| f.team == 0).count();
         for (team, from, lines) in [(0, 0, first), (1, first, rows.len() - first)] {
             let lines = if teams { lines } else { 0 };
@@ -1922,9 +2095,29 @@ impl Multiplayer {
         let arena = arena.map_or("This map", |a| &a.title);
         let about = format!("{arena}   {}", self.settings.mode.title());
         self.write(fio, BOARD, "about", &about);
-        self.write(fio, BOARD, "title", &self.leader());
+        self.write(fio, BOARD, "title", &self.leader(self.me()));
+        // Each at a machine of their own sees their own line marked.
+        for (_, f) in self.each() {
+            self.write_for(fio, f, BOARD, "title", &self.leader(Some(f)));
+            if let Some(at) = line(f) {
+                let place = format!(
+                    "@{} You,30,{},{},{SCORE_HIGH}",
+                    f.id,
+                    SCORES_AT + at * SCORE_HIGH,
+                    SCORES_WIDE - 60
+                );
+                fio.input(self.screens[BOARD], "MoveElement", &place);
+                let you = format!("@{} You", f.id);
+                fio.input(self.screens[BOARD], "ShowElement", &you);
+            }
+        }
         self.write(fio, BOARD, "names", &column(&|f| f.title.clone()));
-        self.write(fio, BOARD, "teams", &column(&|f| TEAMS[f.team].title.into()));
+        self.write(
+            fio,
+            BOARD,
+            "teams",
+            &column(&|f| TEAMS[f.team].title.into()),
+        );
         self.write(fio, BOARD, "frags", &column(&|f| f.frags.to_string()));
         self.write(fio, BOARD, "deaths", &column(&|f| f.deaths.to_string()));
         self.write(fio, BOARD, "captures", &column(&|f| f.captures.to_string()));
@@ -1959,14 +2152,17 @@ impl Multiplayer {
                 self.write(fio, CLOCK, &format!("State{n}"), &state);
             }
         }
-        let standing = self.standing();
+        let standing = self.standing(self.me());
         show(!standing.is_empty(), "leader");
         self.put_value(fio, "leader", &standing);
+        for (_, f) in self.each() {
+            self.write_for(fio, f, CLOCK, "leader", &self.standing(Some(f)));
+        }
     }
 
     /// A few words on how it stands: what the scores beside the clock do not
-    /// say.
-    fn standing(&self) -> String {
+    /// say, as `me` reads it.
+    fn standing(&self, me: Option<&Fighter>) -> String {
         let limit = self.settings.limit();
         if self.settings.teams() {
             return match limit {
@@ -1979,8 +2175,7 @@ impl Multiplayer {
             _ => format!(" of {limit}"),
         };
         let (leads, most, level) = self.best();
-        let me = self.fighters.iter().find(|f| f.id == "!player" && !f.out);
-        match me {
+        match me.filter(|f| !f.out) {
             _ if level => format!("Level at {most}{of}"),
             Some(me) if me.title == leads => format!("You lead with {most}{of}"),
             Some(me) => {
@@ -1995,49 +2190,71 @@ impl Multiplayer {
 
     /// Where the flags are, and what holds a player up.
     fn show_status(&self, fio: &Fio) {
-        let mut lines = Vec::new();
         if self.phase != Phase::Waiting && self.flags_on() {
             self.show_standing(fio);
+        }
+        if !self.apart() {
+            let me = self.fighters.iter().position(Fighter::first);
+            return self.write(fio, STATUS, "status", &self.status(me));
+        }
+        self.write(fio, STATUS, "status", "");
+        for (i, f) in self.each() {
+            self.write_for(fio, f, STATUS, "status", &self.status(Some(i)));
+        }
+    }
+
+    /// The same as player `me` reads it.
+    fn status(&self, me: Option<usize>) -> String {
+        let mut lines = Vec::new();
+        if self.phase != Phase::Waiting && self.flags_on() {
             for (flag, team) in self.flags.iter().zip(&TEAMS) {
-                let has = |who: usize| self.fighters[who].id == "!player";
-                if matches!(flag.at, At::With(who) if has(who)) {
-                    lines.push(format!("You have the {} flag: take it to yours", team.title));
+                if matches!(flag.at, At::With(who) if Some(who) == me) {
+                    lines.push(format!(
+                        "You have the {} flag: take it to yours",
+                        team.title
+                    ));
                 }
             }
         }
+        let me = me.map(|i| &self.fighters[i]);
+        let guest = me.is_some_and(|f| f.named && !f.first());
         match self.phase {
+            // (As the host's menu has it so far.)
+            Phase::Waiting if guest => {
+                let arena = self.arenas.get(self.chosen.arena);
+                let arena = arena.map_or("This map", |a| &a.title);
+                lines.push("Waiting for the host".into());
+                lines.push(format!("{arena}   {}", self.chosen.mode.title()));
+            }
             Phase::Waiting => lines.push("Esc: the menu".into()),
             Phase::Counting => lines.push(format!("The match begins in {}", self.counted())),
             // (Fio shows the controls, for a while.)
             _ if self.watching => {}
             Phase::Fighting => {
-                for f in self.fighters.iter().filter(|f| !f.bot && !f.out) {
-                    if f.rage > 0 && f.id == "!player" {
+                if let Some(f) = me.filter(|f| !f.out) {
+                    if f.rage > 0 {
                         lines.push(format!("RAGE: {}", f.rage.div_ceil(TICKS as u32)));
                     }
-                    if f.haste > 0 && f.id == "!player" {
+                    if f.haste > 0 {
                         // (One does not see what is above one's own head.)
                         lines.push(format!("Haste: {}", f.haste.div_ceil(TICKS as u32)));
                     }
+                }
+                // (Fio shows whoever sees their killer who that was, and that
+                // a click brings them back.)
+                let with = |f: &&Fighter| !f.bot && !f.out && !f.first() && !f.named;
+                for f in self.fighters.iter().filter(with) {
                     let Some(left) = f.away else { continue };
-                    // (Fio shows who killed them, and that a click brings them back.)
-                    if f.id == "!player" {
-                        continue;
-                    }
-                    let (who, are) = if f.id == "!player" {
-                        ("You", "are")
-                    } else {
-                        ("Player 2", "is")
-                    };
                     lines.push(format!(
-                        "{who} {are} down: back in {}",
+                        "{} is down: back in {}",
+                        f.title,
                         left / TICKS as u32 + 1
                     ));
                 }
             }
             Phase::Over => {}
         }
-        self.write(fio, STATUS, "status", &lines.join("\\n"));
+        lines.join("\\n")
     }
 
     /// The chosen arena, its name and its picture, at `place`; and, when it
@@ -2204,7 +2421,7 @@ impl Multiplayer {
         // (Whoever plays alone may go straight in, as who they were last.)
         shown(game == With::Single, "PlayNow");
         // (Whoever watches can always come back.)
-        let watch = game == With::Single || self.watching;
+        let watch = (game == With::Single && !self.apart()) || self.watching;
         shown(watch, "Watch");
         shown(!watch, "Networking");
         self.write(
@@ -2214,6 +2431,10 @@ impl Multiplayer {
             if self.watching { "PLAY" } else { "SPECTATE" },
         );
         self.show_characters(fio);
+        if self.apart() && self.phase == Phase::Waiting {
+            // (Who waits reads what is chosen.)
+            self.show_status(fio);
+        }
     }
 
     /// The first page: how a game begins, and over a match how it goes on.
@@ -2284,7 +2505,7 @@ impl Multiplayer {
             Some(team) => format!("{} team", TEAMS[team].title),
             None => chosen.mode.title().into(),
         };
-        let two = chosen.two();
+        let two = chosen.two() && !self.apart();
         if two {
             whose = format!("Player {}: {whose}", self.whose + 1);
         }
@@ -2304,6 +2525,23 @@ impl Multiplayer {
     }
 
     // The menu and the keys.
+
+    /// Player `who` holds Tab, or no more; `None`: nobody does. Each at a
+    /// machine of their own, the scores are for those alone who do.
+    fn look_at_scores(&mut self, fio: &Fio, who: Option<&str>, down: bool) {
+        let had = !self.looking.is_empty();
+        match who {
+            Some(who) => self.looking.retain(|id| id != who),
+            None => self.looking.clear(),
+        }
+        self.looking.extend(who.filter(|_| down).map(String::from));
+        if had || who.is_some() {
+            fio.input(self.screens[BOARD], "GuiFor", &self.looking.join(" "));
+        }
+        if who.is_some() {
+            self.show(fio, BOARD, !self.looking.is_empty());
+        }
+    }
 
     fn pressed(&mut self, fio: &Fio, button: &str) {
         // The list of arenas: it closes on whatever else is pressed.
@@ -2418,7 +2656,8 @@ impl Multiplayer {
         self.show(fio, MENU, false);
         let two = fio.find("player").len() > 1;
         self.going = Some(2);
-        if two != self.chosen.two() {
+        // (Who comes and goes over a network is not the menu's to say.)
+        if two != self.chosen.two() && !self.apart() {
             if self.watching {
                 self.watch(fio, false);
             }
@@ -3239,6 +3478,9 @@ impl Multiplayer {
             text += &format!("track\t{track}\n");
         }
         text += &format!("match\t{phase}\t{}\t{watching}\t{going}\n", self.ticks);
+        if self.menu {
+            text += "menu\t1\n";
+        }
         for Flag {
             home: [x, y, z],
             at,
@@ -3330,6 +3572,7 @@ impl Multiplayer {
                     let going: i64 = next!();
                     (self.watching, self.going) = (watching != 0, u32::try_from(going).ok());
                 }
+                "menu" => self.menu = rest == "1",
                 "flag" => {
                     let home = [next!(), next!(), next!()];
                     let state: u8 = next!();
@@ -3553,14 +3796,29 @@ impl Game for Multiplayer {
             }
             // The menu lies over the line that says how things are.
             "OnGuiShown" | "OnGuiHidden" if source == self.screens[MENU] => {
-                self.show(fio, STATUS, output == "OnGuiHidden");
+                self.menu = output == "OnGuiShown";
+                match self.apart() {
+                    true => self.keep_screens(fio),
+                    false => self.show(fio, STATUS, !self.menu),
+                }
             }
             _ => {}
         }
     }
 
     fn key(&mut self, fio: &Fio, player: Object, key: &str, down: bool) {
+        let me = self.place_of(player).map(|i| &self.fighters[i]);
+        let guest = me.is_some_and(|f| f.named && !f.first());
         match key {
+            // The match is the host's to change.
+            "R" | "M" | "V" if guest => {}
+            "V" if self.apart() => {}
+            "Tab" if self.phase == Phase::Fighting && self.apart() => {
+                let id = me.map(|f| f.id.clone());
+                if id.is_some() {
+                    self.look_at_scores(fio, id.as_deref(), down);
+                }
+            }
             // A click brings the dead back.
             "Mouse1" if down && self.phase == Phase::Fighting => {
                 let me = self.place_of(player);
@@ -3666,6 +3924,14 @@ impl Game for Multiplayer {
                 // (Fio keeps what is worn and carried, no voices.)
                 for i in 0..self.fighters.len() {
                     self.scream(fio, i);
+                }
+                // Over a network this is how every machine begins: who is
+                // there now, what each reads, and who lies dead.
+                if self.name_players(fio) || self.apart() {
+                    self.show_all(fio);
+                    for (_, f) in self.each().filter(|(_, f)| f.away.is_some()) {
+                        fio.command(&format!("deathcam none | | {}", f.id));
+                    }
                 }
                 // (Nor what plays.)
                 match self.phase {

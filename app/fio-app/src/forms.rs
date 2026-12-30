@@ -1990,7 +1990,7 @@ pub const GLOW: &[Field] = &[Field::Group {
         },
         // _make_slider(.., 300, 1000): above 100 the slider holds the value
         // itself.
-        Field::Slider { key: "glow_intensity", label: "Intensity", lo: 300, hi: 1000, scale: 1.0, default: 3.0, decimals: 2, tip: "" },
+        Field::Slider { key: "glow_intensity", label: "Intensity", lo: 300, hi: 1000, scale: 1.0, default: 3.0, decimals: 2, tip: "How brightly the brush itself shines: its colour, this many times.\nWith full lighting a brighter one also has a wider glow about it.\nIt lights up nothing else: tick Emissive for that." },
         Field::Check {
             key: "glow_off",
             label: "Glowing",

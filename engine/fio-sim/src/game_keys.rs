@@ -210,7 +210,7 @@ impl PlaySession {
                 continue;
             }
             let listed = GameKeys::read(self.game_keys(world)).keys;
-            let clicks = self.deathcam && place == 0;
+            let clicks = self.players[place].deathcam;
             self.players.act_as(place);
             let player = match self.players.acting_id() {
                 0 => fio_logic::PLAYER_TOKEN.to_string(),
