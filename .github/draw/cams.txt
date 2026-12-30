@@ -1,9 +1,6 @@
-CTF_A A1_lane_hanging -1100,60,-420,180,2
-CTF_A A2_close_hanging -1225,40,-470,136,8
-CTF_A A3_from_stairs_hanging -1540,70,-250,336,-6
-CTF_B B1_lane_rising -1100,60,-420,180,2
-CTF_B B2_close_rising -1225,40,-470,136,8
-CTF_B B3_from_stairs_rising -1540,70,-250,336,-6
-CTF_C C1_lane_floor_to_ceiling -1100,60,-420,180,2
-CTF_C C2_close_floor_to_ceiling -1225,40,-470,136,8
-CTF_C C3_from_stairs_floor_to_ceiling -1540,70,-250,336,-6
+CTF_Rise 1_from_the_lane -1080,60,-380,180,0
+CTF_Rise 2_from_the_north -1330,45,-640,107,-4
+CTF_Rise 3_from_the_south -1400,40,-60,-90,2
+CTF_Rise 4_from_the_stairs -1590,110,-340,-4,-14
+CTF_Rise 5_the_hole -1300,66,-440,144,-34
+CTF_Rise 6_corner_east -1235,150,-190,224,-26
