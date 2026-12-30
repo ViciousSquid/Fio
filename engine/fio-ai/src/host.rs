@@ -344,6 +344,10 @@ pub trait MonsterHost {
     fn began_with(&self, _monster: Handle, now: (i64, i64)) -> (i64, i64) {
         now
     }
+    /// How light it is `at` a place, 0 dark to 1 ([`crate::mindful`]).
+    fn light_at(&self, _world: &World, _grid: &fio_physics::SpatialGrid, _at: [f64; 3]) -> f64 {
+        1.0
+    }
     /// The nearest pickup within `range` of `at` that gives what is wanted
     /// (health, ammo), `clear` to get to, other than `not`.
     fn find_supply(
@@ -418,6 +422,8 @@ pub struct RecordingHost {
     pub projectile_sprites: Vec<(Handle, String)>,
     pub noise: NoiseLog,
     pub clock: f64,
+    /// How light it is, everywhere.
+    pub light: f64,
     /// `random` as seeded by the session (trace_play: 1234).
     pub rng: PyRandom,
     /// The pain/death cries queued at the player.
@@ -438,6 +444,7 @@ impl Default for RecordingHost {
             projectile_sprites: Vec::new(),
             noise: NoiseLog::default(),
             clock: 1000.0,
+            light: 1.0,
             rng: PyRandom::new(1234),
             player_sounds: Vec::new(),
             doors: Vec::new(),
@@ -481,6 +488,9 @@ impl RecordingHost {
 }
 
 impl MonsterHost for RecordingHost {
+    fn light_at(&self, _: &World, _: &fio_physics::SpatialGrid, _: [f64; 3]) -> f64 {
+        self.light
+    }
     fn fire_output(&mut self, _world: &mut World, source: Handle, output: &str) {
         self.events.push(MonsterEvent::Output {
             source,

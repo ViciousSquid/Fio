@@ -160,6 +160,9 @@ impl MonsterHost for Host<'_> {
     fn began_with(&self, monster: Handle, now: (i64, i64)) -> (i64, i64) {
         self.log.began(monster, now)
     }
+    fn light_at(&self, world: &World, grid: &SpatialGrid, at: [f64; 3]) -> f64 {
+        self.gameplay.state.how_light.at(world, grid, at)
+    }
     fn find_supply(
         &mut self,
         world: &World,

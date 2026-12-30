@@ -7,12 +7,8 @@
 use crate::lessons::{self, count, Items};
 use crate::settings::Skill;
 
-pub type P3 = [f64; 3];
+pub use fio_mind::{Last, KEEPS, P3};
 
-/// Ticks for which somebody seen a moment ago is not lost from view.
-pub const KEEPS: u32 = 60;
-/// After so many it no longer matters where somebody was.
-const FADES: u32 = 600;
 /// How often it has to have come across a pickup to know its time.
 const BY_HEART: u32 = 3;
 /// Minutes that are half of all there is to learn, of the game and of an
@@ -20,13 +16,6 @@ const BY_HEART: u32 = 3;
 const GAME: f32 = 60.0;
 const ARENA: f32 = 15.0;
 const VISIT: f32 = 2.0;
-
-/// Somebody was there then.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Last {
-    pub at: P3,
-    pub tick: u32,
-}
 
 /// A stretch of a flyer's fight, by one of [`lessons::WAYS`]: what it did to
 /// others in it, and they to it.
@@ -128,7 +117,7 @@ impl Mind {
     /// Whether a shot it fires now meets.
     pub fn hits(&self, tick: u32, skill: Skill, arena: &str) -> bool {
         let since = self.view.map_or(0, |v| tick.saturating_sub(v));
-        since >= self.reacts(arena) && self.luck < self.aim(skill)
+        fio_mind::meets(since, self.reacts(arena), self.luck, self.aim(skill))
     }
 
     /// It sees or hears `who`.
@@ -142,7 +131,7 @@ impl Mind {
     /// Where `who` was, if it noticed no longer than `ago` ticks back.
     pub fn where_was(&self, who: usize, tick: u32, ago: u32) -> Option<Last> {
         let last = (*self.last.get(who)?)?;
-        (tick.saturating_sub(last.tick) <= ago).then_some(last)
+        last.within(tick, ago).then_some(last)
     }
 
     /// Whether it wants to pay `who` back, 0 to 1.
@@ -162,9 +151,8 @@ impl Mind {
         tick: u32,
     ) -> Option<(usize, Last)> {
         let known = foes.filter_map(|(who, name)| {
-            let last = self.where_was(who, tick, FADES)?;
-            let ago = tick.saturating_sub(last.tick) as f32 / FADES as f32;
-            Some((self.grudge(who, name) + 0.5 * (1.0 - ago), who, last))
+            let last = self.where_was(who, tick, fio_mind::FADES)?;
+            Some((self.grudge(who, name) + 0.5 * last.means(tick), who, last))
         });
         let best = known.max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
         best.map(|(_, who, last)| (who, last))
@@ -173,7 +161,7 @@ impl Mind {
     /// It stands where it last knew somebody to be, and sees nobody there.
     pub fn forget_near(&mut self, at: P3, tick: u32, near: impl Fn(P3, P3) -> bool) {
         for last in &mut self.last {
-            let gone = |l: &Last| l.tick + KEEPS < tick && near(l.at, at);
+            let gone = |l: &Last| l.is_over(tick) && near(l.at, at);
             if last.as_ref().is_some_and(gone) {
                 *last = None;
             }
@@ -216,19 +204,7 @@ impl Mind {
         near: impl Fn(usize) -> bool,
         chance: f64,
     ) -> Option<usize> {
-        if let Some((spot, since)) = self.goes {
-            if !near(spot) && tick < since + 20 * KEEPS {
-                return Some(spot);
-            }
-            self.been[spot] = tick.max(1);
-        }
-        let mut all: Vec<usize> = (0..self.been.len()).filter(|&s| !near(s)).collect();
-        all.sort_by_key(|&s| (self.been[s], s));
-        let new = all.iter().filter(|&&s| self.been[s] == 0).count();
-        let some = new.max(all.len().div_ceil(3));
-        let spot = *all.get((chance * some as f64) as usize)?;
-        self.goes = Some((spot, tick));
-        Some(spot)
+        fio_mind::explore(&mut self.been, &mut self.goes, tick, near, chance)
     }
 }
 
