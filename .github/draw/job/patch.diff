@@ -1,0 +1,55 @@
+diff --git a/engine/fio-sim/tests/big_match.rs b/engine/fio-sim/tests/big_match.rs
+index 8d3003ac..97f3eeb9 100644
+--- a/engine/fio-sim/tests/big_match.rs
++++ b/engine/fio-sim/tests/big_match.rs
+@@ -24,6 +24,9 @@ const HALF: i32 = 12_000;
+ const APART: i32 = 600;
+ /// Ticks out, back, and out another way.
+ const LEG: u64 = 1500;
++/// Back is a longer way: what lies about is in it by then.
++const BACK: u64 = 2200;
++const ALL: u64 = 2 * LEG + BACK;
+ 
+ /// A floor full of pillars, loose props, lamps, pickups, lifts and sleepers,
+ /// with free lanes along both axes; six bots of two teams, in pairs: by the
+@@ -214,9 +217,9 @@ fn number(n: &mut u64) -> u64 {
+ fn does(place: usize, tick: u64, luck: &mut u64) -> SeatInput {
+     let mut input = PlayerInput::default();
+     let way = [1.0, -1.0][place % 2];
+-    match tick / LEG {
+-        0 => input.move_z = way,
+-        1 => input.move_z = -way,
++    match tick {
++        0..LEG => input.move_z = way,
++        _ if tick < LEG + BACK => input.move_z = -way,
+         _ => input.move_x = way,
+     }
+     let n = number(luck);
+@@ -259,7 +262,7 @@ fn a_match(round: u64) {
+     let mut alone = 0;
+     let (mut waits, mut told) = (0, 0);
+     let from: Vec<_> = (0..6).map(|n| all[0].w.things.pos[all[0].bot(n)]).collect();
+-    for tick in 0..3 * LEG {
++    for tick in 0..ALL {
+         if tick == LEG - 100 {
+             // Somebody comes: everybody has run what there was, and begins
+             // from the host's save.
+@@ -322,6 +325,9 @@ fn a_match(round: u64) {
+         }
+         one_world(&mut all, tick);
+         let d = apart(all[0].at(0), all[0].at(1));
++        if tick % 100 == 0 && std::env::var_os("FIO_WAY").is_some() {
++            println!("{tick}: {:.0?} {:.0?}", all[0].at(0), all[0].at(1));
++        }
+         farthest = farthest.max(d);
+         if tick > LEG {
+             nearest = nearest.min(d);
+@@ -357,7 +363,7 @@ fn a_match(round: u64) {
+         println!(
+             "round {round}: {farthest:.0} apart, then {nearest:.0}; of {t} things and {b} brushes at most {:?} live; away, waited for, lost: {away:?} ({waits} before); ms a tick {:?}",
+             m.live,
+-            all.iter().map(|m| (m.took * 1000.0 / (3 * LEG) as f64 * 100.0).round() / 100.0).collect::<Vec<_>>(),
++            all.iter().map(|m| (m.took * 1000.0 / ALL as f64 * 100.0).round() / 100.0).collect::<Vec<_>>(),
+         );
+     }
+ }

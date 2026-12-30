@@ -57,7 +57,7 @@ fn level(big: bool) -> Value {
             // (Some fall as soon as anybody is near.)
             let up = if n % 3 == 0 { 700 } else { 20 };
             things.push(format!(
-                r#"{{"type":"prop_physics","pos":[{tx},{up},{tz}],"properties":{{"id":"p{n}","name":"p{n}","physics_enabled":true,"gravity":true,"render_mode":"billboard","collision_size":[32,32,32],"mass":8{}}}}}"#,
+                r#"{{"type":"prop_physics","pos":[{tx},{up},{tz}],"properties":{{"id":"p{n}","name":"p{n}","model_path":"m.obj","no_collision":false,"physics_enabled":true,"gravity":true,"collision_size":[32,32,32],"mass":8{}}}}}"#,
                 if n % 7 == 0 { r#","explosive":true,"explosive_health":10,"explosion_damage":10,"explosion_radius":160.0,"debris":3"# } else { "" }
             ));
             let (tx, tz) = (x - 150, z + 150);
