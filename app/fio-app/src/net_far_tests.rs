@@ -74,7 +74,9 @@ fn recorded(tag: &str, arena: Option<&str>, minutes: f64) -> Vec<u8> {
         hands[0].plays(&mut a.app);
         hands[1].plays(&mut b.app);
         frame(&mut [&mut a, &mut b]);
-        assert!(Instant::now() < end && b.app.playing() && a.app.net.play.epoch == epoch);
+        let on = b.app.playing() && a.app.net.play.epoch == epoch;
+        assert!(on, "{}\n{}", b.app.ui.status, warnings(&a));
+        assert!(Instant::now() < end, "{} {}", ran(&a), ran(&b));
     }
     agree(&a, &b);
     let mut all = vec![digests_said(&digests(&a))];
@@ -177,8 +179,8 @@ fn a_match_from_another_system_is_the_same_match() {
 }
 
 /// Files by which the two programs know how far the other is.
-fn wait_for(file: &Path, mut meanwhile: impl FnMut()) -> Vec<u8> {
-    let end = Instant::now() + PATIENCE;
+fn wait_for(file: &Path, more: Duration, mut meanwhile: impl FnMut()) -> Vec<u8> {
+    let end = Instant::now() + PATIENCE + more;
     loop {
         if let Ok(bytes) = std::fs::read(file) {
             return bytes;
@@ -248,9 +250,9 @@ fn one_program_of_two() {
         assert_eq!(rows.iter().filter(|r| r.bot).count(), 6);
         leaves(&dir.join("host"), &digests_said(&digests(&d)));
         // (The guest is still in it.)
-        wait_for(&dir.join("guest"), || frame(&mut [&mut d]));
+        wait_for(&dir.join("guest"), Duration::ZERO, || frame(&mut [&mut d]));
     } else {
-        let port = wait_for(&dir.join("port"), || {
+        let port = wait_for(&dir.join("port"), Duration::ZERO, || {
             std::thread::sleep(Duration::from_millis(20))
         });
         let mut port: u16 = String::from_utf8(port).unwrap().parse().unwrap();
@@ -260,7 +262,8 @@ fn one_program_of_two() {
         }
         join(&mut d, port);
         let mut most = 0;
-        wait_for(&dir.join("host"), || {
+        let lasts = Duration::from_secs_f64(minutes * 90.0);
+        wait_for(&dir.join("host"), lasts, || {
             if d.app.playing() {
                 hand.plays(&mut d.app);
             }
