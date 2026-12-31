@@ -983,7 +983,11 @@ impl Multiplayer {
                     if let Some((floor, aloft)) = place {
                         let at = lower(floor, -PLAYER_UP);
                         taken.push((at, false));
-                        self.beside.push(Beside { at, team: side, aloft });
+                        self.beside.push(Beside {
+                            at,
+                            team: side,
+                            aloft,
+                        });
                         n += 1;
                     }
                     place.is_some()
@@ -3835,7 +3839,12 @@ impl Multiplayer {
         for [x, y, z] in &self.found {
             text += &format!("place\t{x}\t{y}\t{z}\n");
         }
-        for Beside { at: [x, y, z], team, aloft } in &self.beside {
+        for Beside {
+            at: [x, y, z],
+            team,
+            aloft,
+        } in &self.beside
+        {
             let team = team.map_or(-1, |t| t as i32);
             text += &format!("beside\t{x}\t{y}\t{z}\t{team}\t{}\n", u8::from(*aloft));
         }
