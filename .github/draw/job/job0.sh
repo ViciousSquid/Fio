@@ -1,3 +1,6 @@
-out=$1; cargo test --release -p fio-app --bin fio-app --no-run > "$out/build.txt" 2>&1 || { grep -E "error" -A14 "$out/build.txt" | head -80; exit 1; }
-bin="$CARGO_TARGET_DIR/$(grep -ao 'release/deps/fio_app-[0-9a-f]*' "$out/build.txt" | tail -1)"; [ -x "$bin" ] || bin=$(grep -ao '(.*fio_app-[0-9a-f]*)' "$out/build.txt" | tail -1 | tr -d '()'); uptime
-RUST_MIN_STACK=16777216 FILM_OUT="$out/pics" FILM_SECS=40 "$bin" --exact multiplayer_tests::pics_bigworld --ignored --nocapture > "$out/run.txt" 2>&1; grep -aE "^BW|panick|test result" -A1 "$out/run.txt" | head -60; uptime
+O="$1"; P=$PWD; F=$P/.github/draw/job/files; W="$RUNNER_TEMP/awk"; rm -rf "$W"; mkdir -p "$W"; date
+cargo test --release --no-run -p fio-app --bin fio-app > "$O/build.txt" 2>&1; tail -n 2 "$O/build.txt"; date
+A=$(grep -a Executable "$O/build.txt" | sed 's/.*(\(.*\))/\1/'); case "$A" in /*) ;; *) A="$P/$A";; esac; [ -x "$A" ] || A=$(ls -t "$CARGO_TARGET_DIR"/release/deps/fio_app-* | grep -v '\.' | head -1); echo "$A"
+play() { D="$W/play$1"; mkdir -p "$D/arena" "$D/tmp" "$D/rec"; [ -d $F/arena ] && cp -R $F/arena/ "$D/arena/"; mkdir -p "$D/arena/game/data"; [ "$3" = human ] && cp $F/match.txt "$D/arena/game/data/"
+  ( cd app/fio-app; env RUST_MIN_STACK=16777216 TMPDIR="$D/tmp" RAYON_NUM_THREADS=1 FIO_TRAIN=still FIO_TRAIN_WATCH=1 FIO_TRAIN_ARENAS="$D/arena" FIO_TRAIN_WHERE="CTF_Hexagon flags" FIO_TRAIN_SECONDS=${SECS:-900} FIO_TRAIN_SEED=$2 FIO_RECORD="$D/rec" "$A" --exact multiplayer_training::trains_the_bots --ignored --nocapture 2>&1 | grep -a "RECORDED\|panick\|assert\|FAILED" ); mkdir -p "$O/rec$1$3"; gzip "$D"/rec/*.txt; cp "$D"/rec/*.gz "$O/rec$1$3/"; }
+for i in 0 1 2 3; do play $i $((31+i)) human & done; for i in 4 5 6 7; do play $i $((31+i)) mixed & done; wait; date
