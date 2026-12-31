@@ -91,7 +91,44 @@ pub fn beside(
         })
     };
     let wide = flies.then(|| found(FLYERS)).flatten();
-    wide.or_else(|| found((ROOM, TALL)))
+    let on_floor = wide.or_else(|| found((ROOM, TALL)));
+    on_floor.or_else(|| {
+        flies
+            .then(|| in_the_air(from, middle, others, ray))
+            .flatten()
+    })
+}
+
+/// Where there is no floor to spare, as in a nest, one that flies begins in
+/// the free air over `from` or beside it: how high its feet are.
+fn in_the_air(
+    from: P3,
+    middle: f64,
+    others: &[(P3, bool)],
+    ray: &dyn Fn(P3, P3) -> Option<P3>,
+) -> Option<P3> {
+    let by = |p: P3, [x, y, z]: P3| [p[0] + x, p[1] + y, p[2] + z];
+    let (room, _) = FLYERS;
+    let body = by(from, [0.0, MIDDLE, 0.0]);
+    (0..BESIDES).find_map(|n| {
+        let (up, far) = ((n % 4) as f64 * TAKEN, (1 + n / 16) as f64 * 1.6 * TAKEN);
+        let turn = (n / 4) as f64 * std::f64::consts::FRAC_PI_2 + 0.1 + (n / 16) as f64 * 0.7;
+        let there = by(body, [far * turn.cos(), up, far * turn.sin()]);
+        let sides = [
+            [room, 0.0, 0.0],
+            [-room, 0.0, 0.0],
+            [0.0, room, 0.0],
+            [0.0, -room, 0.0],
+            [0.0, 0.0, room],
+            [0.0, 0.0, -room],
+        ];
+        let clear = ray(body, there).is_none()
+            && sides
+                .into_iter()
+                .all(|s| ray(there, by(there, s)).is_none());
+        let feet = by(there, [0.0, -MIDDLE, 0.0]);
+        (clear && !taken(by(feet, [0.0, middle, 0.0]), others)).then_some(feet)
+    })
 }
 
 /// So many places are tried beside a taken one: rings of eight.
