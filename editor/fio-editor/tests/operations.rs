@@ -3,7 +3,7 @@
 //! of editor/editor_state.py (checkpoint discipline, redo branch, cap).
 
 use fio_editor::history::UNDO_STEPS;
-use fio_editor::{default_registry, Arrow, Editor, ViewKind};
+use fio_editor::{default_registry, Arrow, Command, Editor, Mods, Tool, ViewKind};
 use fio_entities::EntityContext;
 use fio_json::Value;
 use fio_world::ObjectRef;
@@ -280,6 +280,85 @@ fn save_round_trips_through_the_loader() {
         "indent-4 map text"
     );
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A map is opened, one brush's top is dragged up, a light is moved, and it
+/// is saved: every other brush is in the file as it was, whatever its faces
+/// have, and so is all of the raised one but its shape.
+#[test]
+fn saving_leaves_the_brushes_nobody_touched() {
+    let brush = |id: &str, x: f64, texture: &str| {
+        let text = format!(
+            r#"{{"id": "{id}", "name": "{id}", "pos": [{x}, 0.0, 0.0], "size": [64.0, 128.0, 64.0],
+                "operation": "add", "brush_group": "g", "casts_shadows": false,
+                "colour": [0.9, 0.8, 0.7], "glow_color": [205, 72, 14], "glow_intensity": 0.9,
+                "textures": {{"north": "{texture}", "south": "{texture}", "east": "{texture}",
+                              "west": "{texture}", "top": "{texture}", "down": "{texture}"}}}}"#
+        );
+        let mut rec = fio_json::parse(&text).unwrap().as_object().unwrap().clone();
+        fio_geometry::box_to_geometry(&mut rec);
+        rec.retain(|k, _| !k.starts_with('_'));
+        rec
+    };
+    let mut brushes = vec![
+        brush("raised", 0.0, "Dev/512.jpg"),
+        brush("textured", 200.0, "Dev/512.jpg"),
+        brush("nodraw", 400.0, "tools/nodraw.jpg"),
+        brush("clip", 600.0, "tools/clip.jpg"),
+    ];
+    // As a file has it: the size to more digits than the planes give.
+    let size = Value::vec3([64.00000000001, 128.0, 63.99999999999]);
+    brushes[1].insert("size", size.clone());
+    brushes[2].insert("size", size);
+    let light = r#"[{"type": "light", "pos": [0, 300, 0], "properties": {"name": "lamp"}}]"#;
+    let mut doc = fio_json::Map::new();
+    doc.insert("version", Value::Int(5));
+    doc.insert("mass_unit", "kg".into());
+    let list = brushes.iter().cloned().map(Value::Object).collect();
+    doc.insert("brushes", Value::Array(list));
+    doc.insert("things", fio_json::parse(light).unwrap());
+    let mut ed = editor(&fio_json::dumps_compact(&Value::Object(doc)));
+
+    let before = ed.level_data();
+    let raised = ObjectRef::Brush(ed.world.brushes.handle(0));
+    let lamp = ObjectRef::Thing(ed.world.things.handle(0));
+    let mut drag = |on: ObjectRef, from: [f64; 2], to: [f64; 2]| {
+        let (view, tool, zoom) = (ViewKind::Front, Tool::Select, 1.0);
+        let mods = Mods::default();
+        ed.apply(&Command::Select(vec![on]));
+        ed.apply(&Command::Press2d {
+            view,
+            tool,
+            at: from,
+            mods,
+            zoom,
+        });
+        ed.apply(&Command::Move2d { at: to });
+        ed.apply(&Command::Release2d { mods, zoom });
+    };
+    drag(raised, [0.0, 64.0], [0.0, 192.0]);
+    drag(lamp, [0.0, 300.0], [128.0, 300.0]);
+
+    let dir = std::env::temp_dir().join(format!("fio-editor-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("m.json");
+    ed.save_as(&path).unwrap();
+    let saved = fio_json::parse_bytes(&std::fs::read(&path).unwrap()).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    let now = saved.get("brushes").and_then(Value::as_array).unwrap();
+    assert_eq!(now.len(), brushes.len());
+    for (was, now) in brushes.iter().zip(now).skip(1) {
+        assert_eq!(Some(was), now.as_object());
+    }
+    for (k, v) in brushes[0].iter() {
+        match k.as_str() {
+            "pos" => assert_eq!(now[0].get(k).unwrap().as_vec3(), Some([0.0, 64.0, 0.0])),
+            "size" => assert_eq!(now[0].get(k).unwrap().as_vec3(), Some([64.0, 256.0, 64.0])),
+            "geometry" => assert_ne!(now[0].get(k), Some(v)),
+            _ => assert_eq!(now[0].get(k), Some(v), "{k}"),
+        }
+    }
+    assert_ne!(before.get("things"), saved.get("things"), "the light moved");
 }
 
 /// Edit > Hide Selected (H) and Unhide All (Shift+H): one step each, the

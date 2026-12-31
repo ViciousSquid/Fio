@@ -485,12 +485,16 @@ fn look_words(brush: &Map, found: &mut Vec<String>) {
     }
 }
 
-fn clip_conflicts(brush: &Map) -> Vec<String> {
+/// What a clip or nodraw brush holds that it cannot be. Its colour is not
+/// among them unless `colour`: nothing shows it, and it is the brush's look
+/// again once a face is given a texture.
+fn clip_conflicts(brush: &Map, colour: bool) -> Vec<String> {
     let mut found = behaviour_words(brush);
     look_words(brush, &mut found);
-    if COLOUR_KEYS
-        .iter()
-        .any(|k| brush.get(k).is_some_and(|v| !v.is_null()))
+    if colour
+        && COLOUR_KEYS
+            .iter()
+            .any(|k| brush.get(k).is_some_and(|v| !v.is_null()))
     {
         found.push("colour".into());
     }
@@ -538,15 +542,36 @@ fn subtract_to_add(brush: &mut Map) {
     }
 }
 
-/// `make_clip(brush)`: a clip/nodraw brush made a plain solid brush.
+/// `make_clip(brush)`: a clip/nodraw brush made a plain solid brush, for the
+/// commands that make it one: its colour and glow settings go too. (A map
+/// that is opened keeps them: [`sanitise`].)
 pub fn make_clip(brush: &mut Map) -> Vec<String> {
-    let found = clip_conflicts(brush);
+    let found = clip_conflicts(brush, true);
     if found.is_empty() {
         return found;
     }
     strip_kinds(brush);
     clear_shader(brush);
     clear_colour(brush);
+    subtract_to_add(brush);
+    found
+}
+
+/// A clip/nodraw brush of a map that is opened: what it cannot be goes, its
+/// colour stays, and so do the settings of a shader it does not have. (Rust
+/// only: Python drops those as well, so that opening and saving a map lost
+/// the colour of every brush with nodraw on all its faces.)
+fn mend_clip(brush: &mut Map) -> Vec<String> {
+    let found = clip_conflicts(brush, false);
+    if found.is_empty() {
+        return found;
+    }
+    let mut looks = Vec::new();
+    look_words(brush, &mut looks);
+    strip_kinds(brush);
+    if !looks.is_empty() {
+        clear_shader(brush);
+    }
     subtract_to_add(brush);
     found
 }
@@ -571,7 +596,7 @@ pub fn conflicts(brush: &Map) -> Vec<String> {
         return curve_conflicts(brush);
     }
     if is_clip(brush) {
-        return clip_conflicts(brush);
+        return clip_conflicts(brush, false);
     }
     let mut found: Vec<String> = Vec::new();
     let shader_other = has_shader(brush) && !shader_is(brush, "Water") && !shader_is(brush, "Fog");
@@ -708,7 +733,7 @@ pub fn sanitise(brush: &mut Map) -> Vec<String> {
         return strip_from_curve(brush);
     }
     if is_clip(brush) {
-        return make_clip(brush);
+        return mend_clip(brush);
     }
     let main = [SECTION_FLAG, GRAVITY_FLAG, PHYSICS_FLAG, "is_trigger"];
     if !main.iter().any(|k| truthy(brush, k)) {
