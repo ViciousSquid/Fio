@@ -443,6 +443,9 @@ pub struct Effects {
     editor_start: Option<std::time::Instant>,
 }
 
+/// How many who arrive at a time give light.
+const ARRIVAL_LIGHTS: usize = 3;
+
 /// How far from the eye a haze is drawn.
 pub(crate) const HAZE_REACH: f64 = fio_sim::effect_render::HAZE_DISTANCE;
 
@@ -453,6 +456,27 @@ impl Effects {
         match slots {
             Some(s) => self.changes.extend_from_slice(s),
             None => self.full = true,
+        }
+    }
+
+    /// What the next map begins with. The pass keeps the animations it has
+    /// uploaded by their place in the list, so the list goes on (or a torch
+    /// shows whatever stood in its place before), and so do the versions.
+    pub fn next_map(self) -> Effects {
+        Effects {
+            anim_ids: (self.anim_ids.into_iter())
+                .filter(|(_, id)| id.is_some())
+                .collect(),
+            anims: self.anims,
+            fires_version: self.fires_version + 1,
+            explosions_version: self.explosions_version + 1,
+            particles_version: self.particles_version + 1,
+            hazes_version: self.hazes_version + 1,
+            decals_version: self.decals_version + 1,
+            drops_version: self.drops_version + 1,
+            lights_version: self.lights_version + 1,
+            lamps_version: self.lamps_version + 1,
+            ..Default::default()
         }
     }
 
@@ -495,6 +519,28 @@ impl Effects {
                 self.anims.len() - 1
             });
         self.anim_ids.insert(path.to_string(), id);
+        id
+    }
+
+    /// The pictures of an arrival in the colour `tint`.
+    fn arrival_anim(
+        &mut self,
+        tint: [u8; 3],
+        textures: &mut Option<&mut crate::textures::Textures>,
+    ) -> Option<usize> {
+        let [r, g, b] = tint;
+        let name = format!("{}#{r:02x}{g:02x}{b:02x}", crate::arrival::SHEET);
+        if let Some(&id) = self.anim_ids.get(&name) {
+            return id;
+        }
+        let bytes = textures
+            .as_mut()
+            .and_then(|t| t.asset_bytes(crate::arrival::SHEET));
+        let id = bytes.and_then(|b| crate::arrival::anim(&b, tint)).map(|a| {
+            self.anims.push(a);
+            self.anims.len() - 1
+        });
+        self.anim_ids.insert(name, id);
         id
     }
 
@@ -544,6 +590,7 @@ impl Effects {
             && self.particles.is_empty()
             && self.fires.is_empty()
             && self.hazes.is_empty()
+            && session.is_none_or(|s| s.gunfire.arrivals.is_empty())
         {
             self.sync_drops(session, now);
             self.animating = !self.drops.is_empty() || trails;
@@ -557,7 +604,7 @@ impl Effects {
         fio_prof::tally::rows(self.table.rows.len());
         self.table.advance(now, play);
         self.time = self.table.shader_time(now);
-        self.sync_lights(world);
+        self.sync_lights(session, eye, now);
 
         let camera = Some((eye[0], eye[2]));
         let key = (
@@ -596,24 +643,27 @@ impl Effects {
                 .and_then(|t| t.asset_bytes(EXPLOSION_SHEET))
                 .and_then(|b| decode_image(&b));
         }
-        self.sync_fires(eye, now, &mut textures);
+        let come = self.sync_fires(session, eye, now, &mut textures);
         self.sync_scorches(session, now, &mut textures);
         self.sync_drops(session, now);
         self.animating = any_alive
             || self.played.is_some()
             || !self.particles.is_empty()
             || !self.drops.is_empty()
+            || come
             || trails;
     }
 
     /// The fire billboards (`draw_fire_effects_instanced`): every live
     /// FIRE, ORB and CUSTOM, its animation's frame at `now`, back to front.
+    /// Whether anybody is just arriving (`arrival.rs`).
     fn sync_fires(
         &mut self,
+        session: Option<&PlaySession>,
         eye: [f64; 3],
         now: f64,
         textures: &mut Option<&mut crate::textures::Textures>,
-    ) {
+    ) -> bool {
         let mut drawn: Vec<(f64, usize, FireInstance)> = Vec::new();
         fio_prof::tally::rows(self.table.rows.len());
         for i in 0..self.table.rows.len() {
@@ -657,6 +707,22 @@ impl Effects {
             let (dx, dz) = (pos[0] as f64 - eye[0], pos[2] as f64 - eye[2]);
             drawn.push((-(dx * dx + dz * dz), a, FireInstance { pos, size, frame }));
         }
+        let mut come = false;
+        let arrivals = session.map_or(&[][..], |s| &s.gunfire.arrivals[..]);
+        for a in arrivals {
+            let mut pieces = Vec::new();
+            crate::arrival::pieces(a, now, eye, &mut pieces);
+            if pieces.is_empty() {
+                continue;
+            }
+            come = true;
+            let Some(id) = self.arrival_anim(a.tint, textures) else {
+                continue;
+            };
+            let (dx, dz) = (a.at[0] - eye[0], a.at[2] - eye[2]);
+            let far = -(dx * dx + dz * dz);
+            drawn.extend(pieces.into_iter().map(|p| (far, id, p)));
+        }
         drawn.sort_by(|a, b| a.0.total_cmp(&b.0));
         let fires: Vec<FireInstance> = drawn.iter().map(|d| d.2).collect();
         let mut runs: Vec<(usize, u32, u32)> = Vec::new();
@@ -671,11 +737,12 @@ impl Effects {
             self.fire_runs = runs;
             self.fires_version += 1;
         }
+        come
     }
 
     /// The Effects' lights (the entity table's Effect light rows), and the
     /// lamps Advanced's exposure counts.
-    fn sync_lights(&mut self, world: &World) {
+    fn sync_lights(&mut self, session: Option<&PlaySession>, eye: [f64; 3], now: f64) {
         fio_prof::tally::rows(2 * self.table.rows.len());
         let mut lights: Vec<(u32, [f32; 16])> = self
             .table
@@ -684,11 +751,22 @@ impl Effects {
             .filter_map(|r| r.light_row().map(|l| (r.thing.slot, l)))
             .collect();
         lights.sort_by_key(|l| l.0);
+        // Whoever arrives lights up what is near them: of many the nearest.
+        let arrivals = session.map_or(&[][..], |s| &s.gunfire.arrivals[..]);
+        let mut near: Vec<(f64, [f32; 16])> = arrivals
+            .iter()
+            .filter_map(|a| {
+                let far = |k: usize| (a.at[k] - eye[k]).powi(2);
+                Some((far(0) + far(1) + far(2), crate::arrival::light(a, now)?))
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let rows = near.iter().take(ARRIVAL_LIGHTS).enumerate();
+        lights.extend(rows.map(|(n, l)| (u32::MAX - ARRIVAL_LIGHTS as u32 + n as u32, l.1)));
         if lights != self.lights {
             self.lights = lights;
             self.lights_version += 1;
         }
-        let _ = world;
         // `_env_lamps`: kept while the number of lamps and their reach
         // (rounded to a tenth) stand.
         let radius: f64 = self
@@ -917,6 +995,29 @@ fn py_max0(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A torch burnt with another map's flames: the numbers of the pictures
+    /// began again with each map, and those uploaded stayed.
+    #[test]
+    fn an_animation_keeps_its_place_on_the_next_map() {
+        let mut fx = Effects::default();
+        for (n, path) in ["a.gif", "b.gif"].iter().enumerate() {
+            fx.anims.push(Anim {
+                size: (1, 1),
+                frames: vec![vec![n as u8; 4]],
+                cumulative: vec![0.1],
+                held: fio_sim::pictures::hold(4).unwrap().into(),
+            });
+            fx.anim_ids.insert(path.to_string(), Some(n));
+        }
+        fx.anim_ids.insert("missing.gif".into(), None);
+        fx.fires_version = 7;
+        let mut next = fx.next_map();
+        assert_eq!(next.anim("b.gif", &mut None), Some(1));
+        assert_eq!(next.anims[1].frames[0], [1; 4]);
+        assert!(!next.anim_ids.contains_key("missing.gif"));
+        assert_eq!(next.fires_version, 8);
+    }
 
     /// Carried a quarter round: its middle goes round the brush's, and its
     /// sides turn with it.

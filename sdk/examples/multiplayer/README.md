@@ -7,7 +7,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 |---|---|
 | `maps/crossfire.json` | Small, with a flag at each end |
 | `maps/CTF_Fortress.json` | Two nests in space with a turning ring planet between them, a flag in each, for flyers |
-| `maps/kit.json` | What the game needs in a map of the player's own: the screens, the LogicStates and eight bots. No rooms |
+| `maps/kit.json` | What the game needs in a map of the player's own: the screens, the LogicStates and twelve bots. No rooms |
 | `maps/*.jpg` | Their pictures, for the menu: a picture beside the map, by its name |
 | `navigation/*.json` | The ways round them (**Tools > Navigation**) |
 | `game/data/match.txt` | What a match is like until the menu says otherwise |
@@ -89,7 +89,7 @@ All of them, with the numbers, are in [RULES.md](RULES.md).
 * A picture beside the map is its picture in the menu: `maps/<name>.png`.
 * The teams are Orange and Avocado, Fio's own colours: `#be4812` and `#a4ac48`, `TEAMS` in `src/lib.rs`. Maps and saved games call them
   `red` and `blue`; `orange` and `avocado` work as well.
-* Capture the Flag needs the props `Red flag` and `Blue flag` (or `Orange flag` and `Avocado flag`); without them it is a Team Deathmatch.
+* Capture the Flag needs the props `Red flag` and `Blue flag` (or `Orange flag` and `Avocado flag` or `Green flag`); without them it is a Team Deathmatch.
 * The console does the same: `map MonsterTest with kit`.
 
 If the screens of the arenas change, change them in `maps/kit.json` as well.
@@ -104,10 +104,11 @@ kit     kit
 rules   match.txt
 always  menu no
 choice  mode Match: free Deathmatch, teams Team Deathmatch, flags Capture the Flag, flying Flying Deathmatch, flying_flags Flying CTF
-number  bots Bots: 0 to 8, 7
+number  bots Bots: 0 to 12, 7
 named   DM_: mode free
 named   CTF_: mode flags
 named   CTF_Fortress: mode flying_flags
+place   {"label": "Orange spawn", "type": "PlayerStart", "properties": {"team": "red"}}
 ```
 
 | Line | What it says |
@@ -118,6 +119,7 @@ named   CTF_Fortress: mode flying_flags
 | `choice` | A rule, its name in the editor, and after the colon what it can be: a word and its name each. The first is the usual one |
 | `number` | A rule, its name, from where to where it goes, and the usual number |
 | `named` | How a map's name begins, and what is usual there. Such a map is played with this game without any setting. The longest beginning counts |
+| `place` | A row of the game's own menu (called as the package is) in the right-click menu of the 2D views, on a map that is played with it: a thing that is ready to use when it is placed. `label` is the row. `type` is `prop_physics`, `Prop` or `PlayerStart`. `name` is what one is named (else as the row), `properties` what it has. Of the names in `only` a map has one: where it is there, it is selected and no other is placed |
 
 * Up to 8 of `choice` and `number` together. A line that says nothing is told in the console.
 * Fio puts the kit into the map as it is in the editor, as the console's `map <name> with kit` does with a file. A map that has all the kit's LogicStates by
@@ -128,7 +130,7 @@ named   CTF_Fortress: mode flying_flags
 
 A map with a primary Player Start, as many Player Starts as you like (**Team** makes one Orange's or Avocado's own: in a game with teams each side comes
 back at its own, at one of **Anyone** only when somebody stands on all of those, and never at the other side's unless it has none),
-Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Feed`, `Status`,
+Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Status`,
 `Board` and `Menu`, and the LogicStates `Match`, `Red knows` and `Blue knows`), navigation, a line in `game/data/arenas.txt`, and if you like a picture for the menu beside it (`maps/<name>.png`, 1600 by 900). With props called
 `Orange flag` and `Avocado flag` it can be played for the flags: a Prop drawn as a sprite, 90 by 90, with
 `assets/sprites/multiplayer/orange_flag_coin.png` (`avocado_flag_coin.png`) and the property `coin`, the colour of its edge (`[245, 232, 197]`).

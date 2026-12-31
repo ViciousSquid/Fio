@@ -189,8 +189,13 @@ pub fn lifts(n: usize) -> World {
 /// Big World's settings, each past the last. (The copies' wires go to the
 /// first.)
 pub fn office(copies: usize) -> World {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../maps/Office_1970s.json");
+    with_copies("Office_1970s", copies)
+}
+
+/// The map of that name, and `copies` more of it 30,000 apart, at rest.
+pub fn with_copies(map: &str, copies: usize) -> World {
+    let maps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../maps");
+    let path = maps.join(format!("{map}.json"));
     let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&path).unwrap()).unwrap();
     let doc = doc.as_object().unwrap();
     let renamed = |m: &mut Map, k: usize| {

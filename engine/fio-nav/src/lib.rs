@@ -24,6 +24,7 @@
 //! * [`suggest`]: what the editor points at, and what its buttons do;
 //! * [`record`]: nodes left behind by walking.
 
+pub mod apart;
 pub mod body;
 pub mod doc;
 pub mod file;

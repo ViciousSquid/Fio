@@ -198,7 +198,7 @@ fn a_match_is_played_on_the_unsaved_map_and_the_editor_comes_back_as_it_was() {
     assert_eq!(a.world_name(), "DM_Tower.json with kit");
     assert_eq!(a.ed.path, None, "nothing is saved over it");
     // The light is there: only the kit is more, but for its Player Start.
-    let kit = 11;
+    let kit = 15;
     assert_eq!(a.ed.world.things.len(), things + kit);
 
     // Saved there, on to an arena, back by its name, and loaded.
@@ -494,5 +494,98 @@ fn the_form_offers_what_the_packages_say() {
     // It says when the game is not there, and lets it be.
     f.said = "Arena Wars; mode free".into();
     assert!(f.shows("Arena Wars (not in the packages folder)") && f.said.starts_with("Arena Wars"));
+    std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+}
+
+/// Multiplayer's own menu in the 2D views comes from its package, on a map that
+/// is played in it: flags and spawns, with pictures that are there. (Nothing of
+/// it is in Fio.)
+#[test]
+fn the_package_brings_its_own_menu() {
+    let _one = one_package();
+    let root = fio(
+        "play-menu",
+        &[
+            ("DM_Tower", "Simple_Map_Test"),
+            ("Plain", "Simple_Map_Test"),
+        ],
+        &[],
+    );
+    let mut a = open(&root, "Plain");
+    a.see_own_match();
+    assert!(a.own_match.shown.is_none(), "no menu of a game's here");
+    let mut a = open(&root, "DM_Tower");
+    a.see_own_match();
+    let game = a.own_match.shown.as_ref().unwrap().offer.clone();
+    let rows: Vec<_> = game.places.iter().map(|p| p.label.as_str()).collect();
+    let all = ["Orange Flag", "Green Flag", "Orange spawn", "Green spawn"];
+    assert_eq!(
+        (game.title().as_str(), &rows[..]),
+        ("Multiplayer", &all[..])
+    );
+    for what in game.places.iter().cloned() {
+        a.edit_now(Command::PlaceReady {
+            what: Box::new(what),
+            view: fio_editor::ViewKind::Top,
+            at: [0.0, 0.0],
+            under: 1000.0,
+        });
+        a.sim_home();
+    }
+    let things = &a.ed.world.things;
+    for name in all.map(|n| n.replace("Flag", "flag")) {
+        assert_eq!(things.named(&name).len(), 1, "{name}");
+    }
+    let flag = &things.props[things.named("Green flag")[0]];
+    let picture = flag.get("sprite_path").and_then(Value::as_str).unwrap();
+    let game = "../../sdk/examples/multiplayer";
+    let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(game)
+        .join(picture);
+    assert!(picture.is_file(), "{picture:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Whoever begins to play is heard once, in Fio alone and in a match; there
+/// it is the match that says when, and in which colour.
+#[test]
+fn the_first_player_is_heard_to_arrive_once() {
+    let _one = one_package();
+    let maps = [
+        ("Tower", "Simple_Map_Test"),
+        ("CTF_Tower", "Simple_Map_Test"),
+    ];
+    let root = fio("play-heard", &maps, &[]);
+    for (map, team) in [("Tower", false), ("CTF_Tower", true)] {
+        let mut a = open(&root, map);
+        if !team {
+            a.toggle_play();
+        } else {
+            plays(&mut a);
+        }
+        let (mut heard, mut came) = (Vec::new(), Vec::new());
+        for _ in 0..60 {
+            run(&mut a, 1);
+            let s = a.session.as_mut().unwrap();
+            s.drain_sounds(&mut heard);
+            let me = fio_sim::combat::Comer::Player(s.players[0].id);
+            let of_me = s.gunfire.arrivals.iter().filter(|x| x.who == me);
+            came.extend(of_me.map(|x| (x.at, x.tint)));
+        }
+        let at = came[0].0;
+        came.dedup();
+        assert_eq!(came.len(), 1, "{map}: {came:?}");
+        let mine = |r: &&fio_sim::sounds::SoundRequest| match r {
+            fio_sim::sounds::SoundRequest::Play(p) => {
+                let near = |q: [f64; 3]| (q[0] - at[0]).abs() < 2.0 && (q[2] - at[2]).abs() < 2.0;
+                p.file.ends_with("spawn.mp3") && p.position.is_some_and(near)
+            }
+            _ => false,
+        };
+        assert_eq!(heard.iter().filter(mine).count(), 1, "{map}: {heard:?}");
+        let colours = [[255, 125, 8], [164, 172, 72]];
+        assert_eq!(colours.contains(&came[0].1), team, "{map}: {came:?}");
+        a.toggle_play();
+    }
     std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
 }

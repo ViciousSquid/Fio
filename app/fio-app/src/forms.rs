@@ -2154,6 +2154,7 @@ pub const MONSTER_AI: &[Field] = &[
     Field::Navigation,
     Field::When { cond: Cond::Is("monster_type", "flying", "human"), fields: &[Field::Spin { key: "keeps_off", label: "Keeps off", min: 0.0, max: 1000.0, step: 25.0, decimals: 0, suffix: " units", default: 0.0, store: Store::Int, tip: "How far from its enemy it stays while it shoots.\n0: it comes as near as it can, and bites. 250: it hovers\nthere and spits, and backs away from whoever comes nearer.\nIt still bites whoever touches it." }, Field::Spin { key: "leads", label: "Aims ahead", min: 0.0, max: 100.0, step: 5.0, decimals: 0, suffix: " %", default: 0.0, store: Store::Int, tip: "Its ball takes a while to get there. 0: it aims at where its\nenemy is. 100: at where they will be by then, if they go on\nas they do. 50: half way between." }] },
     Field::Spin { key: "strays", label: "Strays from its route", min: 0.0, max: 100.0, step: 5.0, decimals: 0, suffix: " %", default: 0.0, store: Store::Int, tip: "In a map with navigation: how much it wanders off its route.\n0: it follows it exactly. 50: about half the time it goes a way\nof its own, and comes back to the route when it is lost or stuck." },
+    Field::Spin { key: "detours", label: "Longer ways", min: 0.0, max: 100.0, step: 5.0, decimals: 0, suffix: " %", default: 0.0, store: Store::Int, tip: "In a map with navigation: how much longer than the shortest\na way may be that it takes on a long trip.\n0: it always goes the shortest. 40: where there are really\ndifferent ways at most 40 % longer, it takes one or another,\nthe shorter ones more often, and keeps to it until it is there." },
     Field::Pairs(&[
         Field::Check { key: "moves_props", label: "Clears its way", default: false, invert: false, tip: "In a map with navigation: something that stands in its way it\nsteps round, or picks up and throws aside. What nobody can lift it\ngoes another way round. It only knows of what it has walked into.\nExample: chairs somebody has piled up in a corridor." },
         Field::Check { key: "calls_lifts", label: "Calls lifts", default: false, invert: false, tip: "In a map with navigation: it presses the buttons of a lift as a\nplayer does. For example, it calls the lift to its floor, steps in,\npresses 3, and gets off there. Off: it only rides lifts that come\nby themselves." },
@@ -3180,7 +3181,7 @@ pub const PLAYER_START: &[Field] = &[
         items: &[("any", "Anyone"), ("red", "Orange"), ("blue", "Avocado")],
         default: "any",
         tip: "Whose place this is in a game with teams: the Orange team comes back only at Orange ones, the Avocado team \
-              only at Avocado ones. The person on the stand has the team's colour.\n\
+              only at Avocado ones. The person on the stand has the team's colour, and so has the spawn effect, always.\n\
               Without teams everybody uses all of them.\n\
               Example: four Orange ones round the orange flag, four Avocado ones round the avocado flag.",
     },
@@ -3190,6 +3191,27 @@ pub const PLAYER_START: &[Field] = &[
         items: &[("none", "None"), ("gun1", "Pistol"), ("gun2", "Shotgun"), ("gun3", "Rocket Launcher")],
         default: "none",
         tip: "The weapon the player is given, with its ammunition, on spawning at this PlayerStart.",
+    },
+    // (A team's own has the effect always, in the team's colour.)
+    Field::When {
+        cond: Cond::Is(fio_sim::entity_rows::START_TEAM, "any", "any"),
+        fields: &[
+            Field::Check {
+                key: fio_sim::entity_rows::SPAWN_EFFECT,
+                label: "Spawn effect",
+                default: true,
+                invert: false,
+                tip: "Whoever begins here fades in, while rings of light and fire rise round them.",
+            },
+            Field::When {
+                cond: Cond::On(fio_sim::entity_rows::SPAWN_EFFECT, true),
+                fields: &[Field::Rgb255 {
+                    key: fio_sim::entity_rows::SPAWN_COLOUR,
+                    label: "Effect colour",
+                    default: [255, 255, 255],
+                }],
+            },
+        ],
     },
     // Only on the primary start (settled: the one with `primary` set).
     Field::When { cond: Cond::On("primary", false), fields: &[Field::PlayWith] },

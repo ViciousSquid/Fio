@@ -1996,6 +1996,22 @@ impl Editor {
             self.set_selection([only]);
             return Err(EditorError::OnlyOne);
         }
+        self.place_with(class, view, at, class, &Map::new(), 0.0, None)
+    }
+
+    /// The same, with `props` over the class's own; `called` in the undo
+    /// step's name. In the Top view it stands on `floor`, or floats that far
+    /// over it.
+    pub(crate) fn place_with(
+        &mut self,
+        class: &str,
+        view: ViewKind,
+        at: [f64; 2],
+        called: &str,
+        props: &Map,
+        floor: f64,
+        floats: Option<f64>,
+    ) -> Result<Handle, EditorError> {
         let (i1, i2) = view.axes();
         let mut pos = vec![Value::Int(0), Value::Int(40), Value::Int(0)];
         pos[i1] = Value::Float(at[0]);
@@ -2005,7 +2021,7 @@ impl Editor {
         }
         let feet_from = |pos: &Vec<Value>| {
             if view == ViewKind::Top {
-                0.0
+                floor
             } else {
                 float(&pos[1]).unwrap_or(0.0)
             }
@@ -2019,6 +2035,11 @@ impl Editor {
                 &self.world.brushes.records,
             );
             pos[1] = Value::Float(feet + PLAYER_HULL_SIZE[1] / 2.0);
+        }
+        if let Some(over) = floats.filter(|_| view == ViewKind::Top) {
+            let [x, z] = [&pos[0], &pos[2]].map(|v| float(v).unwrap());
+            let floor = placement::standing_feet(x, z, floor, over, &self.world.brushes.records);
+            pos[1] = Value::Float(floor + over);
         }
         let pos_v = Value::Array(pos.clone());
         let mut thing = self
@@ -2062,6 +2083,9 @@ impl Editor {
             }
             _ => {}
         }
+        for (k, v) in props.iter() {
+            thing.set_property(k, v.clone());
+        }
         let Value::Object(mut rec) = thing.to_dict() else {
             return Err(EditorError::Entity("to_dict".into()));
         };
@@ -2087,7 +2111,7 @@ impl Editor {
                 rec.insert("pos", Value::vec3(moved));
             }
         }
-        self.begin(&format!("Add {class}"));
+        self.begin(&format!("Add {called}"));
         let row = self.world.things.len();
         let h = self.insert_thing(row, rec);
         self.set_selection([ObjectRef::Thing(h)]);

@@ -33,6 +33,8 @@ use crate::gravity::{up_index, STEP};
 const LOOK: f64 = 20.0;
 /// The player's normal is measured this far each way.
 const PROBE: f64 = 1.0;
+/// A walker is carried over a slit this wide.
+const SLIT: f64 = 16.0;
 /// Going along a slope, not up it: this much rise for its run.
 const LEVEL: f64 = 0.05;
 /// This near the surface it stands on it.
@@ -80,6 +82,28 @@ pub(crate) fn ground_under(
     start_y: f64,
 ) -> (Option<f64>, bool) {
     ground(grid, grid.raycast_down(x, z, start_y, PASS_MONSTERS), x, z)
+}
+
+/// The ground of one with its feet at `foot`, given the one under its middle:
+/// where that is the bottom of a slit far narrower than it is, the brushes on
+/// both sides of the slit carry it. (Asked only of who would fall.)
+pub(crate) fn over_slit(grid: &SpatialGrid, x: f64, z: f64, foot: f64, ground: f64) -> f64 {
+    if !(foot - ground > STEP) {
+        return ground;
+    }
+    // (It may be nearer to one side than to the other.)
+    let side = |dx: f64, dz: f64| {
+        [SLIT / 2.0, SLIT].into_iter().find_map(|far| {
+            let (x, z) = (x + dx * far, z + dz * far);
+            let top = grid.raycast_down(x, z, foot + 1.0, PASS_MONSTERS);
+            top.filter(|top| *top > ground + STEP)
+        })
+    };
+    let (a, b) = (1.0, std::f64::consts::FRAC_1_SQRT_2);
+    [(a, 0.0), (0.0, a), (b, b), (b, -b)]
+        .into_iter()
+        .filter_map(|(dx, dz)| Some(side(dx, dz)?.max(side(-dx, -dz)?)))
+        .fold(ground, f64::max)
 }
 
 /// The floor under a flyer with its middle at `y`, which it may have sunk into

@@ -679,9 +679,13 @@ fn has_the_game(d: &Desk) {
 
 /// Two of them, the first with the Multiplayer that comes with Fio open.
 fn two_with_the_game(tag: &str, through: impl Fn(u16) -> u16) -> (Desk, Desk) {
+    two_with(tag, through, has_the_game)
+}
+
+fn two_with(tag: &str, through: impl Fn(u16) -> u16, has: impl Fn(&Desk)) -> (Desk, Desk) {
     let hall = hall();
     let (mut a, mut b) = two(tag, &[("Hall", &hall)], through);
-    [&a, &b].into_iter().for_each(has_the_game);
+    [&a, &b].into_iter().for_each(has);
     a.app
         .play_package(&a.root.join("packages/Multiplayer.fiopak"));
     until("the package is open", &mut [&mut a, &mut b], |d| {
@@ -768,7 +772,7 @@ fn the_match_begins(all: &mut [&mut Desk], arena: Option<&str>, bots: usize) -> 
             .expect(arena);
         clicks(all, &format!("Arena{at}"), 0.5);
     }
-    clicks(all, "Bots", 0.02 + 0.96 * bots as f64 / 8.0);
+    clicks(all, "Bots", 0.02 + 0.96 * bots as f64 / 12.0);
     // The hardest.
     let hardest = (1..=5).rev().find(|n| {
         crate::example_game_tests::on_screen(&mut all[0].app, "Menu", &format!("Skill{n}"))
@@ -796,7 +800,19 @@ fn a_match_with_bots(
     way: impl Fn(u16) -> u16,
 ) {
     let _one = crate::files_tests::one_package();
-    let (mut a, mut b) = two_with_the_game(tag, way);
+    let two = two_with_the_game(tag, way);
+    the_two_play(tag, two, arena, bots, minutes, |_, _| ());
+}
+
+/// That match on the two, with a look at them after every frame.
+fn the_two_play(
+    tag: &str,
+    (mut a, mut b): (Desk, Desk),
+    arena: Option<&str>,
+    bots: usize,
+    minutes: f64,
+    mut look: impl FnMut(&mut Desk, &mut Desk),
+) {
     let epoch = the_match_begins(&mut [&mut a, &mut b], arena, bots);
     let mut hands = [Hand(31), Hand(97)];
     let (began, from) = (Instant::now(), ran(&a));
@@ -805,6 +821,7 @@ fn a_match_with_bots(
         hands[0].plays(&mut a.app);
         hands[1].plays(&mut b.app);
         frame(&mut [&mut a, &mut b]);
+        look(&mut a, &mut b);
         if !b.app.playing() || a.app.net.play.epoch != epoch {
             panic!("{}\n{}", b.app.ui.status, warnings(&a));
         }
@@ -940,6 +957,79 @@ fn one_moment(a: &mut Desk, b: &mut Desk) {
     let apart = fio_sim::together::differs(&of(a), &of(b));
     assert_eq!(apart, Vec::<&str>::new(), "at tick {}", at(a));
     assert_eq!(fighters(a), fighters(b));
+}
+
+/// The Multiplayer that comes with Fio, one arena of it made a Big World
+/// that is live only so far round everybody.
+fn with_a_big_world(arena: &str, radius: f64) -> Vec<u8> {
+    use fio_format::fiopak::FioPackage;
+    use fio_format::package::{write_package, MapSource, PackagedMap};
+    let shipped = fio_sim::assets::default_project_root().join("packages/Multiplayer.fiopak");
+    let mut from = FioPackage::open(&shipped).unwrap();
+    let mut doc = from.load_map(arena).unwrap();
+    let Some(Value::Array(things)) = doc.get_mut("things") else {
+        panic!("{arena} has things")
+    };
+    let settings = format!(
+        r#"{{"type":"bigworldsettings","pos":[0,0,0],"properties":{{"type":"bigworldsettings","name":"Big","id":"big-world-of-the-test","enabled":true,"disk_streaming":true,"activation_radius":{radius:?},"deactivation_radius":{:?}}}}}"#,
+        radius + 128.0
+    );
+    things.push(fio_json::parse(&settings).unwrap());
+    let map = PackagedMap {
+        archive_path: arena.to_string(),
+        source: MapSource::Json {
+            doc: Value::Object(doc),
+            minified: true,
+        },
+        paint: None,
+    };
+    let rest: BTreeMap<String, Vec<u8>> = from
+        .namelist()
+        .into_iter()
+        .filter(|n| n != "metadata.json" && n != arena && !n.ends_with('/'))
+        .map(|n| (n.clone(), from.read_raw(&n).unwrap().unwrap()))
+        .collect();
+    write_package(Vec::new(), from.metadata(), &[map], &BTreeMap::new(), &rest).unwrap()
+}
+
+/// The world is live round each of them and each bot, on both machines alike,
+/// each draws its own part of that, and the rest is on each one's disk.
+#[test]
+fn a_big_world_with_bots_is_one_match() {
+    let _one = crate::files_tests::one_package();
+    // (One file, for both.)
+    let game = with_a_big_world("maps/CTF_Tunnel.json", 1024.0);
+    let has = |d: &Desk| {
+        std::fs::create_dir_all(d.root.join("packages")).unwrap();
+        std::fs::write(d.root.join("packages/Multiplayer.fiopak"), &game).unwrap();
+    };
+    let two = two_with("play-big", |p| p, has);
+    // On each machine: the most that was parked, that was live for the
+    // others alone, and that was on the disk; and looks at them.
+    let mut most = [[0; 3]; 2];
+    let mut looks = 0;
+    the_two_play("play-big", two, Some("CTF TUNNEL"), 6, 1.0, |a, b| {
+        looks += 1;
+        if looks % 20 != 0 {
+            return;
+        }
+        for (d, most) in [a, b].into_iter().zip(&mut most) {
+            d.app.sync_scene();
+            let w = &d.app.ed.world;
+            let s = d.app.session.as_ref().unwrap();
+            let parked = (0..w.brushes.len()).filter(|&r| w.brushes.is_parked(r));
+            let now = [
+                parked.count(),
+                d.app.scene.bubble.out().0.len(),
+                s.paging(w).expect("on the disk").away,
+            ];
+            for (most, now) in most.iter_mut().zip(now) {
+                *most = now.max(*most);
+            }
+        }
+    });
+    println!("parked, drawn by others alone, on the disk, at most: {most:?}");
+    assert!(most.iter().flatten().all(|n| *n > 0), "{most:?}");
 }
 
 #[path = "net_far_tests.rs"]

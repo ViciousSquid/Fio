@@ -10,6 +10,7 @@ use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stro
 use fio_app::console::ToastLevel;
 use fio_app::settings::{Settings, ViewLayout};
 use fio_app::view2d::View2D;
+use fio_editor::ready::{pickups, Ready};
 use fio_editor::{Arrow, Command, Editor, Mods, Tool, ViewKind};
 use fio_json::Value;
 use fio_world::ObjectRef;
@@ -957,6 +958,8 @@ impl App {
             m
         });
         let sky = std::mem::take(&mut self.scene.sky);
+        // (And the flames, whose pictures the pass knows by number.)
+        let effects = std::mem::take(&mut self.scene.effects).next_map();
         // (And what Settings > Advanced says.)
         let graphics = self.scene.graphics;
         self.scene = fio_app::scene::Scene::new();
@@ -964,6 +967,7 @@ impl App {
         self.scene.textures = textures;
         self.scene.models = models;
         self.scene.sky = sky;
+        self.scene.effects = effects;
         self.scene.looks = self.player_looks();
         self.ui.filtered_seen = None;
         (self.ui.aim, self.ui.through) = (None, None);
@@ -1918,6 +1922,10 @@ impl App {
             ),
         ];
         let mut place: Option<&'static str> = None;
+        let mut ready: Option<Ready> = None;
+        // (A map that is played in a package's game: what is taken comes back
+        // there, and the game has a menu of what it needs.)
+        let game = self.own_match.shown.as_ref().map(|m| m.offer.clone());
         let mut convert: Option<Command> = None;
         let mut to_terrain = None;
         let mut hollow = None;
@@ -2057,11 +2065,7 @@ impl App {
                 }
                 conv(ui, "Select Inside", Some(Command::SelectInside { brush, view: kind }), "");
             }
-            // What is selected, or the Prop under the pointer.
-            let mut these = self.ed.selection.clone();
-            if self.ed.swappable(&these).is_empty() {
-                these = t.props.iter().map(|h| ObjectRef::Thing(*h)).collect();
-            }
+            let these = self.ed.selection.clone();
             let swaps = t.on_object && !self.ed.swappable(&these).is_empty();
             if swaps {
                 conv(
@@ -2075,6 +2079,22 @@ impl App {
                 ui.separator();
             }
             if !t.on_object {
+                let mut ours = vec![("Pickup".to_string(), pickups())];
+                let own = game.as_ref().map(|g| (g.title(), g.places.clone()));
+                ours.extend(own.filter(|o| !o.1.is_empty()));
+                for (title, rows) in ours {
+                    ui.menu_button(title, |ui| {
+                        crate::qt::menu(ui);
+                        for what in rows {
+                            if ui.button(&what.label).clicked() {
+                                ready = Some(what);
+                                ui.close();
+                            }
+                        }
+                        crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
+                    });
+                }
+                ui.separator();
                 for (label, class) in THINGS {
                     item(ui, label, class, &mut place);
                 }
@@ -2106,6 +2126,10 @@ impl App {
         }
         if let Some(c) = convert {
             self.edit(c);
+        }
+        if let Some(what) = ready {
+            // (Of several floors, the one that the 3D view's camera is over.)
+            self.edit(Command::PlaceReady { what: Box::new(what), view: kind, at, under: self.cam.pos[1].into() });
         }
         if let Some(class) = place {
             self.edit(if class == PORTAL_PAIR {

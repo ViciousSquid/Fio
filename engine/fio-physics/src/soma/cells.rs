@@ -2,7 +2,8 @@
 //! or against a thing that moves is found without a look at the others.
 //!
 //! Nothing is kept until it is first asked for. From then on a body whose
-//! origin is written ([`Soma::set_origin`], its one writer) is filed again
+//! origin is written ([`Soma::set_origin`], its one writer), or that is moved
+//! without that (each such place says so to `BodyCells::moved`), is filed again
 //! at the next question, if there is one: while nothing asks, the notes stop
 //! as soon as there is one a body. Rows taken out or renumbered (once a
 //! batch, as every other column) have all filed again.
@@ -243,6 +244,60 @@ mod tests {
             found += out.len() - 1;
         }
         assert!(found > 1000, "{found}");
+    }
+
+    /// One that lay still, was knocked awake in a step and put out of what
+    /// struck it is found where it is, before the next step too.
+    #[test]
+    fn one_knocked_awake_is_filed_where_it_went() {
+        let mut s = Soma::new();
+        s.gravity = 0.0;
+        for x in [0.0, 40.0] {
+            s.register(&desc([x, 8.0, 0.0], [8.0; 3]));
+        }
+        let grid = crate::grid::SpatialGrid::new();
+        let step = |s: &mut Soma| {
+            let (mut writes, mut audit) = (Vec::new(), Vec::new());
+            let at = |_| (None, None);
+            let intact = |_| (true, true);
+            s.fixed_step(&grid, None, &mut [], at, intact, &mut writes, &mut audit);
+        };
+        // (What the first step has to do with new bodies is done.)
+        step(&mut s);
+        s.rows.awake.copy_from_slice(&[true, false]);
+        s.rows.velocity[0] = [900.0, 0.0, 0.0];
+        // From now on they are kept filed.
+        s.rows_near([-99.0; 3], [99.0; 3], &mut Vec::new());
+        let was = s.rows.position[1];
+        for _ in 0..9 {
+            if !s.rows.awake[1] {
+                step(&mut s);
+            }
+        }
+        assert!(s.rows.awake[1], "it is struck");
+        assert_ne!(s.rows.position[1], was, "and pushed in that very step");
+        s.file_bodies();
+        for r in 0..2 {
+            assert_eq!(s.filed_box(r), s.world_box(r), "row {r}");
+        }
+    }
+
+    /// A turn that is no number is made none, and the body found again; one
+    /// put at no place is found nowhere.
+    #[test]
+    fn one_whose_turn_was_lost_is_filed_again() {
+        let mut s = Soma::new();
+        s.register(&desc([0.0, 8.0, 0.0], [8.0; 3]));
+        s.rows.orientation[0] = [f64::NAN; 4];
+        s.rows_near([-99.0; 3], [99.0; 3], &mut Vec::new());
+        s.stop_lost(&mut vec![0]);
+        let mut out = Vec::new();
+        s.rows_near([-99.0; 3], [99.0; 3], &mut out);
+        assert_eq!(out, [0]);
+        s.take_placement(0, Some([f64::NAN; 3]), None);
+        out.clear();
+        s.rows_near([-99.0; 3], [99.0; 3], &mut out);
+        assert!(out.is_empty());
     }
 
     /// Among many far away, a few are looked at.

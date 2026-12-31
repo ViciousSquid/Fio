@@ -5,6 +5,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Whoever joins says who they are.** Before Fio connects you with a friend's game, it asks for your name and your character
+- **Pickups ready to use.** Right-click empty space in a 2D view > **Pickup**: Pistol, Shotgun, Rocket launcher, Shot ammo, Rocket ammo, Sml Health, Lrg Health. Each is there to be walked over, and comes back. In every map, with or without Multiplayer
 - **Monsters that can be fooled.** Five new settings on a Monster, tab **AI**, under **Behaviours**, all off to begin with. **Fooled by the dark**: players can hide in shadows. **Remembers**: it cannot see through walls, and looks where it last saw or heard you. **Flees when weak**: it runs for health or cover, and comes back. **Hunts**: it searches the places you may have gone to. **Skill**: 0 easy to 100 hard. Example: a guard with the first two walks past you in an unlit corner. [Monster Behaviours](https://github.com/ViciousSquid/Fio/wiki/Monster-Behaviours)
 - **You can hide from bots in the dark** in Multiplayer. A shot gives you away
 - **How light is it?** Ask a LogicState for `light`: 0 is dark, 1 is well lit. Example: `light < 0.2` on a Compare, and a door opens only to who comes in the dark
@@ -53,6 +55,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Monsters understand curves.** They see, walk and fly round a curve's own surface. Before, they took the whole box about it for solid, so a monster inside a curved room stood still. That goes for those that follow a navigation mesh too
 - **Rage**, a red power-up for Multiplayer: for 8 seconds three times the damage, and whoever has it screams until it is over. They glow red, and it goes together with Haste. Put a Prop called `Rage` in your map
 - **Blown to pieces.** In Multiplayer a hit that far exceeds what would have killed leaves no body: pieces fly, there is a lot of blood and the view shakes. Example: a rocket's direct hit
+- **Spawn effect**: whoever begins at a Player Start fades in while rings of light and fire rise round them, and is heard to come. In every map. Its colour is chosen on the Player Start (white unless you do), and a tick turns it off; a team's own is always in the team's colour. The console's `arrive` plays it round anybody. Example: `arrive Goblin 255 125 8`
 - **Somebody can glow, have a voice or burst**: the console's `glow`, `voice` and `gib`. Example: `glow Goblin 255 31 26` makes the Goblin light up the room in red
 - **Sounds that loop can have a beginning and an end.** Mark the loop in a WAV with a sound editor. Fio plays the beginning once, repeats the middle, and plays the end when it stops. Example: an engine that starts, runs and dies away
 - The rocket launcher's icon is white

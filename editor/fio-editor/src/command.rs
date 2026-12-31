@@ -177,6 +177,14 @@ pub enum Command {
         view: ViewKind,
         at: [f64; 2],
     },
+    /// The same menu's "Pickup", and a game's own: one that is ready to use.
+    /// In the Top view it goes on the floor below the height `under`.
+    PlaceReady {
+        what: Box<crate::ready::Ready>,
+        view: ViewKind,
+        at: [f64; 2],
+        under: f64,
+    },
     /// The inspector: a brush field (`pos`, `size`, or any other).
     SetBrushField {
         brush: Handle,
@@ -683,6 +691,12 @@ impl Editor {
             C::PlaceEntity { class, view, at } => {
                 Outcome::Placed(self.place_entity(class, *view, *at).map_err(err))
             }
+            C::PlaceReady {
+                what,
+                view,
+                at,
+                under,
+            } => Outcome::Placed(self.place_ready(what, *view, *at, *under).map_err(err)),
             C::SetBrushField { brush, key, value } => Outcome::Changed(
                 self.set_brush_field(*brush, key, value.clone())
                     .then(String::new),

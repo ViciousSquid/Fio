@@ -18,9 +18,9 @@ Your name is in the Networking window under **Host a game**: open it with **Tool
 
 **The one who joins:**
 
-1. Choose how you look in **Settings > Appearance**.
-2. **Tools > Networking**. Type **Your name**.
-3. The game is under **Games on this network** after a few seconds. Click it.
+1. **Tools > Networking**. You need not open Multiplayer first.
+2. The game is under **Games on this network** after a few seconds. Click it.
+3. Fio asks who you are: type **Your name**, choose **Your character**, and press **Join the game**. It remembers both for the next time.
 4. That is all. The host's game opens by itself, and you read **Waiting for the host** until the match begins.
 
 The match is the host's: only they choose it, begin it again or change the arena. Who joins has their own scores (**Tab**), their own Escape menu, and can leave and come back at any time.
@@ -40,7 +40,7 @@ The match is the host's: only they choose it, begin it again or change the arena
 ## With a friend, over the Internet
 
 1. The **HOST** presses **Host a game** with **Internet** chosen, and gets a code such as `7K2QD-M4XA9-0RT3V`. HOST codes are orange.
-2. The **HOST** communicates their code to the **CLIENT**, who types it and presses **Connect**.
+2. The **HOST** communicates their code to the **CLIENT**, who types it and presses **Join**, then says who they are: a name and a character.
 3. If that does not bring them in, the **CLIENT** communicates their own code to the **HOST**, who types it under **Let a friend in**. CLIENT codes are green.
 
 **Ask my router to open it (UPnP)** saves step 3 with most routers. **New code** makes the old one worthless; whoever is in stays in.

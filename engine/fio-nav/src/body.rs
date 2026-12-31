@@ -388,6 +388,9 @@ pub fn go(
     (way, there)
 }
 
+/// The widest gap in the floor that a walker does not fall into.
+const WIDEST_SLIT: f64 = 20.0;
+
 /// How often gravity may change on one way.
 const TURNS: usize = 4;
 
@@ -567,6 +570,12 @@ fn stretch(
                     continue;
                 }
                 way.drop = way.drop.max(y - ground);
+            }
+            // Up again on the other side of a gap this wide: its middle does
+            // not get across, it falls in.
+            if over > WIDEST_SLIT && ground > y - rise && i < steps {
+                way.stopped_at = at;
+                return (way, None);
             }
             over = 0.0;
             let falls = !holds(ground);

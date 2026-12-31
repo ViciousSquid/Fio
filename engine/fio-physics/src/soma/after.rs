@@ -284,6 +284,9 @@ impl Soma {
         if !woken.is_empty() {
             for &i in &woken {
                 self.quiet[i] = false;
+                // (The step has moved it too, and its entity, with its
+                // origin, is written after the next.)
+                self.cells.moved(i);
             }
             self.wake_dependents(&woken);
         }
@@ -351,6 +354,7 @@ impl Soma {
                 b.moves[i] = false;
                 if !b.orientation[i].iter().all(|v| v.is_finite()) {
                     b.orientation[i] = rigid::UNTURNED;
+                    self.cells.moved(i);
                 }
             }
             ok

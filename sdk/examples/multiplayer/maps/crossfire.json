@@ -736,93 +736,6 @@
    }
   },
   {
-   "id": "82ff6392-4d0e-5a67-afdb-0f852226ee07",
-   "name": "Feed",
-   "pos": [
-    0.0,
-    -240.0,
-    0.0
-   ],
-   "size": [
-    16,
-    16,
-    16
-   ],
-   "textures": {
-    "north": "tools/gui.png",
-    "south": "tools/caulk.png",
-    "east": "tools/caulk.png",
-    "west": "tools/caulk.png",
-    "top": "tools/caulk.png",
-    "down": "tools/caulk.png"
-   },
-   "uv_scale": {
-    "north": [
-     0.125,
-     0.125
-    ],
-    "south": [
-     0.125,
-     0.125
-    ],
-    "east": [
-     0.125,
-     0.125
-    ],
-    "west": [
-     0.125,
-     0.125
-    ],
-    "top": [
-     0.125,
-     0.125
-    ],
-    "down": [
-     0.125,
-     0.125
-    ]
-   },
-   "hidden": true,
-   "gui_faces": {
-    "north": {
-     "size": [
-      620,
-      170
-     ],
-     "on_screen": true,
-     "background_colour": [
-      0,
-      0,
-      0
-     ],
-     "elements": [
-      {
-       "type": "text",
-       "name": "feed",
-       "rect": [
-        8,
-        4,
-        604,
-        162
-       ],
-       "text": "",
-       "font": "VT323",
-       "size": 38,
-       "colour": [
-        255,
-        138,
-        20
-       ],
-       "align": "right"
-      }
-     ],
-     "screen_anchor": "top_right",
-     "screen_size": 0.18,
-     "background_opacity": 0.0
-    }
-   }
-  },
-  {
    "id": "08498aba-2e45-54ee-96c6-356ca9104a3a",
    "name": "Status",
    "pos": [
@@ -5050,7 +4963,7 @@
         34
        ],
        "text": "0",
-       "full": "8",
+       "full": "12",
        "way": "right",
        "parts": 0,
        "colour": [
@@ -7687,6 +7600,178 @@
    "io_connections": []
   },
   {
+   "type": "monster",
+   "pos": [
+    -900.0,
+    96.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Sable",
+    "id": "c1b779ea-593e-5b1b-ba64-4211940d18fb",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Sable",
+    "skill": "normal",
+    "tint": [
+     70,
+     75,
+     95
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    900.0,
+    96.0,
+    -700.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Flint",
+    "id": "a17a1c71-279a-5349-bbf0-3d3f11608632",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 270.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Flint",
+    "skill": "hard",
+    "tint": [
+     165,
+     85,
+     60
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -900.0,
+    96.0,
+    700.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Drift",
+    "id": "2e168b56-3575-57a1-bd44-c869da1b2858",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Drift",
+    "skill": "normal",
+    "tint": [
+     110,
+     190,
+     175
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -900.0,
+    96.0,
+    -700.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Talon",
+    "id": "d019e4bb-1178-5c38-bbc5-e137539a3090",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Talon",
+    "skill": "easy",
+    "tint": [
+     225,
+     150,
+     170
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true
+   },
+   "io_connections": []
+  },
+  {
    "type": "prop_physics",
    "pos": [
     -800.0,
@@ -7975,8 +8060,8 @@
      97,
      24
     ],
-    "intensity": 1.6,
-    "radius": 420,
+    "intensity": 1.627,
+    "radius": 420.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8041,8 +8126,8 @@
      216,
      90
     ],
-    "intensity": 1.6,
-    "radius": 420,
+    "intensity": 1.665,
+    "radius": 420.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8065,8 +8150,8 @@
      225,
      255
     ],
-    "intensity": 1.1,
-    "radius": 1400,
+    "intensity": 1.193,
+    "radius": 1274.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8089,8 +8174,8 @@
      225,
      255
     ],
-    "intensity": 1.1,
-    "radius": 1400,
+    "intensity": 1.392,
+    "radius": 1085.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8113,8 +8198,8 @@
      225,
      255
     ],
-    "intensity": 1.1,
-    "radius": 1400,
+    "intensity": 1.231,
+    "radius": 1211.0,
     "state": "on",
     "casts_shadows": false
    },
@@ -8137,8 +8222,8 @@
      225,
      255
     ],
-    "intensity": 1.1,
-    "radius": 1400,
+    "intensity": 1.181,
+    "radius": 1274.0,
     "state": "on",
     "casts_shadows": false
    },

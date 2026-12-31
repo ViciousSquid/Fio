@@ -364,6 +364,8 @@ pub struct PlaySession {
     pub(crate) solver: GeoCache,
     pub(crate) moving: fio_physics::Moving,
     pub start: Start,
+    /// Play begins: the first player is still to arrive (`Arrival`).
+    pub begins: bool,
     pub kill_height: f64,
     /// The textures with holes in them, for who asks what is hidden behind a
     /// brush (`swaps::ask_sight`): the app sets it, which has read them.
@@ -774,6 +776,7 @@ impl PlaySession {
             solver,
             moving,
             start,
+            begins: false,
             kill_height,
             index,
             accumulator: 0.0,
@@ -2484,6 +2487,14 @@ impl PlaySession {
             self.gunfire
                 .bleed_blasted(&mut combat_cx!(self, world, now));
         }
+        // (A game with a menu of its own says itself who comes when.)
+        if std::mem::take(&mut self.begins) && !(self.game.is_some() && self.has_own_menu()) {
+            self.arrives_at(world, self.players[0].id, self.start.thing);
+        }
+        if !self.gunfire.arrivals.is_empty() {
+            let there = |a: &crate::combat::Arrival| now - a.born < crate::combat::Arrival::LASTS;
+            self.gunfire.arrivals.retain(there);
+        }
         if !self.monsters.combat.hurt.is_empty() || !self.gunfire.spurts.is_empty() {
             self.gunfire.bleed_hurt(&mut combat_cx!(self, world, now));
         }
@@ -2902,7 +2913,24 @@ impl PlaySession {
         p.prev_eye_pos = eye_of(&p.body).pos;
         p.passage = None;
         p.teleported = true;
+        let (id, start) = (p.id, at.map_or(Some(self.start.thing), |(_, start)| start));
+        if let (Some(start), None) = (start, seen) {
+            self.arrives_at(world, id, start);
+        }
         true
+    }
+
+    /// Player `id` has come at the PlayerStart `start`: its spawn effect.
+    pub fn arrives_at(&mut self, world: &World, id: u32, start: Handle) {
+        let row = world.things.row(start);
+        let is = |r: &usize| &*world.things.kind[*r] == "playerstart";
+        let look = row
+            .filter(is)
+            .and_then(|r| crate::entity_rows::spawn_effect(&world.things.props[r]));
+        let at = self.players.named(id).map(|p| p.pos());
+        if let (Some(tint), Some(at)) = (look, at) {
+            self.arrive(world, crate::combat::Comer::Player(id), at, tint);
+        }
     }
 
     /// The LogicCamera who watches the game begins at, if the map has one:
@@ -2941,6 +2969,38 @@ impl PlaySession {
         let mut all = self.players.iter_mut().enumerate();
         let it = all.find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
         it.map(|(_, p)| p)
+    }
+
+    /// The console's `arrive`: light and fire of the colour `tint` round whoever
+    /// is at `at`, from the floor under them.
+    pub fn arrive(&mut self, world: &World, who: crate::combat::Comer, at: [f64; 3], tint: [u8; 3]) {
+        /// The floor further down than this is not what they stand on.
+        const UNDER: f64 = 130.0;
+        const FEET: f64 = 50.0;
+        let row = match who {
+            crate::combat::Comer::Thing(h) => world.things.row(h),
+            _ => None,
+        };
+        let high = |r: usize| world.things.props[r].get("sprite_height")?.as_f64();
+        // (A monster's picture has some room over its head.)
+        let size = row.and_then(high).map_or(1.0, |h| (h / 130.0).clamp(0.4, 4.0));
+        let [x, y, z] = at;
+        let floor = self.grid.raycast_down(x, z, y, 0);
+        let on = floor.filter(|f| y - f < UNDER * size).unwrap_or(y - FEET * size);
+        // It has a sound of its own, and is heard once: not what else is
+        // heard of who comes back.
+        use crate::sounds::{Play, SoundRequest, ARRIVAL_RADIUS, ARRIVAL_SOUND, SPAWN_SOUND};
+        let sounds = &mut self.gameplay.state.sounds;
+        sounds.retain(|s| {
+            let SoundRequest::Play(p) = s else {
+                return true;
+            };
+            let here = |[a, _, b]: [f64; 3]| (a - x).abs() < 1.0 && (b - z).abs() < 1.0;
+            !([SPAWN_SOUND, ARRIVAL_SOUND].contains(&&*p.file) && p.position.is_some_and(here))
+        });
+        let sound = Play::new(ARRIVAL_SOUND, 1.0).at(at, Some(ARRIVAL_RADIUS));
+        sounds.push(SoundRequest::Play(sound));
+        self.gunfire.arrive(who, [x, on, z], tint, size, self.clock);
     }
 
     /// The console's `gib`: the dead player `id` (as the console names them)

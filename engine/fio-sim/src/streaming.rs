@@ -67,6 +67,7 @@
 //! * Two things of one `id` were one object to Python's index. Here no two
 //!   have one: the World gives the second an id of its own as it comes.
 
+pub mod bubble;
 pub mod editor;
 pub mod fit;
 pub mod page_store;
@@ -451,6 +452,8 @@ pub struct Cells {
     thing_epoch: Option<u64>,
     /// The cutscene's own, passed over then.
     unfiled: Vec<Handle>,
+    /// Counts what changes which objects are in which live cells.
+    filed: u64,
 }
 
 /// Where the players are, in order.
@@ -537,13 +540,18 @@ impl Cells {
             player_cells: Vec::new(),
             thing_epoch: None,
             unfiled: Vec::new(),
+            filed: 0,
         }
     }
 
     /// The activation and deactivation radius round the player at `place`.
     pub fn radii(&self, place: usize) -> (f64, f64) {
-        let own = (self.activation_radius, self.deactivation_radius);
-        self.fitted.get(place).copied().unwrap_or(own)
+        self.fitted.get(place).copied().unwrap_or(self.map_radii())
+    }
+
+    /// Those round anybody but a player.
+    fn map_radii(&self) -> (f64, f64) {
+        (self.activation_radius, self.deactivation_radius)
     }
 
     /// Whether a cell is within the activation radius of any of `players`.
@@ -592,6 +600,7 @@ impl Cells {
 
     /// A brush into the cells of `range`.
     fn file_brush(&mut self, h: Handle, range: Range) {
+        self.filed += 1;
         let slot = h.slot as usize;
         grow(&mut self.brush_handles, slot, None);
         grow(&mut self.brush_range, slot, NOWHERE);
@@ -630,7 +639,9 @@ impl Cells {
         let new = new.unwrap_or(NOWHERE);
         let old = std::mem::replace(&mut self.brush_range[s], new);
         let was = std::mem::replace(&mut self.brush_handles[s], h);
-        delta.changed |= old != new || was != h;
+        let changed = old != new || was != h;
+        delta.changed |= changed;
+        self.filed += u64::from(changed);
         // The new cells' references before the old ones' are released: one
         // that goes from an active cell to another is never parked.
         for c in cells_in(new).filter(|&c| !in_range(old, c)) {
@@ -716,6 +727,7 @@ impl Cells {
 
     /// `add_thing(thing)`: the thing at `r` into its cells.
     fn file(&mut self, world: &World, r: usize, (filing, radius): (Filing, f64)) {
+        self.filed += 1;
         let cs = self.cell_size;
         let h = world.things.handle(r);
         let slot = h.slot as usize;
@@ -748,6 +760,7 @@ impl Cells {
 
     /// `_unfile(uuid, thing, delta)`: a thing no longer in the world.
     fn unfile(&mut self, slot: u32) {
+        self.filed += 1;
         let s = slot as usize;
         let drop_from = |list: &mut Vec<u32>| {
             if let Some(i) = list.iter().position(|&o| o == slot) {
@@ -960,6 +973,7 @@ impl Cells {
         if !self.active.insert(coord) {
             return;
         }
+        self.filed += 1;
         let id = id as usize;
         Self::ref_up(
             &self.cell_brushes[id],
@@ -989,6 +1003,7 @@ impl Cells {
         if !self.active.remove(&coord) {
             return;
         }
+        self.filed += 1;
         let id = id as usize;
         Self::ref_down(
             &self.cell_brushes[id],
@@ -1097,6 +1112,7 @@ impl Cells {
         if old_coord == Some(new_coord) {
             return;
         }
+        self.filed += 1;
         if old_id != NONE {
             let list = &mut self.cell_things[old_id as usize];
             if let Some(i) = list.iter().position(|&s| s == slot) {
@@ -1207,6 +1223,7 @@ impl Cells {
         if anchor == old_anchor && radius == filed {
             return;
         }
+        self.filed += 1;
         if radius > GLOBAL_LIGHT_CELLS * cs {
             self.unfile(slot);
             self.file(world, row, (Filing::Persistent, 0.0));
@@ -1489,6 +1506,8 @@ pub struct Streaming {
     /// told ([`play`]).
     watch: Option<(Cursor, Cursor)>,
     posed: Vec<Handle>,
+    /// A match's bots, round whom the world is live too ([`play`]).
+    bots: Vec<Handle>,
     /// The things switched on since [`take_entered`](Self::take_entered)
     /// was last asked, while someone asks. Slots.
     entered: Option<Vec<u32>>,
@@ -1534,6 +1553,7 @@ impl Streaming {
             paging: None,
             watch: None,
             posed: Vec::new(),
+            bots: Vec::new(),
             entered: None,
         };
         s.file(world, solver, players);

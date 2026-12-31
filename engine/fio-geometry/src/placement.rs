@@ -807,19 +807,27 @@ pub fn drop_play_state(brush: &mut Map) -> Vec<&'static str> {
 }
 
 /// `normalise_loaded(brush)`: a version-5 convex brush's `size` copy
-/// re-derived from its local shape. Returns 0.0.
+/// re-derived from its local shape, where it is not already that shape's:
+/// one that is off by no more than the solver's rounding stays as the file
+/// has it (Rust only), so that a map opened and saved is the same map.
+/// Returns 0.0.
 pub fn normalise_loaded(brush: &mut Map) -> f64 {
     if let Some(c) = local_convex(brush, &brush::Solve) {
         if c.is_valid() {
             let sb = c.shape_box();
-            brush.insert(
-                "size",
-                vval(DVec3::new(sb[3] * 2.0, sb[4] * 2.0, sb[5] * 2.0)),
-            );
+            let size = DVec3::new(sb[3] * 2.0, sb[4] * 2.0, sb[5] * 2.0);
+            let stored = brush.get("size").and_then(vec3);
+            let same = |s: DVec3| (s - size).to_array().iter().all(|d| d.abs() <= SAME_SIZE);
+            if !stored.is_some_and(same) {
+                brush.insert("size", vval(size));
+            }
         }
     }
     0.0
 }
+
+/// How far a stored size may be from the solved one and still be it.
+const SAME_SIZE: f64 = 1e-9;
 
 /// `localise_legacy(brush)`: world-space planes (map version < 5)
 /// re-expressed about their own bounds centre, which becomes `pos`.

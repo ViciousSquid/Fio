@@ -415,6 +415,10 @@ pub struct EntityTable {
     /// To be taken: a pickup, or a Prop that can be carried.
     to_take: Vec<bool>,
     hidden: Vec<bool>,
+    /// By slot: what is live for the others of a match alone, and hidden
+    /// here (`crate::streaming::bubble`). Whoever changes it names what went
+    /// in or out among the next frame's changes.
+    pub elsewhere: fio_world::fasthash::FastSet<u32>,
     /// `model_recipe_id` (-1: none).
     model_recipe: Vec<i32>,
     pos: Vec<[f64; 3]>,
@@ -455,6 +459,8 @@ pub struct EntityTable {
     preview: Option<(Handle, ModelTurn)>,
     /// The Props drawn with a runtime alpha or sprite yaw (`crate::pickups`).
     prop_states: Vec<fio_world::Handle>,
+    /// The monsters fading in as they arrive (`combat::Arrival`).
+    arriving: Vec<fio_world::Handle>,
     /// The things drawn at a blended body pose last frame, by handle order
     /// (`overlay_body_positions`' `records`).
     blended: Vec<Handle>,
@@ -737,7 +743,7 @@ impl EntityTable {
             let shown = from.map_or(there, |from| fade.step(from, there, dt));
             *seen = Some(shown);
             let handle = self.sources[row].handle;
-            if !self.prop_states.contains(&handle) {
+            if !self.prop_states.contains(&handle) && !self.arriving.contains(&handle) {
                 put!(self, row, self.alpha[row], shown as f32);
             }
         }
@@ -815,6 +821,13 @@ impl EntityTable {
         }
     }
 
+    /// Whether the thing at `at` in the World is hidden, or shown to others
+    /// alone.
+    fn hidden_here(&self, world: &World, at: usize) -> bool {
+        let out = !self.elsewhere.is_empty();
+        world.things.hidden(at) || out && self.elsewhere.contains(&world.things.handle(at).slot)
+    }
+
     /// `refresh_rows` for one slot: `_resolve_row`, then the position. `at`:
     /// where its thing is in the World.
     fn resolve_row(&mut self, world: &World, row: usize, at: usize) {
@@ -830,7 +843,8 @@ impl EntityTable {
         let yes = |key: &str| props.get(key).is_some_and(Value::truthy);
         let to_take = yes("collect_enabled") || yes("carry_enabled");
         put!(self, row, self.to_take[row], to_take);
-        put!(self, row, self.hidden[row], world.things.hidden(at));
+        let hidden = self.hidden_here(world, at);
+        put!(self, row, self.hidden[row], hidden);
         put!(
             self,
             row,
@@ -1276,10 +1290,11 @@ impl EntityTable {
                 pos: pos_bits(world, at),
             };
         } else {
-            if self.hidden[row] != things.hidden(at) {
+            let hidden = self.hidden_here(world, at);
+            if self.hidden[row] != hidden {
                 // Parked or brought back, which its record says nothing of.
                 self.rows_read += 1;
-                self.hidden[row] = things.hidden(at);
+                self.hidden[row] = hidden;
                 self.wrote(row);
                 self.show_alert(&things.props[at], row);
             }
@@ -1403,6 +1418,8 @@ impl EntityTable {
             || !self.turned.is_empty()
             || self.preview.is_some()
             || !self.prop_states.is_empty()
+            || !self.arriving.is_empty()
+            || session.is_some_and(|s| !s.gunfire.arrivals.is_empty())
             || !self.blended.is_empty()
     }
 
@@ -1470,6 +1487,26 @@ impl EntityTable {
                 self.prop_states.push(state.handle);
             }
         }
+        // Who has just come fades in the same way.
+        let arrivals = session.map_or(&[][..], |s| &s.gunfire.arrivals[..]);
+        if !arrivals.is_empty() || !self.arriving.is_empty() {
+            for handle in std::mem::take(&mut self.arriving) {
+                if let Some(row) = self.row(handle) {
+                    put!(self, row, self.alpha[row], 1.0);
+                }
+            }
+            let now = session.map_or(0.0, |s| s.clock);
+            for a in arrivals {
+                let crate::combat::Comer::Thing(handle) = a.who else {
+                    continue;
+                };
+                let there = a.there(now);
+                if let (true, Some(row)) = (there < 1.0, self.row(handle)) {
+                    put!(self, row, self.alpha[row], there as f32);
+                    self.arriving.push(handle);
+                }
+            }
+        }
         self.overlay_bodies(world, session);
     }
 }
@@ -1511,6 +1548,54 @@ mod tests {
         let mut t = EntityTable::default();
         t.begin_frame(w, session);
         t
+    }
+
+    /// Who has just come fades in over two seconds, as a pickup does; a Player
+    /// Start says whether and in what colour.
+    #[test]
+    fn who_has_just_come_fades_in() {
+        use crate::combat::{Arrival, Comer};
+        let start = START.replace(r#""angle""#, r#""spawn_colour":[164,172,72],"angle""#);
+        let mut w = world(&[&start, MONSTER].join(","));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let mut t = of(&w, Some(&s));
+        let monster = w.things.handle(1);
+        assert_eq!(t.render_alpha(1), 1.0);
+        s.arrive(&w, Comer::Thing(monster), [500.0, 0.0, 0.0], [255; 3]);
+        t.begin_frame(&w, Some(&s));
+        assert_eq!(t.render_alpha(1), 0.0);
+        s.clock += 1.0;
+        t.begin_frame(&w, Some(&s));
+        assert_eq!(t.render_alpha(1), 0.5);
+        s.clock += 1.1;
+        t.begin_frame(&w, Some(&s));
+        assert_eq!(t.render_alpha(1), 1.0);
+        // Back at the Player Start: in its colour, once.
+        assert!(s.respawn_player(&w, 0, None) && s.respawn_player(&w, 0, None));
+        let own = |a: &&Arrival| matches!(a.who, Comer::Player(_));
+        let come: Vec<_> = s.gunfire.arrivals.iter().filter(own).collect();
+        assert_eq!((come.len(), come[0].tint), (1, [164, 172, 72]));
+        assert_eq!(s.gunfire.there(s.players[0].id, s.clock), 0.0);
+        assert!(s.body_seen(0).unwrap().alpha < 0.01);
+        // Each is heard once, and no other sound of who comes back.
+        let heard = s.gameplay.state.sounds.iter().filter_map(|s| s.file());
+        let heard: Vec<_> = heard.filter(|f| f.contains("spawn")).collect();
+        assert_eq!(heard, [crate::sounds::ARRIVAL_SOUND; 2]);
+        // Unticked: nothing.
+        let mut off = Map::new();
+        off.insert("spawn_effect", Value::Bool(false));
+        assert_eq!(crate::entity_rows::spawn_effect(&off), None);
+        // A side's own start has the side's colour, whatever is set there.
+        use crate::entity_rows::{AVOCADO_SPAWN, ORANGE_SPAWN};
+        off.insert("spawn_colour", Value::Str("#0000ff".into()));
+        for (team, own) in [("red", ORANGE_SPAWN), ("blue", AVOCADO_SPAWN)] {
+            off.insert("team", Value::Str(team.into()));
+            assert_eq!(crate::entity_rows::spawn_effect(&off), Some(own));
+        }
+        assert_eq!(
+            crate::entity_rows::spawn_effect(&Map::new()),
+            Some([255; 3])
+        );
     }
 
     #[test]

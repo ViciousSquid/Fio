@@ -66,3 +66,61 @@ fn one_too_near_a_wall_does_not_go_through_it() {
         }
     }
 }
+
+/// Two blocks, 96 high, that do not quite meet: a slit `wide` between them,
+/// square to z or slanted, and one that goes from z `from` to where it is
+/// told. How low its feet get over the blocks, and where it ends.
+fn over_a_slit(wide: f64, slant: f64, from: i32, more: &str) -> (f64, [f64; 3]) {
+    let len = (1.0 + slant * slant).sqrt();
+    let (nx, nz) = (slant / len, 1.0 / len);
+    let block = |id: &str, side: f64| {
+        let planes = [
+            ([0.0, 1.0, 0.0], 48.0),
+            ([0.0, -1.0, 0.0], 48.0),
+            ([1.0, 0.0, 0.0], 400.0),
+            ([-1.0, 0.0, 0.0], 400.0),
+            ([0.0, 0.0, 1.0], 400.0),
+            ([0.0, 0.0, -1.0], 400.0),
+            ([side * nx, 0.0, side * nz], -wide / 2.0),
+        ];
+        let of = |(n, d): &([f64; 3], f64)| format!(r#"{{"n":{n:?},"d":{d}}}"#);
+        let planes: Vec<String> = planes.iter().map(of).collect();
+        format!(
+            r#"{{"id":"{id}","pos":[0,48,0],"size":[800,96,800],"geometry":{{"planes":[{}]}}}}"#,
+            planes.join(",")
+        )
+    };
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{{"id":"floor","pos":[0,-8,0],"size":[8192,16,8192]}},{},{}],"things":[{{"type":"playerstart","pos":[0,48,1900],"properties":{{"id":"start","primary":true}}}},{{"type":"monster","pos":[0,192,{from}],"properties":{{"id":"m","name":"M","health":100,"sprite_width":128,"sprite_height":192,"wake_on_sight":false,"non_hostile":true{more}}}}}]}}"#,
+        block("a", 1.0),
+        block("b", -1.0)
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    let mut low = f64::INFINITY;
+    for _ in 0..400 {
+        run(&mut s, &mut w, 1);
+        let [x, y, z] = pos(&w);
+        if x.abs() < 380.0 && z.abs() < 380.0 {
+            low = low.min(y - 96.0);
+        }
+    }
+    (low, pos(&w))
+}
+
+/// Its middle over a slit far narrower than it is, it does not fall in:
+/// walking over it, or stopping there. Into what is wide it falls.
+#[test]
+fn nobody_falls_into_a_slit() {
+    for slant in [0.0, 0.57, -1.0, 2.0] {
+        for wide in [0.5, 1.5, 12.0] {
+            for from in [-200, 0] {
+                let to = [r#","walk_to":"0 96 200""#, ""][usize::from(from == 0)];
+                let (low, end) = over_a_slit(wide, slant, from, to);
+                assert!(low > 95.0, "{wide} {slant} from {from}: {low} {end:?}");
+            }
+        }
+    }
+    let (low, end) = over_a_slit(90.0, 0.0, 0, "");
+    assert!(low < 1.0, "{low} {end:?}");
+}

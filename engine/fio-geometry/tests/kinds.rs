@@ -238,6 +238,35 @@ fn clip_brushes_are_plain_solid_brushes() {
     assert_eq!(kinds::parse_actors(Some(&Value::Str("Monster, physics".into())), &[]), vec!["props", "monsters"]);
 }
 
+/// A map that is opened keeps the colour, and the settings of a shader it
+/// does not have, of a brush with nodraw or clip on every face, whether or not
+/// anything else of it is mended; the commands that make such a brush drop them.
+#[test]
+fn an_opened_clip_brush_keeps_its_colour() {
+    let grey = || Value::Array(vec![0.9.into(), 0.8.into(), 0.7.into()]);
+    for texture in [tt::NODRAW, tt::CLIP] {
+        let mut c = b(&[("colour", grey()), ("tint", grey()), ("glow_color", grey()), ("glow_intensity", 0.9.into())]);
+        for t in faces::FACE_TAGS {
+            faces::set_face_material(&mut c, t, &MaterialEdit::default().texture(texture));
+        }
+        let before = c.clone();
+        assert!(kinds::conflicts(&c).is_empty());
+        assert!(kinds::sanitise(&mut c).is_empty());
+        assert_eq!(c, before);
+
+        let mut other = before.clone();
+        other.insert("is_trigger", true.into());
+        other.insert("operation", "subtract".into());
+        assert_eq!(kinds::sanitise(&mut other), vec!["trigger", "subtract"]);
+        for k in ["colour", "tint", "glow_color", "glow_intensity"] {
+            assert_eq!(other.get(k), before.get(k), "{k}");
+        }
+
+        assert_eq!(kinds::make_clip(&mut c), vec!["colour"]);
+        assert!(!c.contains_key("colour") && !c.contains_key("glow_color"));
+    }
+}
+
 // --- tests/engine/test_tool_textures_move.py -------------------------------
 
 #[test]

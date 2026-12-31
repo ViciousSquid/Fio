@@ -244,6 +244,7 @@ impl App {
 
     /// The interface's pictures were the old renderer's.
     fn forget_pictures(&mut self) {
+        self.net.forget_pictures();
         self.ui.icons = Default::default();
         self.ui.assets.forget_pictures();
         if let Some(items) = &mut self.ui.items {

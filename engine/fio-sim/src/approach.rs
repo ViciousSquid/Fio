@@ -280,7 +280,7 @@ impl PlaySession {
         // F6 has the scenery off: it is made once it is wanted again.
         let scenery_too = !self.models_are_off();
         // The players, and the camera of the cutscene that plays.
-        let (at, n) = self.streamed_places();
+        let (at, n) = self.streamed_places(world);
         let Some(streaming) = self.streaming.as_mut() else {
             return;
         };

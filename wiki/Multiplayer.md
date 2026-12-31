@@ -2,7 +2,7 @@
 
 # Multiplayer
 
-Fio's first official extension: five kinds of match on six arenas, or on maps of your own, with up to 8 bots. This page has how to play and all the rules, with the numbers.
+Fio's first official extension: five kinds of match on six arenas, or on maps of your own, with up to 12 bots. This page has how to play and all the rules, with the numbers.
 
 **To play it:** open `packages/Multiplayer.fiopak`, or double-click it in the Asset Browser. **START**, choose the match, choose your character.
 
@@ -187,6 +187,7 @@ Bots play by the same rules: the same health, weapons, damage, bite, pickups and
 
 - **They click as fast as a quick person**, and never quite the same twice. A shotgun or a rocket launcher takes them 0.4 seconds from shot to shot, as it does you.
 - **They are up to 15 % slower** in an arena they do not know yet.
+- **They fight on where nobody is near**, on a map with a **BigWorld** entity too, whether you play alone or with others.
 
 More about how they think and learn: [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots).
 

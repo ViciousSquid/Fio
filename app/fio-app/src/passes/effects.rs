@@ -2125,7 +2125,11 @@ struct FireO {
 @vertex fn fire_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
                    @location(2) frame: u32) -> FireO {
     let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
-    let wp = c + u.right.xyz * a.x * size.x + u.up.xyz * a.y * size.y;
+    // (A height below 0: it lies flat, as a circle on the floor does.)
+    let lies = size.y < 0.0;
+    let right = select(u.right.xyz, vec3<f32>(1.0, 0.0, 0.0), lies);
+    let up = select(u.up.xyz, vec3<f32>(0.0, 0.0, 1.0), lies);
+    let wp = c + right * a.x * size.x + up * a.y * abs(size.y);
     var o: FireO;
     o.pos = clip_of(wp);
     o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);

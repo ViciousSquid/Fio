@@ -51,6 +51,7 @@ use crate::props::get_str;
 use crate::supplies::Stock;
 
 mod blocked;
+mod detours;
 pub(crate) use blocked::Stands;
 mod saved;
 mod stray;
@@ -79,9 +80,21 @@ const TRIED: usize = 16;
 const ENOUGH: usize = 5;
 /// With none in sight, one this near will do.
 const NEAR: f64 = 256.0;
+/// How often a flyer's goal is raised by 16 to get it out of the floor.
+const RAISED: u8 = 4;
 /// It is stuck when it has not got this far in so many seconds.
 const STUCK_REACH: f64 = 24.0;
 const STUCK_SECONDS: f64 = 3.0;
+/// Straight on it has not to be held up as long: it only goes by the nodes
+/// then. Nor on its way to a node, of which there are others.
+const STRAIGHT_SECONDS: f64 = 0.6;
+const NODE_SECONDS: f64 = 1.5;
+/// Not held up for longer than this, one gets on.
+const GETS_ON: f64 = 0.2;
+/// One that walks but does not leave a place this wide for so long walks in a
+/// circle: what it does there undoes itself.
+const ROUND_REACH: f64 = 128.0;
+const ROUND_SECONDS: f64 = 3.0;
 /// Farther from where it last was than anybody gets in a tick: it was put
 /// there (it died, and started anew).
 const PUT_ELSEWHERE: f64 = 192.0;
@@ -175,13 +188,35 @@ fn settle(nodes: usize) -> u64 {
 
 /// The square a place is in.
 type Square = (i64, i64, i64);
+/// The searches over a mesh: to each square, for those with some keys, and
+/// when each was last asked for.
+type Searches = BTreeMap<(Square, Keys), (u64, Search)>;
+
+/// The search under `key`, put there if it is new, to the nodes `ends`.
+fn search<'a>(
+    all: &'a mut Searches,
+    asked: &mut u64,
+    graph: &Graph,
+    key: (Square, Keys),
+    ends: impl FnOnce() -> Vec<(f64, u32)>,
+) -> &'a mut Search {
+    *asked += 1;
+    if !all.contains_key(&key) {
+        if all.len() >= (KEPT_NODES / graph.places.len().max(1)).clamp(KEPT, KEPT_MOST) {
+            let oldest = all.iter().min_by_key(|(_, (asked, _))| *asked);
+            oldest.map(|(k, _)| *k).and_then(|k| all.remove(&k));
+        }
+        all.insert(key, (0, Search::new(graph, &ends())));
+    }
+    let (last, search) = all.get_mut(&key).expect("put there");
+    *last = *asked;
+    search
+}
 
 #[derive(Debug)]
 struct Ready {
     graph: Graph,
-    /// The ways to each square, for those with some keys, and when each was
-    /// last asked for.
-    ways: BTreeMap<(Square, Keys), (u64, Search)>,
+    ways: Searches,
     asked: u64,
     /// The tick it was made; whether something has changed since.
     made: u64,
@@ -270,8 +305,12 @@ struct Follow {
     /// Where it last got on, and for how long it has not.
     anchor: P3,
     held: f64,
+    /// Where it last got away from, and for how long it has walked near it.
+    round: (P3, f64),
     counted: bool,
     stray: stray::Stretch,
+    /// The long trips it is on ([`detours`]).
+    tours: Vec<detours::Tour>,
     /// The nodes it was held on its way to ([`NONE`]: where it goes itself),
     /// though they were in sight, and where that was: from about there it goes
     /// by others until these ticks.
@@ -289,6 +328,29 @@ impl Follow {
         self.left
             .iter()
             .any(|&(n, until, at)| n == node && until > tick && distance(at, here) < HELD_NEAR)
+    }
+
+    /// Of the nodes to start by, those it was not held on its way to. If it
+    /// was to all of them, for a wall it stands too close to, or down in a
+    /// hole: the nearest it has not tried. (The one it is on its way to now is
+    /// as good as any: held on that way, it would not be on it.)
+    fn untried(&self, graph: &Graph, starts: &mut Vec<(f64, u32)>, tick: u64, here: P3) {
+        let on = match &self.going {
+            Going::Route { to, .. } => *to,
+            _ => NONE,
+        };
+        let new = |i: u32| i == on || !self.leaves(i, tick, here);
+        if starts.iter().any(|s| new(s.1)) {
+            starts.retain(|s| new(s.1));
+        } else if !starts.is_empty() {
+            let next = (0..graph.places.len() as u32)
+                .filter(|&i| graph.node_on[i as usize] && new(i))
+                .map(|i| (distance(graph.places[i as usize], here), i))
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            if let Some(next) = next {
+                *starts = vec![next];
+            }
+        }
     }
 }
 
@@ -1295,11 +1357,14 @@ impl MonsterAi {
             walked: tick,
             version,
             anchor: feet,
+            round: (feet, 0.0),
             held: 0.0,
             counted: false,
             stray: Default::default(),
+            tours: Vec::new(),
             left: Default::default(),
         });
+        f.tours_end(tick, f.walked, feet);
         f.walked = tick;
         // (A volume that turned may have another floor under that place.)
         if f.asked != asked || (f.version != version && nav.pulls.is_some() && f.look <= tick) {
@@ -1325,6 +1390,13 @@ impl MonsterAi {
             f.asked = asked;
             f.goal_up = pull.up;
             f.goal = turn::world(pull.up, [x, under.unwrap_or(y - half), z]);
+            if flying {
+                // What it goes for may lie lower than its middle comes: over it.
+                let body = &nav.bodies[f.mesh][1];
+                let over = (0..=RAISED).map(|k| [x, y - half + 16.0 * f64::from(k), z]);
+                let stands = |at: &P3| body::stands(&live, *at, body.wide, body.tall, 0.0);
+                f.goal = over.into_iter().find(stands).unwrap_or(f.goal);
+            }
             if distance(f.goal, f.seen) > GOAL_MOVED {
                 f.left
                     .iter_mut()
@@ -1333,6 +1405,10 @@ impl MonsterAi {
                 f.look = f.look.min(f.looked + LOOK_SOON);
             }
         }
+        let goal = match flying {
+            true => pos_of(turn::above(up, f.goal, half)),
+            false => goal,
+        };
         // Not by the lift any more that it was about to take, or on.
         if distance(feet, f.anchor) > PUT_ELSEWHERE {
             let rides = |l: &Leg| l.phase == Phase::Ride;
@@ -1348,7 +1424,7 @@ impl MonsterAi {
         let due = f.look <= tick || (stale && settle(nav.doc.meshes[f.mesh].nodes.len()) == 0);
         if !busy && due && nav.looks > 0 && nav.work > 0 && nav.turn.is_none_or(|t| f.look <= t) {
             nav.looks -= 1;
-            if self.nav_look(cx, nav, f, who, feet, stale) {
+            if self.nav_look(cx, nav, f, who, feet, stale, is.detours) {
                 f.version = version;
                 f.looked = tick;
                 f.seen = f.goal;
@@ -1406,12 +1482,29 @@ impl MonsterAi {
         } else {
             f.held += delta;
         }
-        if f.held >= STUCK_SECONDS.max(2.0 * STUCK_REACH / speed.max(1.0)) {
+        let patience = match f.going {
+            Going::Straight if distance(now, f.goal) > ROUND_REACH => STRAIGHT_SECONDS,
+            Going::Route { leg: None, .. } => NODE_SECONDS,
+            _ => STUCK_SECONDS,
+        };
+        let near = distance(now, f.round.0) <= ROUND_REACH && distance(now, f.goal) > ROUND_REACH;
+        if near && matches!(went, Some(Went::Straight | Went::Round)) {
+            f.round.1 += delta;
+        } else {
+            f.round = (now, 0.0);
+        }
+        let circles = f.round.1 >= ROUND_SECONDS.max(6.0 * ROUND_REACH / speed.max(1.0));
+        if circles || f.held >= patience.max(2.0 * STUCK_REACH / speed.max(1.0)) {
             f.held = 0.0;
+            f.round = (now, 0.0);
+            if circles {
+                f.leave(NONE, tick, now);
+            }
             f.look = tick;
             if !std::mem::replace(&mut f.counted, true) {
                 nav.count_stuck(f.mesh, now);
             }
+            f.tours_short();
             // (The same look from the same place would find the same again.)
             if f.going == Going::Straight {
                 f.leave(NONE, tick, now);
@@ -1433,6 +1526,7 @@ impl MonsterAi {
 
     /// Straight there, or by which nodes. False: it is not worked out yet,
     /// and goes on as it did.
+    #[allow(clippy::too_many_arguments)]
     fn nav_look(
         &mut self,
         cx: &Cx,
@@ -1441,6 +1535,7 @@ impl MonsterAi {
         who: Who<'_>,
         feet: P3,
         stale: bool,
+        detours: u8,
     ) -> bool {
         let flying = usize::from(who.flying);
         let live = live_of(cx);
@@ -1462,6 +1557,17 @@ impl MonsterAi {
             f.going = Going::Straight;
             return true;
         }
+        // (One that flies goes on straight as long as it gets on: a corner comes
+        // in and out of the way as it nears it.)
+        let on = match f.going {
+            Going::Straight => !f.leaves(NONE, nav.tick, feet),
+            // (From its last node.)
+            Going::Route { to, leg: None, .. } => to == NONE,
+            _ => false,
+        };
+        if who.flying && on && f.held < GETS_ON && distance(goal, f.seen) <= GOAL_MOVED {
+            return true;
+        }
         if let Going::Route { leg: Some(leg), .. } = &f.going {
             let from = nav.doc.meshes[f.mesh].nodes[leg.from as usize].pos;
             if !stale && (leg.phase != Phase::Wait || distance(from, feet) <= NEAR) {
@@ -1469,6 +1575,7 @@ impl MonsterAi {
             }
         }
         if let Some((to, hops)) = self.own_way(cx, nav, f, who, foot, end) {
+            f.tours_go(NONE);
             f.going = Going::Route {
                 to,
                 by: NONE,
@@ -1483,30 +1590,17 @@ impl MonsterAi {
             Going::Route { to, by, .. } if to != NONE && by != NONE => Some((to, by)),
             _ => None,
         };
+        let by = self.nav_tour(cx, nav, f, who, foot, end, detours);
         nav.ready(f.mesh, who.can);
         let (mut work, tick) = (nav.work, nav.tick);
         let doc = nav.doc.clone();
         let mesh = &doc.meshes[f.mesh];
         let ready = nav.ready(f.mesh, who.can);
-        let graph = &ready.graph;
+        let (graph, all, asked) = (&ready.graph, &mut ready.ways, &mut ready.asked);
         let keys = graph.held(|k| who.stock.has_key(k));
         let square = goal.map(|v| (v / 32.0).floor() as i64);
         let key = ((square[0], square[1], square[2]), keys);
-        ready.asked += 1;
         let mut more = 0;
-        if !ready.ways.contains_key(&key) {
-            if ready.ways.len() >= (KEPT_NODES / graph.places.len().max(1)).clamp(KEPT, KEPT_MOST) {
-                let oldest = ready
-                    .ways
-                    .iter()
-                    .min_by_key(|(_, (asked, _))| *asked)
-                    .map(|(k, _)| *k);
-                oldest.and_then(|k| ready.ways.remove(&k));
-            }
-            let ends = nodes_near(&live, cx, graph, (&body, mesh), who, end, true);
-            more = u64::from(!ends.is_empty());
-            ready.ways.insert(key, (0, Search::new(graph, &ends)));
-        }
         let mut starts = nodes_near(&live, cx, graph, (&body, mesh), who, foot, false);
         // On a link that is still open it goes on, though something pokes into
         // the way: the nearest node may be the one it came from, for ever.
@@ -1515,19 +1609,47 @@ impl MonsterAi {
                 starts.push((distance(graph.places[to as usize], feet), to));
             }
         }
-        if starts.iter().any(|s| !f.leaves(s.1, tick, feet)) {
-            starts.retain(|s| !f.leaves(s.1, tick, feet));
+        f.untried(graph, &mut starts, tick, feet);
+        // By the node it goes by first, if there is a way by it.
+        let mut before = None;
+        if by != NONE {
+            let key = (detours::square(by), keys);
+            let to = [(0.0, by)];
+            // (A save of another mesh may have another under it.)
+            if all.get(&key).is_some_and(|s| s.1.so_far().0 != to) {
+                all.remove(&key);
+            }
+            let ways = search(all, asked, graph, key, || to.to_vec());
+            let first = ways.first(graph, keys, &starts, &mut work).flatten();
+            before = first.map(|n| (n, ways.hops(graph, n)));
         }
-        let (asked, ways) = ready.ways.get_mut(&key).expect("put there");
-        *asked = ready.asked;
-        let first = ways.first(graph, keys, &starts, &mut work);
-        let hops = first.flatten().map(|n| (n, ways.hops(graph, n)));
+        let ways = search(all, asked, graph, key, || {
+            let ends = nodes_near(&live, cx, graph, (&body, mesh), who, end, true);
+            more = u64::from(!ends.is_empty());
+            ends
+        });
+        let mut first = None;
+        let mut hops = None;
+        let mut goes_by = NONE;
+        if let Some((to, mut there)) = before {
+            first = ways.first(graph, keys, &[(0.0, by)], &mut work);
+            if first.flatten().is_some() {
+                there.extend(ways.hops(graph, by));
+                hops = Some((to, there));
+                goes_by = by;
+            }
+        }
+        if hops.is_none() && (by == NONE || work > 0) {
+            first = ways.first(graph, keys, &starts, &mut work);
+            hops = first.flatten().map(|n| (n, ways.hops(graph, n)));
+        }
         nav.worked_out += more;
         nav.nodes += u64::from(nav.work - work);
         nav.work = work;
         if first.is_none() {
             return false;
         }
+        f.tours_go(goes_by);
         f.going = match hops {
             Some((to, hops)) => {
                 let by = on.filter(|o| o.0 == to).map_or(NONE, |o| o.1);
@@ -2158,6 +2280,33 @@ impl MonsterAi {
         let goes = |to: Vec3| room.free(self, cx, to, wide) && !hill(to) && !bars.stop(to);
         let step = direction * far;
         let mut moved = Some(here + step).filter(|p| goes(*p));
+        if moved.is_none() && flying && up == 0 {
+            // Under a ledge or before a wall: along it, or up or down to where
+            // the way on is free.
+            let (flat, rise) = (Vec3::new(step.x, 0.0, step.z), aim.y - here.y);
+            let level = glen(flat);
+            let along = (level > far * 0.25).then_some(here + flat);
+            let by = |high: f32| Vec3::new(0.0, high.min(rise.abs()) * rise.signum(), 0.0);
+            let on = flat * (8.0 / level.max(0.01)).max(1.0);
+            let clear = level < far * 0.1
+                || (1..=16)
+                    .map(|k| 8.0 * k as f32)
+                    .take_while(|high| *high < rise.abs() + 8.0)
+                    .any(|high| goes(here + by(high) + on));
+            let past = (rise.abs() > 1.0 && clear).then(|| here + by(far));
+            moved = [along, past].into_iter().flatten().find(|p| goes(*p));
+            if moved.is_none() && rise.abs() > level / far * 16.0 + 1.0 && level < far * 0.7 {
+                // The nearest place beside it from where the way up or down is free.
+                let off = by(16.0);
+                let ways = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)];
+                let to = |k: i32, (x, z): (f32, f32), far: f32| here + Vec3::new(x, 0.0, z) * (k as f32 * far);
+                let free = |k: i32, w| goes(to(k, w, 8.0)) && goes(to(k, w, 8.0) + off);
+                moved = (1..=8)
+                    .find_map(|k| ways.into_iter().find(|w| free(k, *w)))
+                    .map(|w| to(1, w, far))
+                    .filter(|p| goes(*p));
+            }
+        }
         if moved.is_none() {
             // Aside, to where the way on is free.
             let d = own(direction);
@@ -2184,15 +2333,44 @@ impl MonsterAi {
                 [None, Some(_)] => Some(-1.0),
                 _ => None,
             };
-            moved = which
-                .map(|sign: f32| here + side * (far * sign))
-                .filter(|to| goes(*to));
+            // (Close to a wall that is not quite along its way, straight aside
+            // is a hair into it: then along the wall.)
+            let aside = |sign: f32| {
+                let (from, by) = (own(here), own(side * (far * sign)));
+                let mut along = [
+                    Vec3::new(from.x + by.x, from.y, from.z),
+                    Vec3::new(from.x, from.y, from.z + by.z),
+                ];
+                if by.z.abs() > by.x.abs() {
+                    along.reverse();
+                }
+                let straight = here + side * (far * sign);
+                std::iter::once(straight)
+                    .chain(std::iter::once(of_world(along[0])))
+                    .find(|to| goes(*to))
+            };
+            moved = which.and_then(aside);
             let few = if bars.none() { most } else { 0 };
             moved = moved.or_else(|| (1..=few).flat_map(|k| [k, -k]).find_map(|k| {
                 let d = side * (k as f32 * 8.0);
-                let to = here + side * (far * k.signum() as f32);
-                (goes(here + d) && goes(here + d + ahead) && goes(to)).then_some(to)
+                let free = goes(here + d) && goes(here + d + ahead);
+                free.then(|| aside(k.signum() as f32)).flatten()
             }));
+        }
+        // Up steep stairs, its shoulders over the steps after the next.
+        if moved.is_none() && !flying && up == 0 && bars.none() {
+            let to = here + step;
+            let low = here.y as f64 - room.half;
+            let climbs = [0.0, body.wide * 0.25, body.wide * 0.5].into_iter().any(|on| {
+                let at = to + direction * on as f32;
+                let feet = [at.x as f64, low, at.z as f64];
+                body::floor(&room.live, feet, body.step_up + 0.5).is_some_and(|f| f > low + 1.0)
+            });
+            let slim = [body.wide * 0.5, body.wide * 0.25];
+            let fits = |w: f64| w < wide && room.free(self, cx, to, w);
+            if climbs && slim.into_iter().any(fits) && !hill(to) {
+                moved = Some(to);
+            }
         }
         // (Along the front of what bars it it gets nowhere.)
         let slid_past = moved.is_some();
@@ -2432,9 +2610,11 @@ impl MonsterAi {
                     walked: tick,
                     version: versions[usize::from(!opens)],
                     anchor: at,
+                    round: (at, 0.0),
                     held: 0.0,
                     counted: false,
                     stray: Default::default(),
+                    tours: Vec::new(),
                     left: Default::default(),
                 },
             );

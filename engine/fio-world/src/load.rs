@@ -283,6 +283,59 @@ mod tests {
         assert!(n >= 30, "{n}");
     }
 
+    /// Opening a shipped map and saving it loses no key of any brush or
+    /// entity, moves no brush, and changes the size of none but those whose
+    /// stored size was not their shape's. (An empty list of connections is
+    /// not written, nor are copies of the materials a brush's planes have.)
+    #[test]
+    fn shipped_maps_lose_no_keys() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../maps");
+        let private = fio_format::level::RENDERER_PRIVATE_KEYS;
+        let mut lost = std::collections::BTreeMap::<String, usize>::new();
+        let mut nodraw = 0;
+        for p in fio_format::pack_maps::files(&dir) {
+            let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&p).unwrap()).unwrap();
+            if doc.get("version") != Some(&Value::Int(5)) {
+                continue;
+            }
+            let saved = load(&doc).0.to_level();
+            for list in ["brushes", "things"] {
+                let of = |d: &Value| d.get(list).and_then(Value::as_array).cloned();
+                let (was, now) = (of(&doc).unwrap_or_default(), of(&saved).unwrap_or_default());
+                assert_eq!(was.len(), now.len(), "{}", p.display());
+                for (a, b) in was.iter().zip(&now) {
+                    let props = |v: &Value| v.get("properties").unwrap_or(v).as_object().cloned();
+                    let (a, b) = (props(a).unwrap(), props(b).unwrap());
+                    let spare = |k: &str| match k {
+                        "io_connections" => !a.get(k).is_some_and(Value::truthy),
+                        "textures" => fio_geometry::brush::brush_has_geometry(&a),
+                        _ => private.contains(&k),
+                    };
+                    for k in a.keys().filter(|k| !spare(k)) {
+                        if !b.contains_key(k) {
+                            let what = format!("{} {list} {k}", p.display());
+                            *lost.entry(what).or_default() += 1;
+                        }
+                    }
+                    if list == "things" {
+                        continue;
+                    }
+                    assert_eq!(a.get("pos"), b.get("pos"), "{}", p.display());
+                    nodraw +=
+                        usize::from(a.contains_key("colour") && fio_geometry::kinds::is_clip(&a));
+                    let size = |m: &Map| m.get("size").and_then(Value::as_vec3);
+                    let (Some(s), Some(t)) = (size(&a), size(&b)) else {
+                        continue;
+                    };
+                    let off = (0..3).map(|i| (s[i] - t[i]).abs()).fold(0.0, f64::max);
+                    assert!(off == 0.0 || off > 1e-9, "{}: {s:?} {t:?}", p.display());
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{lost:#?}");
+        assert!(nodraw > 0, "no brush to try it on");
+    }
+
     #[test]
     fn newer_map_version_is_refused() {
         let doc = fio_json::parse(r#"{"version": 99, "brushes": [], "things": []}"#).unwrap();

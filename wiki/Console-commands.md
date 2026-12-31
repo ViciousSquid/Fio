@@ -159,6 +159,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `setpos` | `teleport` | `<name> <place>` | *New in 4.0.* Play only. Moves any entity but a brush, to another entity (name or UUID), `!player` or `<x> <y> <z>`. `!player` as the name is the player. Stop puts everything back. |
 | `cam` | `camera` | `[1\|2\|3] [seconds]` | Play's camera: `1` first person, `2` third person (*new in 4.0*), `3` overhead; alone, the next one. The time comes after the camera (`cam 3 0.5`; default `1` second, `0` at once). A lone number that is none of the three is a time: `cam 0` steps to the next camera at once. The names of 3.6 still work: `overhead top topdown top-down td down`, `fp first firstperson first-person fps person`. See [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera). |
 | `ss` | | none | Play only. Turns split-screen on or off, as **F9** does. See [Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen). |
+| `screenshot` | | none | *New in 4.0.* Saves what the view shows as a JPEG, without the console over it. The console prints the full path as a link that opens the picture. User-only. |
 | `monsterdebug` | | `[on\|off]` | Opens or closes the Monster Debug window: overview, inspector, perception, combat and patrol. **F7** in Play. User-only. |
 | `botbrains` | | | Opens or closes [Bot Brains](https://github.com/ViciousSquid/Fio/wiki/Bots#look-inside-bot-brains): what a game's bots have learned. User-only. |
 | `botdebug` | | `[on\|off]` | Opens or closes the bots' window. Bots do not run in 4.0 yet. User-only. |
@@ -189,6 +190,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `trail` | | `<who> [on\|off]` | See [trail](#firing-trail-and-above). |
 | `above` | | `<who> [picture] [\| picture]` | See [above](#firing-trail-and-above). |
 | `glow` | | `<who> [red green blue]` | See [glow](#firing-trail-and-above). |
+| `arrive` | | `<who or place> [red green blue]` | See [arrive](#firing-trail-and-above). |
 | `overlay` | | `<who> [red green blue]` | See [overlay](#firing-trail-and-above). |
 | `voice` | | `<who> [sound]` | See [voice](#firing-trail-and-above). |
 | `gib` | | `<who> [by <whom>]` | See [gib](#gib). |
@@ -282,6 +284,7 @@ Flag.OnCollected   → Cmd.RunCommand   (parameter: "sound flag.wav Base")
 | `above <who> [picture]` | `above !player assets/sprites/health.png` | A picture over their head. Without a picture: nothing |
 
 | `glow <who> [red green blue]` | `glow !player 255 31 26` | They give off light in that colour, 0 to 255 each. Without a colour: no more. A pickup shines too, if you give it the property `glow` with three such numbers; its light is out while it is away |
+| `arrive <who> [red green blue]` | `arrive Goblin 255 125 8` | The spawn effect: for 2.3 seconds rings of light, fire and stones rise round them from the floor and light up what is near, while they fade in. Without a colour it is white. `x y z` works as well, for the light and fire alone. A Player Start plays it by itself |
 | `overlay <who> [red green blue]` | `overlay !player 255 72 20` | Something in that colour writhes round the edges of their screen, and the middle stays clear. It comes in 1 second. Without a colour it goes in 2. Give it to a monster, and whoever spectates it sees it |
 | `voice <who> [sound]` | `voice Goblin engine-room.wav` | A sound goes along with them, over and over. Without a sound it comes to its end. Save games do not keep it |
 

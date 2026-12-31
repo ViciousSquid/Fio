@@ -1112,10 +1112,11 @@ impl MonsterAi {
         for (i, &row) in rows.iter().enumerate() {
             let h = self.table.monsters[row];
             let pos = self.table.pos[row];
-            let g = ground[i];
+            let half = self.table.sprite_height[row] / 2.0;
+            let g = terrain::over_slit(cx.grid, pos[0], pos[2], pos[1] - half, ground[i]);
             self.table.ground_y[row] = g;
             let vel = self.fact(cx.world, h).falling;
-            let target_y = g + self.table.sprite_height[row] / 2.0;
+            let target_y = g + half;
             let has_ground = !g.is_nan();
             let falling = has_ground && pos[1] > target_y + 1.0;
             let settle = has_ground && !falling && (pos[1] - target_y).abs() > 1.0;
@@ -1192,10 +1193,12 @@ impl MonsterAi {
                 for (j, &i) in asked.iter().enumerate() {
                     // (Under what moves it is asked for again.)
                     let moving = cx.grid.moving_over(s.x[j], s.z[j]);
+                    let half = self.table.sprite_height[rows[i]] / 2.0;
+                    let foot = p32[i][1] as f64 - half;
                     self.table.floor[rows[i]] = Floor {
                         at: p32[i],
                         still: if moving { u64::MAX } else { still },
-                        ground: ground[j],
+                        ground: terrain::over_slit(cx.grid, s.x[j], s.z[j], foot, ground[j]),
                         hill: on_terrain.get(j).copied().unwrap_or(false),
                     };
                 }
@@ -1836,8 +1839,10 @@ impl MonsterAi {
             let pos = pos64(cx.world, thing);
             match terrain::ground_under(cx.grid, pos[0], pos[2], pos[1]).0 {
                 Some(ground_y) => {
-                    let sprite_h = f.sprite_height;
-                    let target_y = ground_y + sprite_h / 2.0;
+                    let half = f.sprite_height / 2.0;
+                    let foot = pos[1] - half;
+                    let ground_y = terrain::over_slit(cx.grid, pos[0], pos[2], foot, ground_y);
+                    let target_y = ground_y + half;
                     if pos[1] > target_y + 1.0 {
                         vel_y += cx.gravity * delta;
                         if vel_y < MONSTER_TERMINAL_VEL {
@@ -2318,6 +2323,13 @@ impl MonsterAi {
         let half_height = self.fact(cx.world, thing).sprite_height / 2.0;
         if let Some(ground_y) = ground {
             let foot_y = thing_pos.y as f64 - half_height;
+            let ground_y = terrain::over_slit(
+                cx.grid,
+                thing_pos.x as f64,
+                thing_pos.z as f64,
+                foot_y,
+                ground_y,
+            );
             let (stands, rest) = terrain::stands(foot_y, vel_y, ground_y, hill);
             if !stands {
                 vel_y += cx.gravity * delta;

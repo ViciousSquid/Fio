@@ -50,6 +50,7 @@ fn only_seen(cmd: &str) -> bool {
         "help"
             | "clear"
             | "condump"
+            | "screenshot"
             | "stop"
             | "quit"
             | "quitgame"
@@ -130,6 +131,7 @@ fn leaves_objects_alone(cmd: &str) -> bool {
             "help"
                 | "clear"
                 | "condump"
+                | "screenshot"
                 | "play"
                 | "stop"
                 | "quit"
@@ -400,6 +402,7 @@ impl App {
             "trail" => self.cmd_trail(a),
             "above" => self.cmd_above(a),
             "glow" => self.cmd_glow(a),
+            "arrive" => self.cmd_arrive(a),
             "overlay" => self.cmd_overlay(a),
             "voice" => self.cmd_voice(a),
             "gib" => self.cmd_gib(a),
@@ -451,6 +454,7 @@ impl App {
             "monsterdebug" => self.cmd_monster_debug(a),
             "botbrains" => self.toggle_bot_brains(),
             "botdebug" => self.cmd_bot_debug(a),
+            "screenshot" => self.cmd_screenshot(),
             "ss" => {
                 if self.require_play("ss") {
                     self.toggle_split_screen();

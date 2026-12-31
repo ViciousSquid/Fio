@@ -112,7 +112,12 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
                 );
             }
         }
-        for (key, at) in [("goal", f.goal), ("seen", f.seen), ("anchor", f.anchor)] {
+        for (key, at) in [
+            ("goal", f.goal),
+            ("seen", f.seen),
+            ("anchor", f.anchor),
+            ("round", f.round.0),
+        ] {
             o.insert(key, Value::vec3(at));
         }
         if f.goal_up != 0 {
@@ -122,6 +127,7 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
             o.insert("asked", Value::vec3(f.asked));
         }
         o.insert("held", Value::Float(f.held));
+        o.insert("rounds", Value::Float(f.round.1));
         if let Some(to) = f.stray.to {
             o.insert("stray", Value::vec3(to));
         }
@@ -134,6 +140,20 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
             .collect();
         if !left.is_empty() {
             o.insert("left", Value::Array(left.into_iter().collect()));
+        }
+        let tours = f.tours.iter().filter(|t| t.until > nav.tick);
+        let tours: Vec<Value> = tours
+            .map(|t| {
+                list([
+                    Value::vec3(t.to),
+                    names.node(doc, f.mesh, t.by),
+                    tick(t.until),
+                    Value::Bool(t.on),
+                ])
+            })
+            .collect();
+        if !tours.is_empty() {
+            o.insert("tours", list(tours));
         }
         for (key, at) in [("look", f.look), ("looked", f.looked), ("walked", f.walked)] {
             o.insert(key, tick(at));
@@ -472,6 +492,16 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
             let until = int(v.get(1)).min(nav.tick + CLOSED_TICKS);
             *l = (node, until, vec3(v.get(2)).unwrap_or(here));
         }
+        let tour = |t: &Value| {
+            let t = t.as_array()?;
+            Some(detours::Tour {
+                to: vec3(t.first())?,
+                by: places.node(mesh, t.get(1)).unwrap_or(NONE),
+                until: int(t.get(2)).min(nav.tick + detours::KEEPS),
+                on: is(t.get(3)),
+            })
+        };
+        let tours = rows(o, "tours").iter().filter_map(tour);
         let follow = Follow {
             goal: vec3(o.get("goal")).unwrap_or(here),
             goal_up: int(o.get("goal_up")).min(5) as u8,
@@ -489,11 +519,16 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
             },
             anchor: vec3(o.get("anchor")).unwrap_or(here),
             held: number(o.get("held")).unwrap_or(0.0),
+            round: (
+                vec3(o.get("round")).unwrap_or(here),
+                number(o.get("rounds")).unwrap_or(0.0),
+            ),
             counted: is(o.get("counted")),
             stray: stray::Stretch {
                 to: vec3(o.get("stray")),
                 until: int(o.get("stray_until")).min(nav.tick + CLOSED_TICKS),
             },
+            tours: tours.take(detours::TOURS).collect(),
             left,
         };
         nav.follows.insert(h, follow);

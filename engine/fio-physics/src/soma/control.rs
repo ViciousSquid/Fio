@@ -164,6 +164,7 @@ impl Soma {
         let origin = origin.unwrap_or([0.0; 3]);
         if !origin.iter().all(|v| v.is_finite()) {
             self.rows.position[row] = [f64::NAN; 3];
+            self.cells.moved(row);
             self.rows.velocity[row] = [0.0; 3];
             self.rows.spin[row] = [0.0; 3];
             self.rows.awake[row] = false;

@@ -133,6 +133,13 @@ pub enum Entry {
         serial: u64,
         count: u32,
     },
+    /// A file Fio wrote for the user: `[category] text path`, the path a
+    /// link that opens it.
+    File {
+        category: String,
+        text: String,
+        path: PathBuf,
+    },
     /// `debug_log_group(category, title, lines)`: a title and its lines in
     /// one outline.
     Group {
@@ -147,6 +154,11 @@ impl Entry {
     pub fn plain(&self) -> String {
         match self {
             Entry::Log { category, text } => format!("[{category}] {text}"),
+            Entry::File {
+                category,
+                text,
+                path,
+            } => format!("[{category}] {text} {}", path.display()),
             Entry::Echo(c) => format!("] {c}"),
             Entry::Toast { text, count, .. } if *count > 1 => format!("{text}  \u{d7}{count}"),
             Entry::Toast { text, .. } => text.clone(),
@@ -163,7 +175,9 @@ impl Entry {
     /// The category it is logged in (a toast's own, else "Toasts").
     pub fn category(&self) -> Option<&str> {
         match self {
-            Entry::Log { category, .. } | Entry::Group { category, .. } => Some(category),
+            Entry::Log { category, .. }
+            | Entry::Group { category, .. }
+            | Entry::File { category, .. } => Some(category),
             Entry::Echo(_) => None,
             Entry::Toast { category, .. } => Some(category.as_deref().unwrap_or(TOAST_CATEGORY)),
         }
@@ -241,6 +255,15 @@ impl Console {
         self.push(Entry::Log {
             category: category.into(),
             text: message.into(),
+        });
+    }
+
+    /// Where a file is that Fio wrote for the user, to open it by.
+    pub fn file(&mut self, category: &str, text: impl Into<String>, path: PathBuf) {
+        self.push(Entry::File {
+            category: category.into(),
+            text: text.into(),
+            path,
         });
     }
 
@@ -403,8 +426,8 @@ impl Console {
         match (e, self.entity.as_deref()) {
             (Entry::Echo(_), _) | (Entry::Toast { .. }, Some(_)) => true,
             (Entry::Toast { .. }, None) => category(e),
-            (Entry::Group { .. }, Some(name)) => e.plain().contains(name),
-            (Entry::Group { .. }, None) => category(e),
+            (Entry::Group { .. } | Entry::File { .. }, Some(name)) => e.plain().contains(name),
+            (Entry::Group { .. } | Entry::File { .. }, None) => category(e),
             (Entry::Log { category: c, text }, name) => {
                 name.map_or_else(|| category(e), |n| text.contains(n) || c.contains(n))
                     && !self.hide.hides(c, text)
@@ -532,6 +555,7 @@ pub const ACCEPTED: &[&str] = &[
     "trail",
     "above",
     "glow",
+    "arrive",
     "overlay",
     "voice",
     "gib",
@@ -676,6 +700,7 @@ pub const ACCEPTED: &[&str] = &[
     "hitboxes",
     "debugsounds",
     // The players.
+    "screenshot",
     "ss",
     // The AI (`ai_debug_ui.rs`).
     "monsterdebug",
@@ -707,6 +732,7 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[];
 /// the bounces of its sky light (`radiosity`);
 /// antialiasing; and sending a monster somewhere.
 pub const RUST_COMMANDS: &[&str] = &[
+    "screenshot",
     // What the right mouse button does, for a key of the user's (`bind E use`).
     "use",
     "r_brightness",
@@ -736,6 +762,7 @@ pub const RUST_COMMANDS: &[&str] = &[
     "trail",
     "above",
     "glow",
+    "arrive",
     "overlay",
     "voice",
     "gib",
@@ -921,6 +948,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["play"], "- Start Play, as the Play button does"),
         (&["stop"], "- Stop the Play that is running and return to the editor"),
         (&["condump"], "[N] - Write the console history (or only its last N messages) to logs/console.txt; an existing file is never overwritten"),
+        (&["screenshot"], "- Save what the view shows as a JPEG; the console says where, with a link that opens it"),
         (&["fps"], "- Toggle FPS display"),
         (&["bind"], "<key> <command> - Bind a key to a console command (no arguments opens the bind dialog)"),
         (&["use"], "- Use, pick up or put down, as the right mouse button does in Play; after 'bind E use' the prompts show E"),
@@ -988,6 +1016,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["trail"], "<!player or monster> [on|off] - Play: it leaves the trail behind it that flyers do"),
         (&["above"], "<!player or monster> [picture] [| picture] - Play: a picture of assets/ over its head and, after the bar, one on its body; without one, nothing"),
         (&["glow"], "<!player or monster> [red green blue] - Play: they give off light in that colour; without one, no more   (example: glow !player 255 31 26)"),
+        (&["arrive"], "<who or place> [red green blue] - Play: light, fire and rings of that colour rise round them, as round who has just come; without a colour they are white   (example: arrive Goblin 255 125 8)"),
         (&["overlay"], "<!player or monster> [red green blue] - Play: something in that colour writhes round the edges of their screen; it comes in a second and, without a colour, goes in two   (example: overlay !player 255 72 20)"),
         (&["voice"], "<!player or monster> [sound] - Play: a sound of assets/sounds goes along with them, over and over; without one it comes to its end   (example: voice !player engine-room.wav)"),
         (&["gib"], "<!player or monster> [by <whom>] - Play: a dead body is blown to pieces: blood, a shake of the view, no corpse   (example: gib Goblin by !player)"),

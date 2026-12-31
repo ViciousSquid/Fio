@@ -3,11 +3,11 @@
 //! to build and play it, and how to add an arena.
 //!
 //! A map has all that is not a rule: the walls and the navigation, the
-//! supplies, eight monsters, who are the bots, the Player Starts, where
+//! supplies, twelve monsters, who are the bots, the Player Starts, where
 //! fighters come back, and for Capture the Flag two Props named `Red flag`
 //! and `Blue flag` (or, as the teams are called, `Orange flag` and `Avocado
-//! flag`). The GUIs are brushes named `Clock`, `Feed`, `Status`, `Board` and
-//! `Menu`; the LogicState `Match` holds what the clock shows.
+//! flag`). The GUIs are brushes named `Clock`, `Status`, `Board` and `Menu`;
+//! the LogicState `Match` holds what the clock shows.
 //!
 //! Fio's monsters see, shoot and find their way by themselves, over the map's
 //! own navigation. What is done here is what makes them bots: what each of
@@ -181,10 +181,13 @@ const EARLY: u32 = 240;
 const HANDICAP: f64 = 0.7;
 /// See [`Fighter::bare`].
 const BARE: u32 = 8;
-/// Kills told of at once.
-const FEED: usize = 5;
 /// How far from its flag a guard goes about.
 const WATCHED: f32 = 640.0;
+/// How much longer than the shortest a way may be that a bot takes, in
+/// percent.
+const DETOURS: u32 = 50;
+/// With less health than this and somebody after it, it does not dawdle.
+const HURT: f64 = 60.0;
 /// Ticks it has for the way to its next place, and for looking about there,
 /// and how near is there.
 const ROUND: u32 = 480;
@@ -203,6 +206,9 @@ const KIT: &str = "kit";
 /// It is to have so many places to come back at.
 const PLACES: usize = 8;
 const FEW: usize = 6;
+/// So many of one side begin at a place of their own: half of the bots there
+/// can be, and a few people.
+const ENOUGH: usize = 9;
 /// Those to choose from without teams. (Nobody twice: no marine in a hood, who
 /// looks like the hazmat man, none without a helmet, who is the same marine,
 /// and none as in Settings, who is one of these.)
@@ -302,6 +308,8 @@ const PREVIEW_LETTERS: usize = 33;
 /// A line of the scores: from where on, how high, and across the board.
 const SCORES_AT: usize = 164;
 const SCORE_HIGH: usize = 36;
+/// So many lines the board has room for.
+const SCORE_LINES: usize = 17;
 const SCORES_WIDE: usize = 900;
 const ARENA: usize = 76;
 /// How many of `all` buttons stand side by side.
@@ -341,8 +349,12 @@ pub struct Team {
     pub id: &'static str,
     /// What players read. (A map may call it so as well.)
     pub title: &'static str,
+    /// And what Fio's editor calls it: `Green flag`.
+    pub word: &'static str,
     /// Its colour, as a character has it.
     pub colour: &'static str,
+    /// Of the light and fire round who comes back.
+    pub glow: &'static str,
 }
 /// The teams, in Fio's own colours: burnt orange and avocado. The flags, the
 /// Player Starts' figures and the lights and signs of the maps are painted in
@@ -352,12 +364,16 @@ pub const TEAMS: [Team; 2] = [
     Team {
         id: "Red",
         title: "Orange",
+        word: "Orange",
         colour: "#be4812",
+        glow: "#ff7d08",
     },
     Team {
         id: "Blue",
         title: "Avocado",
+        word: "Green",
         colour: "#a4ac48",
+        glow: "#a4ac48",
     },
 ];
 
@@ -409,12 +425,11 @@ const PLAYER_WAITS: u32 = 30 * TICKS as u32;
 /// Fio's word for the players' own side; the other team is just another.
 const OURS: &str = "player";
 const THEIRS: &str = "1";
-const SCREENS: [&str; 5] = ["Clock", "Feed", "Status", "Board", "Menu"];
+const SCREENS: [&str; 4] = ["Clock", "Status", "Board", "Menu"];
 const CLOCK: usize = 0;
-const FEEDS: usize = 1;
-const STATUS: usize = 2;
-const BOARD: usize = 3;
-const MENU: usize = 4;
+const STATUS: usize = 1;
+const BOARD: usize = 2;
+const MENU: usize = 3;
 /// So many letters of a player's name are shown.
 const NAME: usize = 14;
 
@@ -427,6 +442,17 @@ enum Phase {
     Over,
     /// The announcer counts: everybody stands where they begin.
     Counting,
+}
+
+/// Where one begins when every start is taken.
+#[derive(Clone, Copy)]
+struct Beside {
+    /// A player's middle.
+    at: [f64; 3],
+    /// Whose it is; `None`: anybody's.
+    team: Option<usize>,
+    /// In the air: for who flies.
+    aloft: bool,
 }
 
 #[derive(Default)]
@@ -554,7 +580,6 @@ struct Multiplayer {
     /// Ticks of the match so far, or since it was over.
     ticks: u32,
     fighters: Vec<Fighter>,
-    feed: Vec<String>,
     flags: [Flag; 2],
     /// What the announcer has yet to say, and for how many ticks something
     /// else is heard. (Not kept: a saved game goes on without a word.)
@@ -597,6 +622,9 @@ struct Multiplayer {
     /// The places on the floor that were found besides the Player Starts, in
     /// a map with few: they are the last of `spots`, with no object.
     found: Vec<[f64; 3]>,
+    /// Where one begins when every start of theirs is taken. They are looked
+    /// for once, as the world begins: a button may not take that long.
+    beside: Vec<Beside>,
     /// What the bots of a team tell each other: the LogicStates `Red knows`
     /// and `Blue knows`.
     told: [Object; 2],
@@ -611,7 +639,7 @@ struct Multiplayer {
     state: Object,
     /// The primary Player Start: it says who the players are.
     start: Object,
-    screens: [Object; 5],
+    screens: [Object; SCREENS.len()],
     // Kept from tick to tick, so that a tick makes no new lists.
     near: Vec<Near>,
     places: Vec<Option<[f64; 3]>>,
@@ -640,13 +668,13 @@ fn named(fio: &Fio, kind: &str, name: &str) -> Object {
     found.unwrap_or(Object::NONE)
 }
 
-/// What a team has: `Red flag`, or `Orange flag`.
+/// What a team has: `Red flag`, or `Orange flag`; `Blue`, `Avocado` or
+/// `Green flag`.
 fn of_team(fio: &Fio, kind: &str, team: &Team, what: &str) -> Object {
     let of = |name: &str| named(fio, kind, &format!("{name} {what}"));
-    match of(team.id) {
-        Object::NONE => of(team.title),
-        found => found,
-    }
+    let names = [team.id, team.title, team.word];
+    let found = names.into_iter().map(of).find(|o| !o.is_none());
+    found.unwrap_or(Object::NONE)
 }
 
 /// The object needed: without it the console says so.
@@ -654,6 +682,23 @@ fn needed(fio: &Fio, kind: &str, name: &str) -> Object {
     let found = named(fio, kind, name);
     if found.is_none() {
         fio.log(&format!("The map has no {kind} named {name}"));
+    }
+    found
+}
+
+/// The brushes with the match's GUIs. All are looked for at once: a map can
+/// have thousands of brushes, and to go over them for each is more than Fio
+/// lets a game do while a map loads.
+fn screens(fio: &Fio) -> [Object; SCREENS.len()] {
+    let mut found = [Object::NONE; SCREENS.len()];
+    for brush in fio.find("brush") {
+        let name = fio.property(brush, "name").unwrap_or_default();
+        if let Some(n) = SCREENS.iter().position(|s| *s == name) {
+            found[n] = brush;
+        }
+    }
+    for (name, _) in SCREENS.iter().zip(found).filter(|f| f.1.is_none()) {
+        fio.log(&format!("The map has no brush named {name}"));
     }
     found
 }
@@ -777,7 +822,7 @@ impl Multiplayer {
             &self.arenas.len().saturating_sub(1).to_string(),
         );
         self.guest = fio.find("monster").into_iter().any(|m| from_kit(fio, m));
-        self.screens = SCREENS.map(|name| needed(fio, "brush", name));
+        self.screens = screens(fio);
         self.flag_props = TEAMS.map(|team| of_team(fio, "prop_physics", &team, "flag"));
         let team_of = |who: Object| {
             let whose = fio.property(who, "team").unwrap_or_default();
@@ -818,6 +863,8 @@ impl Multiplayer {
                 "event" if says("name").starts_with("Haste") => Kind::Haste,
                 "event" if says("name").starts_with("Rage") => Kind::Rage,
                 "item" if says("collect_item") == "gun3" => Kind::Rockets,
+                // (Everybody has a pistol: nobody goes for one.)
+                "item" if says("collect_item") == "gun1" => return None,
                 "item" => Kind::Shotgun,
                 _ => return None,
             };
@@ -909,6 +956,49 @@ impl Multiplayer {
             let meets = |a, b| built(fio, &bodies, a, b);
             let found = spots::more(&starts, PLACES - starts.len(), &meets);
             found.into_iter().for_each(|at| self.add_place(at));
+        }
+        self.find_beside(fio);
+    }
+
+    /// Places beside the starts, one after the other for each of them, until
+    /// each side has [`ENOUGH`] in all.
+    fn find_beside(&mut self, fio: &Fio) {
+        self.beside.clear();
+        let bodies = bodies(fio);
+        let meets = |a, b| built(fio, &bodies, a, b);
+        let sides: Vec<Option<usize>> = match self.spots.iter().any(|s| s.2.team.is_some()) {
+            true => vec![Some(0), Some(1)],
+            false => vec![None],
+        };
+        for side in sides {
+            let starts = self.spots.iter().filter(|s| s.2.team == side);
+            let starts: Vec<[f64; 3]> = starts.map(|s| s.2.at).collect();
+            let most = ENOUGH * if side.is_none() { 2 } else { 1 };
+            let mut taken: Vec<([f64; 3], bool)> =
+                self.spots.iter().map(|s| (s.2.at, false)).collect();
+            taken.extend(self.beside.iter().map(|p| (p.at, false)));
+            let mut left = starts.clone();
+            let mut n = starts.len();
+            while n < most && !left.is_empty() {
+                left.retain(|start| {
+                    if n >= most {
+                        return false;
+                    }
+                    let floor = lower(*start, PLAYER_UP);
+                    let place = spots::beside(floor, PLAYER_UP, &taken, &meets);
+                    if let Some((floor, aloft)) = place {
+                        let at = lower(floor, -PLAYER_UP);
+                        taken.push((at, false));
+                        self.beside.push(Beside {
+                            at,
+                            team: side,
+                            aloft,
+                        });
+                        n += 1;
+                    }
+                    place.is_some()
+                });
+            }
         }
     }
 
@@ -1074,7 +1164,6 @@ impl Multiplayer {
         self.write(fio, CLOCK, "leader", "{match.leader}");
         self.show_scores(fio);
         self.show_clock(fio);
-        self.show_feed(fio);
         self.keep_screens(fio);
         self.show_status(fio);
     }
@@ -1239,7 +1328,7 @@ impl Multiplayer {
             if self.phase == Phase::Counting {
                 self.hold(fio, i);
             }
-            self.tell(fio, format!("{} has joined", self.fighters[i].title));
+            fio.log(&format!("{} has joined", self.fighters[i].title));
         } else if playing {
             let larger = self
                 .settings
@@ -1258,7 +1347,7 @@ impl Multiplayer {
             self.leave(fio, i);
             fio.input(self.fighters[i].who, "Disable", "");
             fio.input(self.fighters[i].who, "Hide", "");
-            self.tell(fio, format!("{} has left", self.fighters[i].title));
+            fio.log(&format!("{} has left", self.fighters[i].title));
         }
         let now = if more { now + 1 } else { now - 1 };
         (self.settings.bots, self.chosen.bots) = (now, now);
@@ -1296,7 +1385,6 @@ impl Multiplayer {
         }
         self.music(fio, false);
         self.calls.clear();
-        self.feed.clear();
         self.quiet = 0;
         self.look_at_scores(fio, None, false);
         self.show(fio, BOARD, false);
@@ -1580,7 +1668,6 @@ impl Multiplayer {
         self.phase = Phase::Waiting;
         self.join(fio);
         (self.phase, self.ticks) = (Phase::Fighting, 0);
-        self.feed.clear();
         for state in self.told {
             fio.input(state, "ClearAll", "");
         }
@@ -1619,7 +1706,6 @@ impl Multiplayer {
             self.show(fio, screen, on);
         }
         self.look_at_scores(fio, None, false);
-        self.show_feed(fio);
         self.calls.clear();
         self.quiet = 0;
         // (Any of them, but not the same twice in a row.)
@@ -1812,13 +1898,27 @@ impl Multiplayer {
             return;
         };
         f.at = spot.at;
-        let to = match fio.name(*start) {
+        // With more of a side than it has Player Starts one stands beside
+        // who is there, not in them.
+        let beside = spots::taken(spot.at, &others).then(|| {
+            let free = |p: &&Beside| {
+                (team.is_none() || p.team == team)
+                    && (flies || !p.aloft)
+                    && !spots::taken(p.at, &others)
+            };
+            self.beside.iter().find(free).map(|p| p.at)
+        });
+        let beside = beside.flatten();
+        if let Some(at) = beside {
+            f.at = at;
+        }
+        let to = match fio.name(*start).filter(|_| beside.is_none()) {
             Some(start) if !f.bot || (!self.guest && !f.flies) => start,
             // (A Player Start may be too low for a bot, which is taller: who
             // walks is put on the floor, but one that flies would be in it.)
             _ => {
                 let up = f.up() - PLAYER_UP;
-                let [x, y, z] = lower(spot.at, -up);
+                let [x, y, z] = lower(f.at, -up);
                 format!("{x} {y} {z}")
             }
         };
@@ -1834,6 +1934,31 @@ impl Multiplayer {
             }
         }
         self.dress(fio, i);
+        self.arrive(fio, i, *start);
+    }
+
+    /// Fio's spawn effect round fighter `i`, who has come at `start`. In a
+    /// game with teams, and at a team's own Player Start, it is the team's
+    /// colour and always there; else the Player Start says.
+    fn arrive(&self, fio: &Fio, i: usize, start: Object) {
+        let f = &self.fighters[i];
+        let whose = fio.property(start, "team").unwrap_or_default();
+        let of_start = TEAMS.iter().position(|t| {
+            let names = [t.id, t.title, t.word];
+            names.iter().any(|n| whose.eq_ignore_ascii_case(n))
+        });
+        let team = if self.settings.teams() {
+            Some(f.team)
+        } else {
+            of_start
+        };
+        let colour = match team {
+            Some(team) => tint(TEAMS[team].glow),
+            None if fio.property(start, "spawn_effect").as_deref() == Some("false") => return,
+            None => fio.property(start, "spawn_colour").unwrap_or_default(),
+        };
+        let colour = colour.replace(['[', ']', ','], " ");
+        fio.command(&format!("arrive {} {}", f.id, colour.trim()));
     }
 
     /// `victim` has died, and who did it is known, or nobody did.
@@ -1891,19 +2016,10 @@ impl Multiplayer {
             let dead = &self.fighters[victim].id;
             fio.command(&format!("deathcam {who} | {said} | {dead}"));
         }
-        self.tell(fio, line);
+        fio.log(&line);
         self.let_fall(fio, victim);
         self.show_status(fio);
         self.scored(fio);
-    }
-
-    fn tell(&mut self, fio: &Fio, line: String) {
-        fio.log(&line);
-        self.feed.push(line);
-        if self.feed.len() > FEED {
-            self.feed.remove(0);
-        }
-        self.show_feed(fio);
     }
 
     /// Somebody's score is another: it may be the last.
@@ -2017,9 +2133,9 @@ impl Multiplayer {
                 "{} dropped the {} flag",
                 self.fighters[i].title, TEAMS[flag].title
             );
-            self.tell(fio, line);
+            fio.log(&line);
             if lost {
-                self.tell(fio, format!("The {} flag is home again", TEAMS[flag].title));
+                fio.log(&format!("The {} flag is home again", TEAMS[flag].title));
                 self.say(RETURNED[flag]);
             }
         }
@@ -2096,7 +2212,7 @@ impl Multiplayer {
                 }
                 None => format!("The {} flag is home again", TEAMS[flag].title),
             };
-            self.tell(fio, line);
+            fio.log(&line);
         }
         self.events = events;
         if any {
@@ -2175,10 +2291,6 @@ impl Multiplayer {
         }
     }
 
-    fn show_feed(&self, fio: &Fio) {
-        self.write(fio, FEEDS, "feed", &self.feed.join("\\n"));
-    }
-
     fn show_scores(&self, fio: &Fio) {
         self.show_standing(fio);
         let teams = self.settings.teams();
@@ -2191,6 +2303,8 @@ impl Multiplayer {
                 f.deaths,
             )
         });
+        // (The last of more than there is room for are not shown.)
+        rows.truncate(SCORE_LINES);
         let column = |of: &dyn Fn(&Fighter) -> String| {
             rows.iter().map(|f| of(f)).collect::<Vec<_>>().join("\\n")
         };
@@ -3545,6 +3659,16 @@ impl Multiplayer {
             _ => mind.strays(&self.arena),
         };
         fio.set_property(bot, "strays", &strays.to_string());
+        // Not always the same way to a flag, home with one or back into the
+        // fight. What it needs it fetches the shortest way; and that is how
+        // it brings the flag home once it is hurt and somebody is after it.
+        let hurt = || fio.number(bot, "health").unwrap_or(0.0) < HURT;
+        let hurries = match wants {
+            Want::Supply(_) => true,
+            _ => task == Task::Carry && !calm && hurt(),
+        };
+        let detours = if hurries { 0 } else { DETOURS };
+        fio.set_property(bot, "detours", &detours.to_string());
         if self.fighters[i].flies {
             let off = self.keeps_off(fio, i);
             let f = &self.fighters[i];
@@ -3729,6 +3853,15 @@ impl Multiplayer {
         for [x, y, z] in &self.found {
             text += &format!("place\t{x}\t{y}\t{z}\n");
         }
+        for Beside {
+            at: [x, y, z],
+            team,
+            aloft,
+        } in &self.beside
+        {
+            let team = team.map_or(-1, |t| t as i32);
+            text += &format!("beside\t{x}\t{y}\t{z}\t{team}\t{}\n", u8::from(*aloft));
+        }
         let (watching, going) = (u8::from(self.watching), self.going.map_or(-1, i64::from));
         if let Some(track) = self.track {
             text += &format!("track\t{track}\n");
@@ -3754,9 +3887,6 @@ impl Multiplayer {
         }
         for heat in &self.warm {
             text += &format!("warm\t{heat}\n");
-        }
-        for line in &self.feed {
-            text += &format!("feed\t{line}\n");
         }
         for f in &self.fighters {
             let away = f.away.map_or(-1, i64::from);
@@ -3819,6 +3949,15 @@ impl Multiplayer {
                     self.chosen.arena = place.unwrap_or(here);
                 }
                 "place" => self.add_place([next!(), next!(), next!()]),
+                "beside" => {
+                    let at = [next!(), next!(), next!()];
+                    let (team, aloft): (i32, u8) = (next!(), next!());
+                    self.beside.push(Beside {
+                        at,
+                        team: usize::try_from(team).ok(),
+                        aloft: aloft != 0,
+                    });
+                }
                 "match" => {
                     self.phase = match next!() {
                         0 => Phase::Waiting,
@@ -3850,7 +3989,6 @@ impl Multiplayer {
                 }
                 "warm" => self.warm.push(next!()),
                 "track" => self.track = Some(words.next()?.parse::<usize>().ok()? % TRACKS.len()),
-                "feed" => self.feed.push(rest.into()),
                 "fighter" => {
                     let id = words.next()?;
                     let yes = |n: u8| n != 0;
@@ -3921,9 +4059,9 @@ impl Multiplayer {
     }
 }
 
-impl Game for Multiplayer {
-    fn start(&mut self, fio: &Fio) {
-        self.begin(fio);
+impl Multiplayer {
+    /// The rest of a start, once [`Multiplayer::begin`] has looked round.
+    fn go_in(&mut self, fio: &Fio) {
         self.begin_world(fio);
         self.join(fio);
         self.line_up_none(fio);
@@ -3934,6 +4072,13 @@ impl Game for Multiplayer {
         } else {
             self.begin_match(fio);
         }
+    }
+}
+
+impl Game for Multiplayer {
+    fn start(&mut self, fio: &Fio) {
+        self.begin(fio);
+        self.go_in(fio);
     }
 
     fn tick(&mut self, fio: &Fio, _dt: f64) {
@@ -4205,9 +4350,10 @@ impl Game for Multiplayer {
                 }
             }
             Some(false) => {
-                if self.fighters.is_empty() {
-                    self.start(fio);
-                }
+                // (It has looked round: to do that twice is half of all that
+                // Fio lets a game do while a map loads.)
+                *self = game;
+                self.go_in(fio);
                 let read = self.come_from(text);
                 if std::mem::take(&mut self.watching) && read.is_some() {
                     self.watch(fio, true);

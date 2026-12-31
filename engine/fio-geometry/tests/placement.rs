@@ -174,6 +174,26 @@ fn normalise_loaded_rederives_the_copy() {
     assert_eq!(pos(&bx), DVec3::splat(5.0));
 }
 
+/// A stored size that is the shape's but for the solver's rounding stays to
+/// the bit; one that is not is mended.
+#[test]
+fn normalise_loaded_keeps_a_size_that_is_right() {
+    let mut b = angled_brush("kept", v(10.0, 0.0, 0.0), DVec3::splat(64.0), v(1.0, 1.0, 0.0));
+    let solved = size(&b);
+    let stored = solved + v(3e-11, 0.0, -2e-11);
+    assert_ne!(stored, solved);
+    b.insert("size", fl3(stored));
+    let before = b.clone();
+    bp::normalise_loaded(&mut b);
+    assert_eq!(b, before);
+    b.insert("size", fl3(stored - v(0.7, 0.0, 0.0)));
+    bp::normalise_loaded(&mut b);
+    assert!(vapprox(size(&b), solved, 1e-12));
+    b.remove("size");
+    bp::normalise_loaded(&mut b);
+    assert!(vapprox(size(&b), solved, 1e-12));
+}
+
 // test_a_turned_half_is_the_aabb_of_the_turned_corners
 #[test]
 fn a_turned_half_is_the_aabb_of_the_turned_corners() {

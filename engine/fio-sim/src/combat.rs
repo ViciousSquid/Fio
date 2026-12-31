@@ -197,6 +197,42 @@ impl BloodSpurt {
     }
 }
 
+/// Who has just come (the console's `arrive`): where they stand on the floor,
+/// the colour of the light and the fire round them, and since when. They fade
+/// in as a pickup does that comes back. Only seen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arrival {
+    pub who: Comer,
+    pub at: [f64; 3],
+    pub tint: [u8; 3],
+    /// How large it is: 1 round somebody 100 tall.
+    pub size: f64,
+    pub seed: u64,
+    pub born: f64,
+}
+
+/// Whose arrival it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Comer {
+    /// By their id.
+    Player(u32),
+    Thing(Handle),
+    /// Nobody: a place.
+    Place,
+}
+
+impl Arrival {
+    /// How much of them is to be seen at `now`.
+    pub fn there(&self, now: f64) -> f64 {
+        ((now - self.born) / crate::pickups::RESPAWN_FADE_DURATION).clamp(0.0, 1.0)
+    }
+
+    /// How long it is to be seen.
+    pub const LASTS: f64 = 2.3;
+    /// The most at a time.
+    pub const MOST: usize = 32;
+}
+
 /// Who has been bitten (or hit with something held in the hand) or shot: where
 /// they are, where it came from, which monster (`None`: a player), and whether
 /// that killed them.
@@ -418,6 +454,9 @@ pub struct Gunfire {
     spit_serial: u64,
     /// Blood in the air (gore level [`VERHOEVEN`]), oldest first.
     pub spurts: Vec<BloodSpurt>,
+    /// Who has just come, oldest first.
+    pub arrivals: Vec<Arrival>,
+    arrival_serial: u64,
     /// `gore_level`.
     pub gore_level: usize,
     /// `projectile_sweeps`.
@@ -457,6 +496,8 @@ impl Default for Gunfire {
             spit: Vec::new(),
             spit_serial: 0,
             spurts: Vec::new(),
+            arrivals: Vec::new(),
+            arrival_serial: 0,
             gore_level: 1,
             projectile_sweeps: 0,
             blasts: Vec::new(),
@@ -1441,6 +1482,31 @@ impl Gunfire {
                 cx.now,
             );
         }
+    }
+
+    /// Somebody comes at `at`, on the floor, in light of the colour `tint`.
+    pub fn arrive(&mut self, who: Comer, at: [f64; 3], tint: [u8; 3], size: f64, now: f64) {
+        let stays = |a: &Arrival| now - a.born < Arrival::LASTS && (a.who != who || who == Comer::Place);
+        self.arrivals.retain(stays);
+        if self.arrivals.len() >= Arrival::MOST {
+            self.arrivals.remove(0);
+        }
+        self.arrival_serial = self.arrival_serial.wrapping_add(1) % 1000;
+        self.arrivals.push(Arrival {
+            who,
+            at,
+            tint,
+            size,
+            seed: self.arrival_serial,
+            born: now,
+        });
+    }
+
+    /// How much of player `id` is to be seen at `now`: less than 1 while they
+    /// have only just come.
+    pub fn there(&self, id: u32, now: f64) -> f64 {
+        let own = self.arrivals.iter().find(|a| a.who == Comer::Player(id));
+        own.map_or(1.0, |a| a.there(now))
     }
 
     /// Whoever was hurt bleeds, whoever did it: on what is behind them, and of

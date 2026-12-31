@@ -229,6 +229,25 @@ fn escape_pauses_and_the_games_menu_is_a_button_there() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The same while the ticks run on their own thread, as they do whenever a
+/// key is pressed in a real window.
+#[test]
+fn escape_shows_the_games_button_while_the_ticks_are_away() {
+    let _one = one_package();
+    let dir = folder("multiplayer-escape-away");
+    let mut a = package(&dir, "courtyard", &[("menu", "no")]);
+    let title = a.package.as_ref().unwrap().title.clone();
+    frames(&mut a, 30);
+    a.play_frame(1.0 / 60.0 + 1e-10);
+    assert!(a.session.is_none() && a.playing(), "the ticks are away");
+    assert!(a.app_key(KeyCode::Escape, false));
+    let rows = a.pause.as_ref().expect("the pause menu").page().items.iter();
+    let rows: Vec<_> = rows.map(|r| r.label.clone()).collect();
+    assert!(rows.contains(&title), "{rows:?}");
+    a.sim_home();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Under the pause menu the game's own is not drawn.
 #[test]
 fn the_games_menu_is_not_seen_under_the_pause_menu() {
@@ -613,7 +632,7 @@ fn turn(a: &mut App, title: &str, way: &str) {
     let row = row_at(a, title).unwrap_or_else(|| panic!("no row {title}"));
     let by = |at: usize, all: usize| (at + if way == "More" { 1 } else { all - 1 }) % all;
     if let Some(at) = along(a, row) {
-        let all = if row == "Bots" { 9 } else { 6 };
+        let all = if row == "Bots" { 13 } else { 6 };
         let to = by((at * (all - 1) as f64).round() as usize, all);
         return press_at(a, row, 0.02 + 0.96 * to as f64 / (all - 1) as f64);
     }
@@ -1478,6 +1497,101 @@ fn bots_play_every_arena_as_it_is_meant() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Twelve bots, the most there can be, begin in every arena, each at a place of
+/// their own, on their feet and in the match.
+#[test]
+fn twelve_bots_begin_beside_each_other() {
+    let _one = one_package();
+    let dir = folder("multiplayer-twelve");
+    for (map, mode) in [
+        ("crossfire", "flags"),
+        ("CTF_Hexagon", "flags"),
+        ("CTF_Tunnel", "flags"),
+        ("CTF_Fortress", "flying_flags"),
+        ("DM_Retro", "free"),
+        ("DM_Fan", "free"),
+    ] {
+        let rules = [("menu", "no"), ("mode", mode), ("bots", "12")];
+        let mut a = package(&dir, map, &rules);
+        // (At once: before long one walks past another.)
+        run(&mut a, 3);
+        let all = rows(&mut a);
+        assert_eq!(all.iter().filter(|r| r.bot && !r.out).count(), 12, "{map}");
+        for (i, r) in all.iter().enumerate() {
+            for o in &all[..i] {
+                let d: f64 = (0..3).map(|k| (r.at[k] - o.at[k]).powi(2)).sum();
+                assert!(d.sqrt() > 60.0, "{map}: {} in {}, {:?}", r.name, o.name, r.at);
+            }
+        }
+        // (The match begins, they go off, and nobody has fallen out of it.)
+        run(&mut a, 12 * SECOND);
+        let later = rows(&mut a);
+        let gone = |n: usize| (0..3).any(|k| (later[n].at[k] - all[n].at[k]).abs() > 100.0);
+        let went = (0..all.len()).filter(|&n| all[n].bot && gone(n)).count();
+        assert!(went >= 10, "{map}: {went} went off");
+    }
+}
+
+/// The same from the menu, as a player does it: the game's code has far less
+/// to spend on a button than while a map loads, and it must go on running.
+#[test]
+fn twelve_bots_are_begun_with_by_a_button() {
+    let _one = one_package();
+    let dir = folder("multiplayer-button");
+    for (map, mode) in [
+        ("CTF_Hexagon", "flags"),
+        ("CTF_Fortress", "flying_flags"),
+        ("crossfire", "flags"),
+        ("DM_Retro", "free"),
+        ("DM_Fan", "free"),
+        ("CTF_Tunnel", "flags"),
+    ] {
+        let mut a = package(&dir, map, &[("mode", mode), ("bots", "12"), ("countdown", "0")]);
+        run(&mut a, 5);
+        for button in ["Host", "Next", "Play"] {
+            press(&mut a, button);
+        }
+        run(&mut a, 30);
+        let running = |a: &App| a.session.as_ref().unwrap().game.as_ref().is_some_and(|g| g.running());
+        assert!(running(&a), "{map}: the game's code stopped");
+        let bots = |a: &mut App| rows(a).iter().filter(|r| r.bot && !r.out).count();
+        assert_eq!(bots(&mut a), 12, "{map}");
+        run(&mut a, 6 * SECOND);
+        assert!(running(&a), "{map}: the game's code stopped later");
+    }
+}
+
+/// Every arena is gone to from the menu of another, with as many bots as its
+/// slider has: the game's code gets through the load of the biggest of them.
+#[test]
+fn every_arena_is_gone_to_from_the_menu() {
+    let _one = one_package();
+    let dir = folder("multiplayer-goes-on");
+    for name in ["CTF HEXAGON", "CTF TUNNEL", "CTF FORTRESS", "CROSSFIRE", "DM RETRO", "DM FAN"] {
+        let mut a = package(&dir, "courtyard", &[]);
+        run(&mut a, 5);
+        press(&mut a, "Host");
+        if name == "CTF FORTRESS" {
+            // (Which is for those who fly: the last of the modes.)
+            turn(&mut a, "MODE", "Less");
+        }
+        // (Each arena brings its own number of bots.)
+        choose_arena(&mut a, name);
+        press_at(&mut a, "Bots", 0.99);
+        assert_eq!(set_to(&mut a, "BOTS").as_deref(), Some("12"), "{name}");
+        press(&mut a, "Next");
+        press(&mut a, "Play");
+        a.poll_saves(true);
+        run(&mut a, 2 * SECOND);
+        assert_eq!(arena(&a).to_uppercase().replace('_', " "), name);
+        let game = a.session.as_ref().unwrap().game.as_ref();
+        assert!(game.is_some_and(|g| g.running()), "{name}: the game's code stopped");
+        let bots = rows(&mut a).iter().filter(|r| r.bot && !r.out).count();
+        assert_eq!(bots, 12, "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// In the flying modes everybody is a flyer with its mouth and what it finds,
 /// stays below the ceiling and goes by the arena's air; and on foot again
 /// they are as they were.
@@ -1512,8 +1626,8 @@ fn everybody_flies_in_the_flying_modes() {
         assert!(hud.aims() && hud.counts() == ["\u{221e}"]);
         let bots: Vec<String> = rows(&mut a)
             .iter()
+            .filter(|r| r.bot && !r.out)
             .map(|r| r.name.clone())
-            .filter(|n| n != "You")
             .collect();
         for bot in &bots {
             let has = inventory(&a, bot);
@@ -1539,7 +1653,7 @@ fn everybody_flies_in_the_flying_modes() {
         for _ in 0..seconds {
             run(&mut a, SECOND);
             taken |= said(&a, ".OnPickup ") > 0;
-            for r in rows(&mut a).iter().filter(|r| r.name != "You") {
+            for r in rows(&mut a).iter().filter(|r| r.bot && !r.out) {
                 assert!(r.at[1] > floor && r.at[1] < ceiling, "{map}: {r:?}");
                 highest = highest.max(r.at[1]);
             }
@@ -2935,7 +3049,8 @@ fn bots_that_know_many_arenas_play_on() {
         r#"{{"visited":9,"knowledge":45,"knows":{{{0}}},"won near":{{{0}}},"lost near":{{{0}}}}}"#,
         places("Ammo")
     );
-    let maps = (0..16).map(|n| format!("\"arena{n}\":{page}"));
+    // (As many as all twelve can have: a book longer than 128 KB is cut.)
+    let maps = (0..11).map(|n| format!("\"arena{n}\":{page}"));
     let maps = maps.collect::<Vec<_>>().join(",");
     let known = std::fs::read_to_string(data.join("practice.json")).unwrap();
     let known = fio_json::parse(&known).unwrap();
@@ -2968,7 +3083,7 @@ fn bots_that_know_many_arenas_play_on() {
     let mind = said.get("minds").and_then(Value::as_object).unwrap();
     let (_, mind) = mind.iter().next().unwrap();
     let maps = mind.get("maps").and_then(Value::as_object).unwrap();
-    assert_eq!(maps.iter().count(), 17, "all of it is written");
+    assert_eq!(maps.iter().count(), 12, "all of it is written");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -3549,10 +3664,6 @@ fn each_at_their_own_machine_reads_their_own_part() {
     dies(&mut a, "!player2", "!player", 1);
     let s = a.session.as_ref().unwrap();
     assert!(s.players[1].deathcam && !s.players[0].deathcam && !a.watching.dying());
-    assert_eq!(
-        seen(&mut a, 0, "Feed", "feed").as_deref(),
-        Some("Ada killed Bob")
-    );
     let clock = |a: &mut App, p: usize| seen(a, p, "Clock", "leader").unwrap();
     assert_eq!(clock(&mut a, 0), "You lead with 1 of 3");
     assert!(clock(&mut a, 1).ends_with("Ada: 1 of 3") && clock(&mut a, 1).starts_with("You: "));

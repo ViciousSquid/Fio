@@ -193,6 +193,44 @@ fn one_that_strays_wanders_off_and_comes_back() {
     }
 }
 
+/// Dropped off a ledge it stands close under it, and sees no node for the
+/// wall it is in. The nearest one is up there: held on its way to that one, it
+/// goes to the next, and does not try the same one for ever.
+#[test]
+fn one_at_the_foot_of_a_ledge_does_not_try_for_the_top_for_ever() {
+    use LinkKind::Walk as W;
+    let nav = mesh(&[[-90.0, 160.0, -60.0], [-130.0, 0.0, 190.0], [900.0, 0.0, 600.0]], &[(0, 2, W, ""), (1, 2, W, "")]);
+    let ledge = brush("ledge", [-600.0, 0.0, -600.0], [0.0, 160.0, 60.0], "");
+    let more = r#","non_hostile":true,"walk_to":"900 0 600""#;
+    let mut w = world(FAR, &[ledge], &[person("m", [6.0, 0.0, 0.0], more)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 20.0);
+    assert!(near(feet(&w, "m"), [900.0, 0.0, 600.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
+/// The same with steps up the ledge, and the way over its top: by the links up
+/// there it goes on, though it was held on its way to those nodes from below,
+/// and leaves them alone for a while yet.
+#[test]
+fn a_node_it_was_held_on_its_way_to_is_as_good_as_any_by_a_link() {
+    use LinkKind::Walk as W;
+    let nodes = [[-130.0, 108.0, 30.0], [-130.0, 108.0, -160.0], [-130.0, 0.0, 350.0], [-500.0, 108.0, -160.0]];
+    let nav = mesh(&nodes, &[(2, 0, W, ""), (0, 1, W, ""), (1, 3, W, "")]);
+    let mut all = vec![
+        brush("ledge", [-600.0, 0.0, -600.0], [0.0, 108.0, 60.0], ""),
+        brush("block", [-350.0, 108.0, -60.0], [-230.0, 300.0, 60.0], ""),
+    ];
+    for i in 0..5 {
+        let (high, out) = (90.0 - 18.0 * f64::from(i), 100.0 + 40.0 * f64::from(i));
+        all.push(brush(&format!("step{i}"), [-260.0, 0.0, out - 40.0], [0.0, high, out], ""));
+    }
+    let more = r#","non_hostile":true,"walk_to":"-500 108 -160""#;
+    let mut w = world(FAR, &all, &[person("m", [6.0, 0.0, 0.0], more)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 30.0);
+    assert!(near(feet(&w, "m"), nodes[3], 40.0), "{:?}", feet(&w, "m"));
+}
+
 #[test]
 fn one_that_strays_keeps_to_where_the_mesh_is() {
     // A long wall with one node each side of its end, and open floor that no
@@ -220,6 +258,97 @@ fn one_that_strays_keeps_to_where_the_mesh_is() {
         assert!(there, "from {z}");
     }
     assert!(furthest > 100.0);
+}
+
+/// A wall with two gaps, the way by the one a fifth longer than by the other.
+fn two_gaps() -> (Vec<String>, Navigation) {
+    use LinkKind::Walk as W;
+    let walls = [("w1", -2048.0, -940.0), ("w2", -860.0, 460.0), ("w3", 540.0, 2048.0)].map(|(id, a, b)| brush(id, [-8.0, 0.0, a], [8.0, 256.0, b], ""));
+    let nodes = [[-1200.0, 0.0, 0.0], [-100.0, 0.0, 500.0], [100.0, 0.0, 500.0], [-100.0, 0.0, -900.0], [100.0, 0.0, -900.0], [1200.0, 0.0, 0.0]];
+    (walls.to_vec(), mesh(&nodes, &[(0, 1, W, ""), (1, 2, W, ""), (2, 5, W, ""), (0, 3, W, ""), (3, 4, W, ""), (4, 5, W, "")]))
+}
+
+/// Eight walkers by [`two_gaps`], some way from each other.
+fn eight(detours: u8, round: usize) -> (World, PlaySession, Navigation) {
+    let (walls, nav) = two_gaps();
+    let more = format!(r#","non_hostile":true,"walk_to":"1200 0 0","detours":{detours}"#);
+    let all: Vec<String> = (0..8).map(|i| person(&format!("m{i}"), [-1200.0 - 7.0 * round as f64, 0.0, 200.0 * i as f64 - 700.0], &more)).collect();
+    let mut w = world(FAR, &walls, &all);
+    let s = play(&mut w, Some(&nav));
+    (w, s, nav)
+}
+
+/// It takes the longer way now and then, all of it, and only where there is
+/// one.
+#[test]
+fn one_that_makes_detours_takes_one_way_or_the_other() {
+    let go = |detours: u8, rounds: usize| {
+        let (mut short, mut long) = (0, 0);
+        for round in 0..rounds {
+            let (mut w, mut s, _) = eight(detours, round);
+            let mut by = [[false; 2]; 8];
+            for _ in 0..60 {
+                run(&mut s, &mut w, 0.5);
+                for (i, by) in by.iter_mut().enumerate() {
+                    let [x, _, z] = feet(&w, &format!("m{i}"));
+                    by[0] |= x.abs() < 300.0 && z > 300.0;
+                    by[1] |= x.abs() < 300.0 && z < -600.0;
+                }
+            }
+            for (i, by) in by.iter().enumerate() {
+                assert!(feet(&w, &format!("m{i}"))[0] > 700.0, "{round}, {i}: {:?}", feet(&w, &format!("m{i}")));
+                assert!(by[0] != by[1], "{round}, {i}: {by:?}");
+                short += usize::from(by[0]);
+                long += usize::from(by[1]);
+            }
+        }
+        (short, long)
+    };
+    // (Those who begin near the other gap have the shorter way there.)
+    let (short, long) = go(0, 1);
+    let drawn = go(40, 4);
+    println!("{short}:{long}, {drawn:?}");
+    assert!(short >= 5 && long == 8 - short);
+    assert!(drawn.1 > long * 4 && drawn.0 > 32 / 3, "{drawn:?}");
+}
+
+/// Sent somewhere else for a moment, it goes on by the way it had drawn; and
+/// so it does after a load, to the bit.
+#[test]
+fn a_detour_is_kept_for_the_trip_and_in_a_save() {
+    let (mut w, mut s, nav) = eight(40, 1);
+    let ways = |s: &PlaySession, w: &World| -> Vec<String> {
+        let all = s.monsters.ai.save_ways(w);
+        let of = |i: usize| all.get("ways")?.as_object()?.get(&format!("m{i}"))?.as_object()?.get("tours")?.as_array()?.first()?.as_array()?.get(1).map(fio_json::dumps_compact);
+        (0..8).map(|i| of(i).unwrap_or_default()).collect()
+    };
+    run(&mut s, &mut w, 0.5);
+    let drawn = ways(&s, &w);
+    assert!(drawn.iter().any(|d| !d.is_empty() && d != "null"), "{drawn:?}");
+    let send = |w: &mut World, to: &str| {
+        for i in 0..8 {
+            let who = at(w, &format!("m{i}"));
+            w.set_thing_property(who, "walk_to", Value::from(to));
+        }
+    };
+    send(&mut w, "-1900 0 0");
+    run(&mut s, &mut w, 0.5);
+    send(&mut w, "1200 0 0");
+    run(&mut s, &mut w, 0.5);
+    assert_eq!(ways(&s, &w).iter().map(|d| d == "null").collect::<Vec<_>>(), drawn.iter().map(|d| d == "null").collect::<Vec<_>>());
+    let saved = Value::from(s.capture_save(&w, "maps/x.json", "now"));
+    let saved = fio_json::parse(&fio_json::dumps_compact(&saved)).unwrap().as_object().unwrap().clone();
+    let (mut w2, mut s2, _) = eight(40, 1);
+    s2.set_navigation(&w2, Some(Arc::new(nav)));
+    s2.restore_save(&mut w2, fio_format::savegame::plan(saved, None, "maps/x.json", true).unwrap());
+    for _ in 0..100 {
+        run(&mut s, &mut w, 0.1);
+        run(&mut s2, &mut w2, 0.1);
+        assert_eq!(s.monsters.ai.save_ways(&w), s2.monsters.ai.save_ways(&w2));
+        for i in 0..8 {
+            assert_eq!(feet(&w, &format!("m{i}")), feet(&w2, &format!("m{i}")));
+        }
+    }
 }
 
 #[test]
@@ -531,6 +660,46 @@ fn it_climbs_steep_stairs_but_no_low_wall() {
     assert!(feet(&w, "m")[0] < 0.0, "{:?}", feet(&w, "m"));
 }
 
+/// Stairs steeper than that, between walls, and it comes at them aslant.
+#[test]
+fn it_climbs_the_steepest_stairs() {
+    for on in [14.0, 12.0] {
+        let mut all: Vec<String> = (0..6).map(|k| {
+            let k = f64::from(k);
+            brush(&format!("s{k}"), [k * on, 0.0, -200.0], [6.0 * on, 16.0 + k * 16.0, 200.0], "")
+        }).collect();
+        all.push(brush("top", [6.0 * on, 0.0, -200.0], [600.0, 96.0, 200.0], ""));
+        let nav = mesh(&[[-100.0, 0.0, -100.0], [300.0, 96.0, 100.0]], &[(0, 1, LinkKind::Walk, "")]);
+        let up = r#","non_hostile":true,"walk_to":"400 96 100""#;
+        let mut w = world(FAR, &all, &[person("m", [-200.0, 0.0, -150.0], up)]);
+        let mut s = play(&mut w, Some(&nav));
+        run(&mut s, &mut w, 15.0);
+        assert!(near(feet(&w, "m"), [400.0, 96.0, 100.0], 40.0), "{on}: {:?}", feet(&w, "m"));
+    }
+}
+
+/// A gap it falls into, too wide for its middle, is no clear way, though its
+/// shoulders reach over it: it goes round by the nodes.
+#[test]
+fn it_goes_round_a_crack_it_would_fall_into() {
+    use LinkKind::Walk as W;
+    let all = [
+        brush("near", [-600.0, 0.0, -600.0], [0.0, 60.0, 600.0], ""),
+        brush("far", [36.0, 0.0, -600.0], [600.0, 60.0, 600.0], ""),
+        brush("over", [0.0, 0.0, 400.0], [36.0, 60.0, 600.0], ""),
+        brush("end", [0.0, 0.0, -600.0], [36.0, 200.0, -580.0], ""),
+    ];
+    let nav = mesh(&[[-200.0, 60.0, 0.0], [-60.0, 60.0, 500.0], [90.0, 60.0, 500.0], [300.0, 60.0, 0.0]], &[(0, 1, W, ""), (1, 2, W, ""), (2, 3, W, "")]);
+    let to = r#","non_hostile":true,"walk_to":"400 60 0""#;
+    let mut w = world(FAR, &all, &[person("m", [-300.0, 60.0, 0.0], to)]);
+    let mut s = play(&mut w, Some(&nav));
+    for _ in 0..60 {
+        run(&mut s, &mut w, 0.25);
+        assert!(feet(&w, "m")[1] > 40.0, "it fell in: {:?}", feet(&w, "m"));
+    }
+    assert!(near(feet(&w, "m"), [400.0, 60.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
 /// On a ramp it stands on the slope, not on the ramp's box: a tall ramp's
 /// is over its head, and it would float above a low one.
 #[test]
@@ -821,4 +990,49 @@ fn what_looks_clear_and_is_not_is_left_alone() {
         run(&mut s, &mut w, 52.0);
         assert!(near(feet(&w, "m"), [600.0, 0.0, 0.0], 40.0), "{z}: {:?}", feet(&w, "m"));
     }
+}
+
+/// A flyer goes for what lies so low that its middle does not come down to it.
+#[test]
+fn a_flyer_goes_over_what_lies_low() {
+    let mut nav = mesh(&[[-300.0, 16.0, 400.0], [300.0, 16.0, 400.0]], &[(0, 1, LinkKind::Walk, "")]);
+    nav.meshes[0].used_by = fio_nav::Users::Flying;
+    let block = brush("block", [-8.0, 0.0, -2048.0], [8.0, 3000.0, 200.0], "");
+    let more = r#","monster_type":"flying","sprite_width":160,"sprite_height":160,"non_hostile":true,"walk_to":"400 60 0""#;
+    let mut w = world(FAR, &[block], &[person("m", [-300.0, 40.0, 0.0], more)]);
+    let mut s = play(&mut w, Some(&nav));
+    let there = (0..60).any(|_| {
+        run(&mut s, &mut w, 0.5);
+        let at = feet(&w, "m");
+        (at[0] - 400.0).abs() + at[2].abs() < 24.0
+    });
+    assert!(there, "{:?}", feet(&w, "m"));
+}
+
+/// A flyer that comes at a ledge a little too low goes up past it, and from
+/// under one to its side: without stopping to look for another way.
+#[test]
+fn a_flyer_gets_past_a_ledge() {
+    let more = |to: &str| format!(r#","monster_type":"flying","sprite_width":160,"sprite_height":160,"non_hostile":true,"walk_to":"{to}""#);
+    let flies = |from: P3, to: P3, walls: &[String], seconds: f64| {
+        let mut nav = mesh(&[from, to], &[(0, 1, LinkKind::Walk, "")]);
+        nav.meshes[0].used_by = fio_nav::Users::Flying;
+        let aim = format!("{} {} {}", to[0], to[1] + 80.0, to[2]);
+        let mut w = world(FAR, walls, &[person("m", [from[0], from[1] - 16.0, from[2]], &more(&aim))]);
+        let mut s = play(&mut w, Some(&nav));
+        let there = (0..(seconds * 4.0) as usize).any(|_| {
+            run(&mut s, &mut w, 0.25);
+            let at = feet(&w, "m");
+            (at[0] - to[0]).abs() + (at[2] - to[2]).abs() + (at[1] + 16.0 - to[1]).abs() < 48.0
+        });
+        (there, feet(&w, "m"))
+    };
+    // Its top is 20 higher than it flies.
+    let block = brush("block", [0.0, 0.0, -2048.0], [2048.0, 220.0, 2048.0], "");
+    let (there, at) = flies([-60.0, 200.0, 0.0], [300.0, 224.0, 0.0], &[block], 6.0);
+    assert!(there, "over the block: {at:?}");
+    // It is under the edge of a shelf by 20, and goes above.
+    let shelf = brush("shelf", [-2048.0, 300.0, -2048.0], [-20.0, 320.0, 2048.0], "");
+    let (there, at) = flies([0.0, 40.0, 0.0], [10.0, 500.0, 0.0], &[shelf], 9.0);
+    assert!(there, "past the shelf: {at:?}");
 }
