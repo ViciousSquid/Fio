@@ -254559,6 +254559,206 @@
    "io_connections": []
   },
   {
+   "type": "monster",
+   "pos": [
+    -512.0,
+    96.0,
+    616.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Sable",
+    "id": "187bf134-5a72-5a8b-8b15-0f376a9500be",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 45.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Sable",
+    "skill": "normal",
+    "tint": [
+     70,
+     75,
+     95
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "monster_id": 0,
+    "triggered": false,
+    "patrol": false,
+    "patrol_target": "",
+    "patrol_mode": "loop",
+    "portal_aware": false,
+    "variant": "<None>"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -448.0,
+    96.0,
+    -280.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Flint",
+    "id": "202971a7-f265-5519-a525-945f47dff789",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 135.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Flint",
+    "skill": "hard",
+    "tint": [
+     165,
+     85,
+     60
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "monster_id": 0,
+    "triggered": false,
+    "patrol": false,
+    "patrol_target": "",
+    "patrol_mode": "loop",
+    "portal_aware": false,
+    "variant": "<None>"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -352.0,
+    96.0,
+    -952.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Drift",
+    "id": "9efd7aa5-85df-59c7-b799-fe81ef326128",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Drift",
+    "skill": "normal",
+    "tint": [
+     110,
+     190,
+     175
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "monster_id": 0,
+    "triggered": false,
+    "patrol": false,
+    "patrol_target": "",
+    "patrol_mode": "loop",
+    "portal_aware": false,
+    "variant": "<None>"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    512.0,
+    416.0,
+    104.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Talon",
+    "id": "d3d357f9-a0c7-513f-8e42-9caad51d97b2",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 180.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Talon",
+    "skill": "easy",
+    "tint": [
+     225,
+     150,
+     170
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "monster_id": 0,
+    "triggered": false,
+    "patrol": false,
+    "patrol_target": "",
+    "patrol_mode": "loop",
+    "portal_aware": false,
+    "variant": "<None>"
+   },
+   "io_connections": []
+  },
+  {
    "type": "logic_state",
    "pos": [
     0.0,

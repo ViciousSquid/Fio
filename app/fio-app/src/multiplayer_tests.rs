@@ -1478,6 +1478,40 @@ fn bots_play_every_arena_as_it_is_meant() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Twelve bots, the most there can be, begin in every arena, each at a place of
+/// their own, on their feet and in the match.
+#[test]
+fn twelve_bots_begin_beside_each_other() {
+    let _one = one_package();
+    let dir = folder("multiplayer-twelve");
+    for (map, mode) in [
+        ("crossfire", "flags"),
+        ("CTF_Hexagon", "flags"),
+        ("CTF_Tunnel", "flags"),
+        ("CTF_Fortress", "flying_flags"),
+        ("DM_Retro", "free"),
+        ("DM_Fan", "free"),
+    ] {
+        let rules = [("menu", "no"), ("mode", mode), ("bots", "12")];
+        let mut a = package(&dir, map, &rules);
+        run(&mut a, 10);
+        let all = rows(&mut a);
+        assert_eq!(all.iter().filter(|r| r.bot && !r.out).count(), 12, "{map}");
+        for (i, r) in all.iter().enumerate() {
+            for o in &all[..i] {
+                let d: f64 = (0..3).map(|k| (r.at[k] - o.at[k]).powi(2)).sum();
+                assert!(d.sqrt() > 60.0, "{map}: {} in {}, {:?}", r.name, o.name, r.at);
+            }
+        }
+        // (The match begins, they go off, and nobody has fallen out of it.)
+        run(&mut a, 12 * SECOND);
+        let later = rows(&mut a);
+        let gone = |n: usize| (0..3).any(|k| (later[n].at[k] - all[n].at[k]).abs() > 100.0);
+        let went = (0..all.len()).filter(|&n| all[n].bot && gone(n)).count();
+        assert!(went >= 10, "{map}: {went} went off");
+    }
+}
+
 /// In the flying modes everybody is a flyer with its mouth and what it finds,
 /// stays below the ceiling and goes by the arena's air; and on foot again
 /// they are as they were.

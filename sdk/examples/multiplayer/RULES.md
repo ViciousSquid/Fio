@@ -10,7 +10,7 @@ What holds in every match, with the numbers. The wiki has the same with how to p
 | Length | 15 minutes | 2, 5, 10, 15 or 30 minutes, or no limit |
 | Score to win, Deathmatch and Team Deathmatch | No limit | 5, 10, 15, 30, 50, or no limit |
 | Score to win, Capture the Flag | 10 captures | 1, 3, 5, 10, 15, or no limit |
-| Bots | 4 | 0 to 8 |
+| Bots | 4 | 0 to 12 |
 | Bots are | Mixed: half on foot, half flying | Mixed, or all on foot |
 | The announcer counts | 4 seconds | |
 | Between two matches | 12 seconds | |
