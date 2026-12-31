@@ -1955,7 +1955,11 @@ impl Multiplayer {
             let names = [t.id, t.title, t.word];
             names.iter().any(|n| whose.eq_ignore_ascii_case(n))
         });
-        let team = if self.settings.teams() { Some(f.team) } else { of_start };
+        let team = if self.settings.teams() {
+            Some(f.team)
+        } else {
+            of_start
+        };
         let colour = match team {
             Some(team) => tint(TEAMS[team].glow),
             None if fio.property(start, "spawn_effect").as_deref() == Some("false") => return,
