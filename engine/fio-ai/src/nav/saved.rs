@@ -112,7 +112,12 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
                 );
             }
         }
-        for (key, at) in [("goal", f.goal), ("seen", f.seen), ("anchor", f.anchor), ("round", f.round.0)] {
+        for (key, at) in [
+            ("goal", f.goal),
+            ("seen", f.seen),
+            ("anchor", f.anchor),
+            ("round", f.round.0),
+        ] {
             o.insert(key, Value::vec3(at));
         }
         if f.goal_up != 0 {
