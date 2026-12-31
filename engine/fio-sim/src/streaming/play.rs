@@ -152,10 +152,10 @@ impl PlaySession {
     /// cutscene that plays. (Python has the players alone: a camera far from
     /// them films an empty place.) What is seen through an open portal is as
     /// far away as the portal is and on from its partner: it is live round
-    /// where they stand to it, which is where they are once through. In a
-    /// match on several machines its bots play on with nobody near, so it is
-    /// live round each of them too: all of it is the match's shared state, so
-    /// every machine parks and wakes the same in the same tick.
+    /// where they stand to it, which is where they are once through. A
+    /// match's bots play on with nobody near, so it is live round each of
+    /// them too: all of it is the match's shared state, so of several
+    /// machines every one parks and wakes the same in the same tick.
     pub(crate) fn streamed_places(&self, world: &World) -> ([[f64; 3]; MOST_PLACES], usize) {
         let (at, mut n) = self.players.positions();
         let mut places = [[0.0; 3]; MOST_PLACES];
@@ -165,9 +165,10 @@ impl PlaySession {
             places[n] = camera;
             n += 1;
         }
-        let Some(cells) = self.streaming.as_ref().map(|s| &s.cells) else {
+        let Some(streaming) = self.streaming.as_ref() else {
             return (places, n);
         };
+        let cells = &streaming.cells;
         for i in 0..n {
             let mut far = [[0.0; 3]; MOST_FAR_SIDES];
             let found = seen_through(&self.portals, cells, places[i], &mut far);
@@ -178,7 +179,7 @@ impl PlaySession {
                 }
             }
         }
-        for &bot in self.together.iter().flat_map(|t| &t.bots) {
+        for &bot in &streaming.bots {
             let at = world
                 .things
                 .row(bot)
@@ -191,14 +192,23 @@ impl PlaySession {
         (places, n)
     }
 
-    /// Who the bots of a match on several machines in a Big World are, once
-    /// a tick: the monsters of a team that nothing but the streaming has
-    /// switched off, dead ones too (they start again). None in other Play.
+    /// Who the bots of a match in a Big World are, once a tick: the monsters
+    /// of a team that nothing but the streaming has switched off, dead ones
+    /// too (they start again). With one player alone, only while a game's own
+    /// code runs, and of those only the ones it has made careful with their
+    /// fire, as Multiplayer does with each of its bots: what else has a team
+    /// there, or on a map played by itself, is parked like anything. None in
+    /// other Play.
     fn find_bots(&mut self, world: &World) {
         use fio_world::store::thing_flags::{DISABLED_ITSELF, HIDDEN_ITSELF};
-        let Some(match_) = self.together.as_mut().filter(|_| self.streaming.is_some()) else {
+        let Some(streaming) = self.streaming.as_mut() else {
             return;
         };
+        streaming.bots.clear();
+        let several = self.together.is_some();
+        if !several && !self.game.as_ref().is_some_and(|g| g.running()) {
+            return;
+        }
         let t = &world.things;
         let is_bot = |h: &&Handle| {
             t.row(**h).is_some_and(|r| {
@@ -206,11 +216,11 @@ impl PlaySession {
                 // `paging::MONSTER_KEEPS`.)
                 t.flags[r] & (HIDDEN_ITSELF | DISABLED_ITSELF) == 0
                     && fio_ai::props::team(&t.props[r]).is_some()
+                    && (several || fio_ai::props::truthy(&t.props[r], "careful_fire"))
             })
         };
         let all = self.monsters.handles().iter().filter(is_bot);
-        match_.bots.clear();
-        match_.bots.extend(all.take(MOST_BOTS));
+        streaming.bots.extend(all.take(MOST_BOTS));
     }
 
     /// How far the player at `place` can see: as far as the world round
