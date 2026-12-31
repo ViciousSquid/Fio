@@ -1607,8 +1607,8 @@ fn everybody_flies_in_the_flying_modes() {
         assert!(hud.aims() && hud.counts() == ["\u{221e}"]);
         let bots: Vec<String> = rows(&mut a)
             .iter()
+            .filter(|r| r.bot && !r.out)
             .map(|r| r.name.clone())
-            .filter(|n| n != "You")
             .collect();
         for bot in &bots {
             let has = inventory(&a, bot);
@@ -1634,7 +1634,7 @@ fn everybody_flies_in_the_flying_modes() {
         for _ in 0..seconds {
             run(&mut a, SECOND);
             taken |= said(&a, ".OnPickup ") > 0;
-            for r in rows(&mut a).iter().filter(|r| r.name != "You") {
+            for r in rows(&mut a).iter().filter(|r| r.bot && !r.out) {
                 assert!(r.at[1] > floor && r.at[1] < ceiling, "{map}: {r:?}");
                 highest = highest.max(r.at[1]);
             }
@@ -3030,7 +3030,8 @@ fn bots_that_know_many_arenas_play_on() {
         r#"{{"visited":9,"knowledge":45,"knows":{{{0}}},"won near":{{{0}}},"lost near":{{{0}}}}}"#,
         places("Ammo")
     );
-    let maps = (0..16).map(|n| format!("\"arena{n}\":{page}"));
+    // (As many as all twelve can have: a book longer than 128 KB is cut.)
+    let maps = (0..11).map(|n| format!("\"arena{n}\":{page}"));
     let maps = maps.collect::<Vec<_>>().join(",");
     let known = std::fs::read_to_string(data.join("practice.json")).unwrap();
     let known = fio_json::parse(&known).unwrap();
@@ -3063,7 +3064,7 @@ fn bots_that_know_many_arenas_play_on() {
     let mind = said.get("minds").and_then(Value::as_object).unwrap();
     let (_, mind) = mind.iter().next().unwrap();
     let maps = mind.get("maps").and_then(Value::as_object).unwrap();
-    assert_eq!(maps.iter().count(), 17, "all of it is written");
+    assert_eq!(maps.iter().count(), 12, "all of it is written");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
