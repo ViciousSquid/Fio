@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 use fio_format::savegame as doc;
+use fio_game::{Event, Game, Hit, Host};
 use fio_json::Value;
 use fio_sim::input::{Action, PlayerInput};
 use fio_sim::session::{Held, PlaySession, TICK_DT};
@@ -408,4 +409,86 @@ fn one_world(all: &mut [Machine], tick: u64) {
 fn far_apart_with_bots_they_are_one_world() {
     let rounds = std::env::var("FIO_ROUNDS").map_or(2, |v| v.parse().unwrap());
     (0..rounds).for_each(a_match);
+}
+
+/// A match's code, as far as the streaming is concerned: it makes the bots
+/// `0..n` its own, as Multiplayer does (`make_ready`).
+struct Match(usize);
+
+impl Game for Match {
+    fn start(&mut self, host: &mut dyn Host) {
+        for n in 0..self.0 {
+            assert!(host.set_property(&format!("bot{n}"), "careful_fire", "true"));
+        }
+    }
+    fn tick(&mut self, _: &mut dyn Host, _: f64) {}
+    fn event(&mut self, _: &mut dyn Host, _: &Event) {}
+    fn before_hit(&mut self, hit: &Hit) -> f64 {
+        hit.damage
+    }
+    fn minds_hits(&self) -> bool {
+        false
+    }
+    fn save(&mut self) -> Vec<u8> {
+        Vec::new()
+    }
+    fn load(&mut self, _: &mut dyn Host, _: &[u8]) {}
+    fn take_fault(&mut self) -> Option<String> {
+        None
+    }
+    fn running(&self) -> bool {
+        true
+    }
+}
+
+/// Which of the four bots far from the one player are live to the end of ten
+/// seconds, and how far each has walked.
+fn alone(code: Option<Match>, disk: Option<&str>) -> [(bool, f64); 4] {
+    let mut w = World::from_level(&level(true)).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    s.players[0].vitals.god_mode = true;
+    if let Some(name) = disk {
+        let options = PagingOptions {
+            store: StoreOptions {
+                dir: std::env::temp_dir().join("fio-big-match").join(name),
+                ..Default::default()
+            },
+            map: None,
+        };
+        assert!(s.stream_from_disk(&w, &options));
+    }
+    s.game = code.map(|c| Box::new(c) as Box<dyn Game>);
+    let bots: [usize; 4] = std::array::from_fn(|n| {
+        let id = format!("bot{}", n + 2);
+        w.things.ids.iter().position(|i| **i == *id).unwrap()
+    });
+    let from = bots.map(|r| w.things.pos[r]);
+    let mut live = [true; 4];
+    for tick in 0..600 {
+        s.advance(&mut w, TICK_DT, Held::default());
+        // (The code has had its first turn, and the cells theirs.)
+        if tick > 5 {
+            for (live, &r) in live.iter_mut().zip(&bots) {
+                *live &= !w.things.is_parked(r);
+            }
+        }
+    }
+    assert!(s.together.is_none());
+    std::array::from_fn(|n| (live[n], (w.things.pos[bots[n]] - from[n]).length()))
+}
+
+/// Of a match played alone too the bots play on with nobody near. What has a
+/// team on a map played by itself is parked as ever, and so is what the
+/// match has not made its own.
+#[test]
+fn the_bots_of_one_player_alone_play_on() {
+    for disk in [None, Some("alone")] {
+        let far = alone(Some(Match(6)), disk);
+        assert!(far.iter().all(|b| b.0 && b.1 > 300.0), "{disk:?}: {far:?}");
+        let far = alone(Some(Match(4)), disk);
+        assert!(far[..2].iter().all(|b| b.0 && b.1 > 300.0), "{far:?}");
+        assert!(far[2..].iter().all(|b| *b == (false, 0.0)), "{far:?}");
+        let far = alone(None, disk);
+        assert!(far.iter().all(|b| *b == (false, 0.0)), "{disk:?}: {far:?}");
+    }
 }
