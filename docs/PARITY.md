@@ -700,8 +700,8 @@ both sides of it carry it (`fio_ai::terrain::over_slit`), dead or alive: it fell
 between two platforms that did not quite meet, and stood inside them for good.
 Python's fall in. Asked only of who would fall; not under a gravity volume.
 With navigation, one that was held on its way to every node it can see (close
-under a ledge: the one on top) goes for the nearest it has not tried, within
-512 units; so does its own way round what stands about.
+under a ledge: the one on top) goes for the nearest it has not tried; so does
+its own way round what stands about. The node it is on its way to now stays.
 Tests: `fio-sim/tests/monster_wedged.rs`, `navigation.rs`, `blocked_way.rs`.
 
 ## Monsters' Behaviours (Rust-only; owner, 2026-12-30)

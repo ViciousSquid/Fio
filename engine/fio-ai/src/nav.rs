@@ -318,16 +318,20 @@ impl Follow {
 
     /// Of the nodes to start by, those it was not held on its way to. If it
     /// was to all of them, for a wall it stands too close to, or down in a
-    /// hole: the nearest it has not tried.
+    /// hole: the nearest it has not tried. (The one it is on its way to now is
+    /// as good as any: held on that way, it would not be on it.)
     fn untried(&self, graph: &Graph, starts: &mut Vec<(f64, u32)>, tick: u64, here: P3) {
-        let new = |i: u32| !self.leaves(i, tick, here);
+        let on = match &self.going {
+            Going::Route { to, .. } => *to,
+            _ => NONE,
+        };
+        let new = |i: u32| i == on || !self.leaves(i, tick, here);
         if starts.iter().any(|s| new(s.1)) {
             starts.retain(|s| new(s.1));
         } else if !starts.is_empty() {
             let next = (0..graph.places.len() as u32)
                 .filter(|&i| graph.node_on[i as usize] && new(i))
                 .map(|i| (distance(graph.places[i as usize], here), i))
-                .filter(|n| n.0 <= 2.0 * NEAR)
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             if let Some(next) = next {
                 *starts = vec![next];

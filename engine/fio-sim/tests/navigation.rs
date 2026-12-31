@@ -208,6 +208,29 @@ fn one_at_the_foot_of_a_ledge_does_not_try_for_the_top_for_ever() {
     assert!(near(feet(&w, "m"), [900.0, 0.0, 600.0], 40.0), "{:?}", feet(&w, "m"));
 }
 
+/// The same with steps up the ledge, and the way over its top: by the links up
+/// there it goes on, though it was held on its way to those nodes from below,
+/// and leaves them alone for a while yet.
+#[test]
+fn a_node_it_was_held_on_its_way_to_is_as_good_as_any_by_a_link() {
+    use LinkKind::Walk as W;
+    let nodes = [[-130.0, 108.0, 30.0], [-130.0, 108.0, -160.0], [-130.0, 0.0, 350.0], [-500.0, 108.0, -160.0]];
+    let nav = mesh(&nodes, &[(2, 0, W, ""), (0, 1, W, ""), (1, 3, W, "")]);
+    let mut all = vec![
+        brush("ledge", [-600.0, 0.0, -600.0], [0.0, 108.0, 60.0], ""),
+        brush("block", [-350.0, 108.0, -60.0], [-230.0, 300.0, 60.0], ""),
+    ];
+    for i in 0..5 {
+        let (high, out) = (90.0 - 18.0 * f64::from(i), 100.0 + 40.0 * f64::from(i));
+        all.push(brush(&format!("step{i}"), [-260.0, 0.0, out - 40.0], [0.0, high, out], ""));
+    }
+    let more = r#","non_hostile":true,"walk_to":"-500 108 -160""#;
+    let mut w = world(FAR, &all, &[person("m", [6.0, 0.0, 0.0], more)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 30.0);
+    assert!(near(feet(&w, "m"), nodes[3], 40.0), "{:?}", feet(&w, "m"));
+}
+
 #[test]
 fn one_that_strays_keeps_to_where_the_mesh_is() {
     // A long wall with one node each side of its end, and open floor that no
