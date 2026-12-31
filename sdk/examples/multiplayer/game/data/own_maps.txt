@@ -12,7 +12,7 @@ kit     kit
 rules   match.txt
 always  menu no
 choice  mode Match: free Deathmatch, teams Team Deathmatch, flags Capture the Flag, flying Flying Deathmatch, flying_flags Flying CTF
-number  bots Bots: 0 to 8, 7
+number  bots Bots: 0 to 12, 7
 named   DM_: mode free
 named   CTF_: mode flags
 named   CTF_Fortress: mode flying_flags

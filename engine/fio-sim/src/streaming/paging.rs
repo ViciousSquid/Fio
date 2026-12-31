@@ -334,8 +334,9 @@ const THING_STAYS: [&str; 13] = [
 ];
 
 /// What of a parked monster is still read: the AI's table (its team, dead or
-/// not, hostile or not, its size), and whoever lists monsters by name.
-const MONSTER_KEEPS: [&str; 21] = [
+/// not, hostile or not, its size), whoever looks for a match's bots, and
+/// whoever lists monsters by name.
+const MONSTER_KEEPS: [&str; 22] = [
     "angle",
     "_sprite_up",
     "_wounds",
@@ -344,6 +345,7 @@ const MONSTER_KEEPS: [&str; 21] = [
     "id",
     "lock",
     "team",
+    "careful_fire",
     "monster_type",
     "sprite_width",
     "sprite_height",

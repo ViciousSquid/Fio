@@ -7687,6 +7687,178 @@
    "io_connections": []
   },
   {
+   "type": "monster",
+   "pos": [
+    -900.0,
+    96.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Sable",
+    "id": "c1b779ea-593e-5b1b-ba64-4211940d18fb",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Sable",
+    "skill": "normal",
+    "tint": [
+     70,
+     75,
+     95
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    900.0,
+    96.0,
+    -700.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Flint",
+    "id": "a17a1c71-279a-5349-bbf0-3d3f11608632",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 270.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Flint",
+    "skill": "hard",
+    "tint": [
+     165,
+     85,
+     60
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -900.0,
+    96.0,
+    700.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Drift",
+    "id": "2e168b56-3575-57a1-bd44-c869da1b2858",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Drift",
+    "skill": "normal",
+    "tint": [
+     110,
+     190,
+     175
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -900.0,
+    96.0,
+    -700.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Talon",
+    "id": "d019e4bb-1178-5c38-bbc5-e137539a3090",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 73,
+    "sprite_height": 110,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Talon",
+    "skill": "easy",
+    "tint": [
+     225,
+     150,
+     170
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true
+   },
+   "io_connections": []
+  },
+  {
    "type": "prop_physics",
    "pos": [
     -800.0,

@@ -3,7 +3,7 @@
 //! to build and play it, and how to add an arena.
 //!
 //! A map has all that is not a rule: the walls and the navigation, the
-//! supplies, eight monsters, who are the bots, the Player Starts, where
+//! supplies, twelve monsters, who are the bots, the Player Starts, where
 //! fighters come back, and for Capture the Flag two Props named `Red flag`
 //! and `Blue flag` (or, as the teams are called, `Orange flag` and `Avocado
 //! flag`). The GUIs are brushes named `Clock`, `Feed`, `Status`, `Board` and
@@ -307,6 +307,8 @@ const PREVIEW_LETTERS: usize = 33;
 /// A line of the scores: from where on, how high, and across the board.
 const SCORES_AT: usize = 164;
 const SCORE_HIGH: usize = 36;
+/// So many lines the board has room for.
+const SCORE_LINES: usize = 17;
 const SCORES_WIDE: usize = 900;
 const ARENA: usize = 76;
 /// How many of `all` buttons stand side by side.
@@ -1817,13 +1819,29 @@ impl Multiplayer {
             return;
         };
         f.at = spot.at;
-        let to = match fio.name(*start) {
+        // With more of a side than it has Player Starts one stands beside
+        // who is there, not in them: at this start, or at another where there
+        // is room.
+        let beside = spots::taken(spot.at, &others).then(|| {
+            let bodies = bodies(fio);
+            let meets = |a, b| built(fio, &bodies, a, b);
+            let rest = spots.iter().filter(|s| team.is_none() || s.team == team);
+            [spot].into_iter().chain(rest).find_map(|s| {
+                let start = lower(s.at, PLAYER_UP);
+                spots::beside(start, flies, PLAYER_UP, &others, &meets)
+            })
+        });
+        let beside = beside.flatten();
+        if let Some(floor) = beside {
+            f.at = lower(floor, -PLAYER_UP);
+        }
+        let to = match fio.name(*start).filter(|_| beside.is_none()) {
             Some(start) if !f.bot || (!self.guest && !f.flies) => start,
             // (A Player Start may be too low for a bot, which is taller: who
             // walks is put on the floor, but one that flies would be in it.)
             _ => {
                 let up = f.up() - PLAYER_UP;
-                let [x, y, z] = lower(spot.at, -up);
+                let [x, y, z] = lower(f.at, -up);
                 format!("{x} {y} {z}")
             }
         };
@@ -2196,6 +2214,8 @@ impl Multiplayer {
                 f.deaths,
             )
         });
+        // (The last of more than there is room for are not shown.)
+        rows.truncate(SCORE_LINES);
         let column = |of: &dyn Fn(&Fighter) -> String| {
             rows.iter().map(|f| of(f)).collect::<Vec<_>>().join("\\n")
         };

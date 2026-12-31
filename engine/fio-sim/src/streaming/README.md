@@ -1,6 +1,6 @@
 # streaming
 
-Parts of `../streaming.rs`, which keeps only the surroundings of the players live on a Big World map.
+Parts of `../streaming.rs`, which keeps only the surroundings of the players, and of the bots of a match, live on a Big World map.
 
 ## Modules
 

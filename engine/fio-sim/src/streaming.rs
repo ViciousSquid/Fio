@@ -1506,6 +1506,8 @@ pub struct Streaming {
     /// told ([`play`]).
     watch: Option<(Cursor, Cursor)>,
     posed: Vec<Handle>,
+    /// A match's bots, round whom the world is live too ([`play`]).
+    bots: Vec<Handle>,
     /// The things switched on since [`take_entered`](Self::take_entered)
     /// was last asked, while someone asks. Slots.
     entered: Option<Vec<u32>>,
@@ -1551,6 +1553,7 @@ impl Streaming {
             paging: None,
             watch: None,
             posed: Vec::new(),
+            bots: Vec::new(),
             entered: None,
         };
         s.file(world, solver, players);

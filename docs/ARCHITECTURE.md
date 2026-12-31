@@ -396,6 +396,10 @@ part of the engine: Fio 4 has no plugins (owner, 2026-12-25).
   world is not told. Each machine keeps the far records on its own disk as in
   any Play: a record that is late is waited for, so no speed shows. One is
   away only when it is far from everybody.
+* **A match played alone** keeps its bots alive in the same way, and draws all
+  that is live. There a bot is a monster with a team that the game's running
+  code has given `careful_fire`, as Multiplayer does with each of its bots. The
+  monsters with a team on a map played by itself are parked as ever.
 * **Edit** (`fio-sim/src/streaming/editor.rs`). The editor holds the whole map
   and streams it as Play does, by the same `Streaming`, round the 3D view's
   camera (View > Camera > Editor > Streaming; "Off (Whole world)" stops it).
