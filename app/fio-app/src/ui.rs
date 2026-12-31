@@ -2057,11 +2057,7 @@ impl App {
                 }
                 conv(ui, "Select Inside", Some(Command::SelectInside { brush, view: kind }), "");
             }
-            // What is selected, or the Prop under the pointer.
-            let mut these = self.ed.selection.clone();
-            if self.ed.swappable(&these).is_empty() {
-                these = t.props.iter().map(|h| ObjectRef::Thing(*h)).collect();
-            }
+            let these = self.ed.selection.clone();
             let swaps = t.on_object && !self.ed.swappable(&these).is_empty();
             if swaps {
                 conv(

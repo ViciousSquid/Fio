@@ -162,8 +162,7 @@ pub struct ConvertTargets {
     pub all_gravity: bool,
     /// All of `gravity` are sections.
     pub all_sections: bool,
-    /// `prop_conversion_targets`: the selected Props, else the Prop under
-    /// the cursor.
+    /// `prop_conversion_targets`: the selected Props.
     pub props: Vec<Handle>,
     /// Some of `props` are plain Props ("Prop Physics" offered).
     pub any_plain: bool,
@@ -171,7 +170,7 @@ pub struct ConvertTargets {
     pub any_physics: bool,
     /// The selected curve under the cursor (then not `brush`).
     pub curve: Option<Handle>,
-    /// The click was on an object (a selected brush, or a Thing): the menu
+    /// The click was on an object (a selected brush or Thing): the menu
     /// offers no new Things (`on_object`).
     pub on_object: bool,
 }
@@ -215,6 +214,10 @@ impl Editor {
         p: [f64; 2],
         zoom: f64,
     ) -> Option<ObjectRef> {
+        self.objects_at_2d(view, p, zoom).first().copied()
+    }
+
+    fn objects_at_2d(&mut self, view: crate::ViewKind, p: [f64; 2], zoom: f64) -> Vec<ObjectRef> {
         let tol = crate::gesture::THING_PICK_PX / zoom.max(1e-6);
         self.refresh_bounds();
         let mut idx = std::mem::take(&mut self.bounds);
@@ -228,7 +231,7 @@ impl Editor {
             |o| self.skips_2d(o),
         );
         self.bounds = idx;
-        c.first().copied()
+        c
     }
 
     /// The Convert To targets of a right-click at `p` (world, on the view's
@@ -272,8 +275,14 @@ impl Editor {
                 t.brush_physics = false;
             }
         }
-        // get_object_at: the first 2D candidate (a Thing before a brush).
-        let hit = self.object_at_2d(view, p, zoom);
+        // (Python takes any Thing there. One that is not selected is not what
+        // is meant: a model that covers half a map left no place in it to put
+        // an entity.)
+        let on_thing = !self.selection.is_empty()
+            && self
+                .objects_at_2d(view, p, zoom)
+                .iter()
+                .any(|o| matches!(o, ObjectRef::Thing(_)) && self.selection.contains(o));
         t.props = self
             .selection
             .iter()
@@ -282,13 +291,6 @@ impl Editor {
                 _ => None,
             })
             .collect();
-        if t.props.is_empty() {
-            if let Some(ObjectRef::Thing(h)) = hit {
-                if self.is_prop(h) {
-                    t.props.push(h);
-                }
-            }
-        }
         for &h in &t.props {
             let physics = self
                 .world
@@ -298,8 +300,7 @@ impl Editor {
             t.any_physics |= physics;
             t.any_plain |= !physics;
         }
-        t.on_object =
-            t.brush.is_some() || t.curve.is_some() || matches!(hit, Some(ObjectRef::Thing(_)));
+        t.on_object = t.brush.is_some() || t.curve.is_some() || on_thing;
         t
     }
 }
@@ -318,6 +319,25 @@ mod tests {
             || "2026-01-01T00:00:00".into(),
         )
         .unwrap()
+    }
+
+    /// Over a model that is not selected the menu offers new Things, as over
+    /// nothing; over a selected one what that can become.
+    #[test]
+    fn a_right_click_on_what_is_not_selected_offers_new_things() {
+        let mut ed = editor(
+            r#"{"version":5,"brushes":[],"things":[{"type":"prop","pos":[0,0,0],"properties":{"type":"prop","name":"P","model_path":"assets/models/Oil_Drum.obj","render_mode":"model","scale":[9,1,9]}}]}"#,
+        );
+        let prop = ed.world.things.handle(0);
+        let top = crate::ViewKind::Top;
+        let at = [1.0, 1.0];
+        assert!(ed.object_at_2d(top, at, 1.0).is_some(), "it is there");
+        let t = ed.convert_targets(top, at, 1.0);
+        assert!(!t.on_object && t.props.is_empty() && !t.any_plain);
+        ed.apply(&Command::Select(vec![ObjectRef::Thing(prop)]));
+        let t = ed.convert_targets(top, at, 1.0);
+        assert!(t.on_object && t.any_plain && t.props == [prop]);
+        assert!(!ed.convert_targets(top, [5000.0, 0.0], 1.0).on_object);
     }
 
     /// A Prop made a prop_physics and back: one step each, undone whole;
