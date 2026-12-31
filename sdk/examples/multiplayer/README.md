@@ -89,7 +89,7 @@ All of them, with the numbers, are in [RULES.md](RULES.md).
 * A picture beside the map is its picture in the menu: `maps/<name>.png`.
 * The teams are Orange and Avocado, Fio's own colours: `#be4812` and `#a4ac48`, `TEAMS` in `src/lib.rs`. Maps and saved games call them
   `red` and `blue`; `orange` and `avocado` work as well.
-* Capture the Flag needs the props `Red flag` and `Blue flag` (or `Orange flag` and `Avocado flag`); without them it is a Team Deathmatch.
+* Capture the Flag needs the props `Red flag` and `Blue flag` (or `Orange flag` and `Avocado flag` or `Green flag`); without them it is a Team Deathmatch.
 * The console does the same: `map MonsterTest with kit`.
 
 If the screens of the arenas change, change them in `maps/kit.json` as well.
@@ -108,6 +108,7 @@ number  bots Bots: 0 to 12, 7
 named   DM_: mode free
 named   CTF_: mode flags
 named   CTF_Fortress: mode flying_flags
+place   {"label": "Orange spawn", "type": "PlayerStart", "properties": {"team": "red"}}
 ```
 
 | Line | What it says |
@@ -118,6 +119,7 @@ named   CTF_Fortress: mode flying_flags
 | `choice` | A rule, its name in the editor, and after the colon what it can be: a word and its name each. The first is the usual one |
 | `number` | A rule, its name, from where to where it goes, and the usual number |
 | `named` | How a map's name begins, and what is usual there. Such a map is played with this game without any setting. The longest beginning counts |
+| `place` | A row of the game's own menu (called as the package is) in the right-click menu of the 2D views, on a map that is played with it: a thing that is ready to use when it is placed. `label` is the row. `type` is `prop_physics`, `Prop` or `PlayerStart`. `name` is what one is named (else as the row), `properties` what it has. Of the names in `only` a map has one: where it is there, it is selected and no other is placed |
 
 * Up to 8 of `choice` and `number` together. A line that says nothing is told in the console.
 * Fio puts the kit into the map as it is in the editor, as the console's `map <name> with kit` does with a file. A map that has all the kit's LogicStates by

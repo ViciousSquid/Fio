@@ -351,6 +351,8 @@ pub struct Team {
     pub id: &'static str,
     /// What players read. (A map may call it so as well.)
     pub title: &'static str,
+    /// And what Fio's editor calls it: `Green flag`.
+    pub word: &'static str,
     /// Its colour, as a character has it.
     pub colour: &'static str,
 }
@@ -362,11 +364,13 @@ pub const TEAMS: [Team; 2] = [
     Team {
         id: "Red",
         title: "Orange",
+        word: "Orange",
         colour: "#be4812",
     },
     Team {
         id: "Blue",
         title: "Avocado",
+        word: "Green",
         colour: "#a4ac48",
     },
 ];
@@ -664,13 +668,13 @@ fn named(fio: &Fio, kind: &str, name: &str) -> Object {
     found.unwrap_or(Object::NONE)
 }
 
-/// What a team has: `Red flag`, or `Orange flag`.
+/// What a team has: `Red flag`, or `Orange flag`; `Blue`, `Avocado` or
+/// `Green flag`.
 fn of_team(fio: &Fio, kind: &str, team: &Team, what: &str) -> Object {
     let of = |name: &str| named(fio, kind, &format!("{name} {what}"));
-    match of(team.id) {
-        Object::NONE => of(team.title),
-        found => found,
-    }
+    let names = [team.id, team.title, team.word];
+    let found = names.into_iter().map(of).find(|o| !o.is_none());
+    found.unwrap_or(Object::NONE)
 }
 
 /// The object needed: without it the console says so.
@@ -859,6 +863,8 @@ impl Multiplayer {
                 "event" if says("name").starts_with("Haste") => Kind::Haste,
                 "event" if says("name").starts_with("Rage") => Kind::Rage,
                 "item" if says("collect_item") == "gun3" => Kind::Rockets,
+                // (Everybody has a pistol: nobody goes for one.)
+                "item" if says("collect_item") == "gun1" => return None,
                 "item" => Kind::Shotgun,
                 _ => return None,
             };

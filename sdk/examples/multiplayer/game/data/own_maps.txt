@@ -16,3 +16,10 @@ number  bots Bots: 0 to 12, 7
 named   DM_: mode free
 named   CTF_: mode flags
 named   CTF_Fortress: mode flying_flags
+
+# The menu "Multiplayer" of a right click in a 2D view: what a map needs for it, ready to use.
+# (A map has a thing with a name of `only` once.)
+place   {"label": "Orange Flag", "type": "prop_physics", "name": "Orange flag", "only": ["Orange flag", "Red flag"], "properties": {"render_mode": "billboard", "model_path": "", "sprite_path": "assets/sprites/multiplayer/orange_flag_coin.png", "sprite_size": [90.0, 90.0], "coin": [245, 232, 197], "physics_enabled": true, "no_collision": true, "gravity": false, "topples": false, "carry_enabled": false, "collect_enabled": false, "hidden": true}}
+place   {"label": "Green Flag", "type": "prop_physics", "name": "Green flag", "only": ["Green flag", "Avocado flag", "Blue flag"], "properties": {"render_mode": "billboard", "model_path": "", "sprite_path": "assets/sprites/multiplayer/avocado_flag_coin.png", "sprite_size": [90.0, 90.0], "coin": [245, 232, 197], "physics_enabled": true, "no_collision": true, "gravity": false, "topples": false, "carry_enabled": false, "collect_enabled": false, "hidden": true}}
+place   {"label": "Orange spawn", "type": "PlayerStart", "properties": {"team": "red"}}
+place   {"label": "Green spawn", "type": "PlayerStart", "properties": {"team": "blue"}}

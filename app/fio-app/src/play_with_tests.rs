@@ -496,3 +496,52 @@ fn the_form_offers_what_the_packages_say() {
     assert!(f.shows("Arena Wars (not in the packages folder)") && f.said.starts_with("Arena Wars"));
     std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
 }
+
+/// Multiplayer's own menu in the 2D views comes from its package, on a map that
+/// is played in it: flags and spawns, with pictures that are there. (Nothing of
+/// it is in Fio.)
+#[test]
+fn the_package_brings_its_own_menu() {
+    let _one = one_package();
+    let root = fio(
+        "play-menu",
+        &[
+            ("DM_Tower", "Simple_Map_Test"),
+            ("Plain", "Simple_Map_Test"),
+        ],
+        &[],
+    );
+    let mut a = open(&root, "Plain");
+    a.see_own_match();
+    assert!(a.own_match.shown.is_none(), "no menu of a game's here");
+    let mut a = open(&root, "DM_Tower");
+    a.see_own_match();
+    let game = a.own_match.shown.as_ref().unwrap().offer.clone();
+    let rows: Vec<_> = game.places.iter().map(|p| p.label.as_str()).collect();
+    let all = ["Orange Flag", "Green Flag", "Orange spawn", "Green spawn"];
+    assert_eq!(
+        (game.title().as_str(), &rows[..]),
+        ("Multiplayer", &all[..])
+    );
+    for what in game.places.iter().cloned() {
+        a.edit_now(Command::PlaceReady {
+            what: Box::new(what),
+            view: fio_editor::ViewKind::Top,
+            at: [0.0, 0.0],
+            under: 1000.0,
+        });
+        a.sim_home();
+    }
+    let things = &a.ed.world.things;
+    for name in all.map(|n| n.replace("Flag", "flag")) {
+        assert_eq!(things.named(&name).len(), 1, "{name}");
+    }
+    let flag = &things.props[things.named("Green flag")[0]];
+    let picture = flag.get("sprite_path").and_then(Value::as_str).unwrap();
+    let game = "../../sdk/examples/multiplayer";
+    let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(game)
+        .join(picture);
+    assert!(picture.is_file(), "{picture:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}

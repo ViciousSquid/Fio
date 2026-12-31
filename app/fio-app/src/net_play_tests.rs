@@ -772,7 +772,7 @@ fn the_match_begins(all: &mut [&mut Desk], arena: Option<&str>, bots: usize) -> 
             .expect(arena);
         clicks(all, &format!("Arena{at}"), 0.5);
     }
-    clicks(all, "Bots", 0.02 + 0.96 * bots as f64 / 8.0);
+    clicks(all, "Bots", 0.02 + 0.96 * bots as f64 / 12.0);
     // The hardest.
     let hardest = (1..=5).rev().find(|n| {
         crate::example_game_tests::on_screen(&mut all[0].app, "Menu", &format!("Skill{n}"))

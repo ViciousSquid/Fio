@@ -278,15 +278,15 @@ impl App {
                     "Selected {}",
                     crate::ui::object_label(&self.ed, *h)
                 )),
-                (C::PlaceEntity { class, .. }, O::Placed(r)) => Some(match r {
-                    Ok(_) => format!("Placed {class}"),
+                (C::PlaceEntity { .. } | C::PlaceReady { .. }, O::Placed(r)) => Some(match r {
+                    Ok(_) => format!("Placed {}", placed(&c)),
                     Err(e) if e == fio_editor::editor::ONLY_ONE => {
                         self.ui
                             .console
                             .toast(fio_app::console::ToastLevel::Error, e, None);
                         e.clone()
                     }
-                    Err(e) => format!("Place {class} failed: {e}"),
+                    Err(e) => format!("Place {} failed: {e}", placed(&c)),
                 }),
                 (C::PlacePortalPair { .. }, O::Placed(r)) => Some(match r {
                     Ok(_) => "Placed a linked portal pair".into(),
@@ -326,5 +326,14 @@ impl App {
             }
             self.last_outcome = Some(o);
         }
+    }
+}
+
+/// What the 2D views' menu placed.
+fn placed(c: &Command) -> &str {
+    match c {
+        Command::PlaceEntity { class, .. } => class,
+        Command::PlaceReady { what, .. } => &what.label,
+        _ => "it",
     }
 }

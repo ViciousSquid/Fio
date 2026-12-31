@@ -15,6 +15,7 @@
 //! choice  mode Match: free Deathmatch, flags Capture the Flag
 //! number  bots Bots: 0 to 8, 7
 //! named   CTF_: mode flags
+//! place   {"label": "Orange spawn", "type": "PlayerStart", "properties": {"team": "red"}}
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use fio_app::console::ToastLevel;
 use fio_app::game_code::Home;
+use fio_editor::ready::Ready;
 use fio_editor::Editor;
 use fio_format::game_data::GameData;
 use fio_format::package_session::PackageSession;
@@ -113,6 +115,8 @@ pub(crate) struct Offer {
     pub choices: Vec<Choice>,
     /// How a map's name begins, and what is usual there.
     named: Vec<(String, Vec<Pair>)>,
+    /// Its own part of the 2D views' menu: what a map needs for it.
+    pub places: Vec<Ready>,
 }
 
 /// A word that is a line's in a data file.
@@ -135,6 +139,7 @@ impl Offer {
     /// offers nothing.
     fn read(package: Arc<PackageSession>, text: &str) -> (Option<Offer>, Vec<String>) {
         let (mut kit, mut wrong) = (None, Vec::new());
+        let mut places = Vec::new();
         let (mut rules, mut always, mut choices, mut named) =
             (String::new(), Vec::new(), Vec::<Choice>::new(), Vec::new());
         let lines = text
@@ -195,6 +200,7 @@ impl Offer {
                         let usual = usual.split(',').map(str::trim).filter(|u| !u.is_empty());
                         named.push((word(start.trim())?, usual.map(pair).collect::<Option<_>>()?));
                     }
+                    "place" if places.len() < MOST_OPTIONS => places.push(Ready::read(rest)?),
                     _ => return None,
                 }
                 Some(())
@@ -214,6 +220,7 @@ impl Offer {
                 always,
                 choices,
                 named,
+                places,
             }),
             wrong,
         )
