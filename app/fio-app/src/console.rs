@@ -154,7 +154,11 @@ impl Entry {
     pub fn plain(&self) -> String {
         match self {
             Entry::Log { category, text } => format!("[{category}] {text}"),
-            Entry::File { category, text, path } => format!("[{category}] {text} {}", path.display()),
+            Entry::File {
+                category,
+                text,
+                path,
+            } => format!("[{category}] {text} {}", path.display()),
             Entry::Echo(c) => format!("] {c}"),
             Entry::Toast { text, count, .. } if *count > 1 => format!("{text}  \u{d7}{count}"),
             Entry::Toast { text, .. } => text.clone(),
@@ -171,7 +175,9 @@ impl Entry {
     /// The category it is logged in (a toast's own, else "Toasts").
     pub fn category(&self) -> Option<&str> {
         match self {
-            Entry::Log { category, .. } | Entry::Group { category, .. } | Entry::File { category, .. } => Some(category),
+            Entry::Log { category, .. }
+            | Entry::Group { category, .. }
+            | Entry::File { category, .. } => Some(category),
             Entry::Echo(_) => None,
             Entry::Toast { category, .. } => Some(category.as_deref().unwrap_or(TOAST_CATEGORY)),
         }

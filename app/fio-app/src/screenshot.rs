@@ -32,10 +32,19 @@ fn cut(c: &Capture, part: Option<[f32; 4]>) -> (Vec<u8>, [u32; 2]) {
     let (w, h) = (c.width, c.height);
     let within = |v: f32, most: u32| (v.round().max(0.0) as u32).min(most);
     let [l, t, r, b] = part.map_or([0, 0, w, h], |p| {
-        [within(p[0], w), within(p[1], h), within(p[2], w), within(p[3], h)]
+        [
+            within(p[0], w),
+            within(p[1], h),
+            within(p[2], w),
+            within(p[3], h),
+        ]
     });
     // (A view of no size: the window as it is.)
-    let [l, t, r, b] = if r > l && b > t { [l, t, r, b] } else { [0, 0, w, h] };
+    let [l, t, r, b] = if r > l && b > t {
+        [l, t, r, b]
+    } else {
+        [0, 0, w, h]
+    };
     let mut rgb = Vec::with_capacity(((r - l) * (b - t) * 3) as usize);
     for y in t..b {
         let at = |x: u32| ((y * w + x) * 4) as usize;
@@ -48,7 +57,13 @@ fn cut(c: &Capture, part: Option<[f32; 4]>) -> (Vec<u8>, [u32; 2]) {
 
 /// `CTF_Hexagon_2026-12-31_02-05-09`: what it shows and when.
 fn name(of: &str, t: LocalTime) -> String {
-    let plain = |c: char| if c.is_alphanumeric() || c == '-' { c } else { '_' };
+    let plain = |c: char| {
+        if c.is_alphanumeric() || c == '-' {
+            c
+        } else {
+            '_'
+        }
+    };
     let of: String = of.chars().map(plain).take(60).collect();
     let of = if of.is_empty() { "Fio" } else { &of };
     format!(
@@ -67,9 +82,16 @@ fn write(dir: &Path, name: &str, rgb: &[u8], [w, h]: [u32; 2]) -> Result<PathBuf
     std::fs::create_dir_all(dir).map_err(|e| wrong(&e))?;
     let dir = std::path::absolute(dir).map_err(|e| wrong(&e))?;
     for n in 1.. {
-        let more = if n == 1 { String::new() } else { format!("_{n}") };
+        let more = if n == 1 {
+            String::new()
+        } else {
+            format!("_{n}")
+        };
         let path = dir.join(format!("{name}{more}.jpg"));
-        let new = std::fs::OpenOptions::new().write(true).create_new(true).open(&path);
+        let new = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path);
         match new {
             Ok(mut f) => {
                 use std::io::Write;
@@ -119,9 +141,16 @@ impl App {
         let here = self.ui.scene_visible && !self.ui.docks.is_outside(DockId::View3D);
         let part = self.ui.view3d.filter(|_| here).map(|view| {
             // (While editing, without the tools along its top.)
-            let strip = if self.playing() { None } else { self.strip_rect(view) };
+            let strip = if self.playing() {
+                None
+            } else {
+                self.strip_rect(view)
+            };
             let top = strip.map_or(view.top(), |s| s.bottom());
-            (Rect::from_min_max(egui::pos2(view.left(), top), view.max), ppp)
+            (
+                Rect::from_min_max(egui::pos2(view.left(), top), view.max),
+                ppp,
+            )
         });
         self.shots.drawn = Some(part);
         // The next frame takes it back.
@@ -132,7 +161,9 @@ impl App {
 
     /// A frame is drawn, with what was read back of it.
     pub(crate) fn screenshot_drawn(&mut self, frame: Option<&Capture>) {
-        let Some(part) = self.shots.drawn.take() else { return };
+        let Some(part) = self.shots.drawn.take() else {
+            return;
+        };
         let Some(frame) = frame else {
             // (The window could not be drawn on, being resized or covered.)
             self.shots.asked = true;
@@ -146,7 +177,10 @@ impl App {
             Some(stem) => stem.to_string_lossy().into_owned(),
             None => self.world_name(),
         };
-        let of = of.trim_end_matches(" with kit").trim_end_matches(".json").to_string();
+        let of = of
+            .trim_end_matches(" with kit")
+            .trim_end_matches(".json")
+            .to_string();
         let name = name(&of, local(SystemTime::now()));
         let (tell, told) = channel();
         self.shots.written.push(told);
@@ -164,22 +198,40 @@ mod tests {
 
     fn picture() -> Capture {
         let px = |n: u32| [(n % 4 * 60) as u8, (n / 4 * 60) as u8, 200, 255];
-        Capture { width: 4, height: 3, rgba: (0..12).flat_map(px).collect() }
+        Capture {
+            width: 4,
+            height: 3,
+            rgba: (0..12).flat_map(px).collect(),
+        }
     }
 
     #[test]
     fn a_part_is_cut_out_of_the_window() {
         let (rgb, size) = cut(&picture(), Some([1.0, 1.0, 3.0, 9.0]));
         assert_eq!(size, [2, 2]);
-        assert_eq!(rgb, [60, 60, 200, 120, 60, 200, 60, 120, 200, 120, 120, 200]);
+        assert_eq!(
+            rgb,
+            [60, 60, 200, 120, 60, 200, 60, 120, 200, 120, 120, 200]
+        );
         assert_eq!(cut(&picture(), None).1, [4, 3]);
-        assert_eq!(cut(&picture(), Some([2.0, 2.0, 2.0, 2.0])).1, [4, 3], "a view of no size");
+        assert_eq!(
+            cut(&picture(), Some([2.0, 2.0, 2.0, 2.0])).1,
+            [4, 3],
+            "a view of no size"
+        );
     }
 
     #[test]
     fn each_is_a_jpeg_of_its_own() {
         let dir = std::env::temp_dir().join(format!("fio shots {}", std::process::id()));
-        let t = LocalTime { year: 2026, month: 12, day: 31, hour: 2, minute: 5, second: 9 };
+        let t = LocalTime {
+            year: 2026,
+            month: 12,
+            day: 31,
+            hour: 2,
+            minute: 5,
+            second: 9,
+        };
         let name = name("a map/../x", t);
         assert_eq!(name, "a_map____x_2026-12-31_02-05-09");
         let (rgb, size) = cut(&picture(), None);

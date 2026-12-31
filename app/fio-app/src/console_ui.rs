@@ -283,7 +283,11 @@ fn block(ui: &egui::Ui, e: &Entry, wrap: f32, px: f32, linked: &HashSet<String>)
                 None => (Look::Line, [0.0; 4], 0.0),
             }
         }
-        Entry::File { category, text, path } => {
+        Entry::File {
+            category,
+            text,
+            path,
+        } => {
             let ink = plain(rgb(line_colour(category, text)));
             job.append(&format!("[{category}] {text} "), 0.0, ink.clone());
             let color = rgb(text::LINK);
@@ -1302,13 +1306,19 @@ impl App {
                     painter.galley(at + b.inset, b.galley.clone(), ink);
                 }
                 for (n, (r, l)) in b.links.iter().enumerate() {
-                    let (Link::File(path) | Link::Folder(path)) = l else { continue };
+                    let (Link::File(path) | Link::Folder(path)) = l else {
+                        continue;
+                    };
                     let r = r.translate((at + b.inset).to_vec2()).intersect(back);
                     if !r.is_positive() {
                         continue;
                     }
-                    let resp = ui.interact(r, ui.scope_id().with(("over-link", id, n)), Sense::click());
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    let resp =
+                        ui.interact(r, ui.scope_id().with(("over-link", id, n)), Sense::click());
+                    if resp
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
                         match l {
                             Link::File(_) => fio_app::platform::open_file(path),
                             _ => fio_app::platform::show_in_folder(path),
