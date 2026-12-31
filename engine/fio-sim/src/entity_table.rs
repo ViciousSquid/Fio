@@ -1585,6 +1585,13 @@ mod tests {
         let mut off = Map::new();
         off.insert("spawn_effect", Value::Bool(false));
         assert_eq!(crate::entity_rows::spawn_effect(&off), None);
+        // A side's own start has the side's colour, whatever is set there.
+        use crate::entity_rows::{AVOCADO_SPAWN, ORANGE_SPAWN};
+        off.insert("spawn_colour", Value::Str("#0000ff".into()));
+        for (team, own) in [("red", ORANGE_SPAWN), ("blue", AVOCADO_SPAWN)] {
+            off.insert("team", Value::Str(team.into()));
+            assert_eq!(crate::entity_rows::spawn_effect(&off), Some(own));
+        }
         assert_eq!(
             crate::entity_rows::spawn_effect(&Map::new()),
             Some([255; 3])

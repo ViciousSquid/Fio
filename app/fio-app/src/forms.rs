@@ -3181,7 +3181,7 @@ pub const PLAYER_START: &[Field] = &[
         items: &[("any", "Anyone"), ("red", "Orange"), ("blue", "Avocado")],
         default: "any",
         tip: "Whose place this is in a game with teams: the Orange team comes back only at Orange ones, the Avocado team \
-              only at Avocado ones. The person on the stand has the team's colour.\n\
+              only at Avocado ones. The person on the stand has the team's colour, and so has the spawn effect, always.\n\
               Without teams everybody uses all of them.\n\
               Example: four Orange ones round the orange flag, four Avocado ones round the avocado flag.",
     },
@@ -3192,20 +3192,26 @@ pub const PLAYER_START: &[Field] = &[
         default: "none",
         tip: "The weapon the player is given, with its ammunition, on spawning at this PlayerStart.",
     },
-    Field::Check {
-        key: fio_sim::entity_rows::SPAWN_EFFECT,
-        label: "Spawn effect",
-        default: true,
-        invert: false,
-        tip: "Whoever begins here fades in, while rings of light and fire rise round them.",
-    },
+    // (A team's own has the effect always, in the team's colour.)
     Field::When {
-        cond: Cond::On(fio_sim::entity_rows::SPAWN_EFFECT, true),
-        fields: &[Field::Rgb255 {
-            key: fio_sim::entity_rows::SPAWN_COLOUR,
-            label: "Effect colour",
-            default: [255, 255, 255],
-        }],
+        cond: Cond::Is(fio_sim::entity_rows::START_TEAM, "any", "any"),
+        fields: &[
+            Field::Check {
+                key: fio_sim::entity_rows::SPAWN_EFFECT,
+                label: "Spawn effect",
+                default: true,
+                invert: false,
+                tip: "Whoever begins here fades in, while rings of light and fire rise round them.",
+            },
+            Field::When {
+                cond: Cond::On(fio_sim::entity_rows::SPAWN_EFFECT, true),
+                fields: &[Field::Rgb255 {
+                    key: fio_sim::entity_rows::SPAWN_COLOUR,
+                    label: "Effect colour",
+                    default: [255, 255, 255],
+                }],
+            },
+        ],
     },
     // Only on the primary start (settled: the one with `primary` set).
     Field::When { cond: Cond::On("primary", false), fields: &[Field::PlayWith] },

@@ -1945,16 +1945,21 @@ impl Multiplayer {
         self.arrive(fio, i, *start);
     }
 
-    /// Fio's spawn effect round fighter `i`, who has come at `start`: in the
-    /// team's colour, without teams in the Player Start's own, or white.
+    /// Fio's spawn effect round fighter `i`, who has come at `start`. In a
+    /// game with teams, and at a team's own Player Start, it is the team's
+    /// colour and always there; else the Player Start says.
     fn arrive(&self, fio: &Fio, i: usize, start: Object) {
-        if fio.property(start, "spawn_effect").as_deref() == Some("false") {
-            return;
-        }
         let f = &self.fighters[i];
-        let colour = match self.settings.teams() {
-            true => tint(TEAMS[f.team].glow),
-            false => fio.property(start, "spawn_colour").unwrap_or_default(),
+        let of_start = match fio.property(start, "team").as_deref() {
+            Some("red" | "orange") => Some(0),
+            Some("blue" | "avocado") => Some(1),
+            _ => None,
+        };
+        let team = if self.settings.teams() { Some(f.team) } else { of_start };
+        let colour = match team {
+            Some(team) => tint(TEAMS[team].glow),
+            None if fio.property(start, "spawn_effect").as_deref() == Some("false") => return,
+            None => fio.property(start, "spawn_colour").unwrap_or_default(),
         };
         let colour = colour.replace(['[', ']', ','], " ");
         fio.command(&format!("arrive {} {}", f.id, colour.trim()));

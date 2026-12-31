@@ -137,8 +137,18 @@ pub const START_TEAM: &str = "team";
 pub const SPAWN_EFFECT: &str = "spawn_effect";
 pub const SPAWN_COLOUR: &str = "spawn_colour";
 
+/// And a side's own Player Starts': these colours always. No property changes
+/// them or turns the effect off.
+pub const ORANGE_SPAWN: [u8; 3] = [255, 125, 8];
+pub const AVOCADO_SPAWN: [u8; 3] = [164, 172, 72];
+
 /// The colour of a PlayerStart's spawn effect. None: it has none.
 pub fn spawn_effect(props: &Map) -> Option<[u8; 3]> {
+    match props.get(START_TEAM).and_then(Value::as_str) {
+        Some("red" | "orange") => return Some(ORANGE_SPAWN),
+        Some("blue" | "avocado") => return Some(AVOCADO_SPAWN),
+        _ => {}
+    }
     let on = props.get(SPAWN_EFFECT).is_none_or(Value::truthy);
     let colour = props.get(SPAWN_COLOUR);
     let colour = colour.and_then(crate::entity_table::glow_of);
