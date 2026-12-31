@@ -1629,7 +1629,7 @@ plays as before.
 * **Gravity volumes**: a node keeps the way up it is for; routes, bots and lifts work in that frame (`turn.rs`).
 * Not done: scouts drawn as monsters, platforms that never stop, turntables. The recorder does not link jumps:
   monsters cannot.
-* No tests: paged worlds (nor their heat), investigating by mesh, routes over terrain, portals that move.
+* No tests: paged worlds (nor their heat), investigating by mesh, routes over terrain, portals that move. One that flies and finds its slanted way barred tries along it, then up or down to where the way on is free, then the nearest place beside it with a free way up; and going straight at its goal it keeps going as long as it gets on, though a corner comes in and out of sight.
 
 ## A game's own code (Rust only)
 

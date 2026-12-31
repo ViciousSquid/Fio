@@ -1008,3 +1008,31 @@ fn a_flyer_goes_over_what_lies_low() {
     });
     assert!(there, "{:?}", feet(&w, "m"));
 }
+
+/// A flyer that comes at a ledge a little too low goes up past it, and from
+/// under one to its side: without stopping to look for another way.
+#[test]
+fn a_flyer_gets_past_a_ledge() {
+    let more = |to: &str| format!(r#","monster_type":"flying","sprite_width":160,"sprite_height":160,"non_hostile":true,"walk_to":"{to}""#);
+    let flies = |from: P3, to: P3, walls: &[String], seconds: f64| {
+        let mut nav = mesh(&[from, to], &[(0, 1, LinkKind::Walk, "")]);
+        nav.meshes[0].used_by = fio_nav::Users::Flying;
+        let aim = format!("{} {} {}", to[0], to[1] + 80.0, to[2]);
+        let mut w = world(FAR, walls, &[person("m", [from[0], from[1] - 16.0, from[2]], &more(&aim))]);
+        let mut s = play(&mut w, Some(&nav));
+        let there = (0..(seconds * 4.0) as usize).any(|_| {
+            run(&mut s, &mut w, 0.25);
+            let at = feet(&w, "m");
+            (at[0] - to[0]).abs() + (at[2] - to[2]).abs() + (at[1] + 16.0 - to[1]).abs() < 48.0
+        });
+        (there, feet(&w, "m"))
+    };
+    // Its top is 20 higher than it flies.
+    let block = brush("block", [0.0, 0.0, -2048.0], [2048.0, 220.0, 2048.0], "");
+    let (there, at) = flies([-60.0, 200.0, 0.0], [300.0, 224.0, 0.0], &[block], 6.0);
+    assert!(there, "over the block: {at:?}");
+    // It is under the edge of a shelf by 20, and goes above.
+    let shelf = brush("shelf", [-2048.0, 300.0, -2048.0], [-20.0, 320.0, 2048.0], "");
+    let (there, at) = flies([0.0, 40.0, 0.0], [10.0, 500.0, 0.0], &[shelf], 9.0);
+    assert!(there, "past the shelf: {at:?}");
+}

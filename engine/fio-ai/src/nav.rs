@@ -89,6 +89,8 @@ const STUCK_SECONDS: f64 = 3.0;
 /// then. Nor on its way to a node, of which there are others.
 const STRAIGHT_SECONDS: f64 = 0.6;
 const NODE_SECONDS: f64 = 1.5;
+/// Not held up for longer than this, one gets on.
+const GETS_ON: f64 = 0.2;
 /// One that walks but does not leave a place this wide for so long walks in a
 /// circle: what it does there undoes itself.
 const ROUND_REACH: f64 = 128.0;
@@ -1555,6 +1557,17 @@ impl MonsterAi {
             f.going = Going::Straight;
             return true;
         }
+        // (One that flies goes on straight as long as it gets on: a corner comes
+        // in and out of the way as it nears it.)
+        let on = match f.going {
+            Going::Straight => !f.leaves(NONE, nav.tick, feet),
+            // (From its last node.)
+            Going::Route { to, leg: None, .. } => to == NONE,
+            _ => false,
+        };
+        if who.flying && on && f.held < GETS_ON && distance(goal, f.seen) <= GOAL_MOVED {
+            return true;
+        }
         if let Going::Route { leg: Some(leg), .. } = &f.going {
             let from = nav.doc.meshes[f.mesh].nodes[leg.from as usize].pos;
             if !stale && (leg.phase != Phase::Wait || distance(from, feet) <= NEAR) {
@@ -2267,6 +2280,33 @@ impl MonsterAi {
         let goes = |to: Vec3| room.free(self, cx, to, wide) && !hill(to) && !bars.stop(to);
         let step = direction * far;
         let mut moved = Some(here + step).filter(|p| goes(*p));
+        if moved.is_none() && flying && up == 0 {
+            // Under a ledge or before a wall: along it, or up or down to where
+            // the way on is free.
+            let (flat, rise) = (Vec3::new(step.x, 0.0, step.z), aim.y - here.y);
+            let level = glen(flat);
+            let along = (level > far * 0.25).then_some(here + flat);
+            let by = |high: f32| Vec3::new(0.0, high.min(rise.abs()) * rise.signum(), 0.0);
+            let on = flat * (8.0 / level.max(0.01)).max(1.0);
+            let clear = level < far * 0.1
+                || (1..=16)
+                    .map(|k| 8.0 * k as f32)
+                    .take_while(|high| *high < rise.abs() + 8.0)
+                    .any(|high| goes(here + by(high) + on));
+            let past = (rise.abs() > 1.0 && clear).then(|| here + by(far));
+            moved = [along, past].into_iter().flatten().find(|p| goes(*p));
+            if moved.is_none() && rise.abs() > level / far * 16.0 + 1.0 && level < far * 0.7 {
+                // The nearest place beside it from where the way up or down is free.
+                let off = by(16.0);
+                let ways = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)];
+                let to = |k: i32, (x, z): (f32, f32), far: f32| here + Vec3::new(x, 0.0, z) * (k as f32 * far);
+                let free = |k: i32, w| goes(to(k, w, 8.0)) && goes(to(k, w, 8.0) + off);
+                moved = (1..=8)
+                    .find_map(|k| ways.into_iter().find(|w| free(k, *w)))
+                    .map(|w| to(1, w, far))
+                    .filter(|p| goes(*p));
+            }
+        }
         if moved.is_none() {
             // Aside, to where the way on is free.
             let d = own(direction);
