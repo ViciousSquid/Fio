@@ -1,0 +1,9 @@
+# Fio's barrel; its pictures are made of CC0 photographs by Poly Haven.
+newmtl Barrel
+illum 2
+Ka 0.08 0.08 0.08
+Kd 1.00 1.00 1.00
+Ks 0.3 0.3 0.3
+Ns 18.0
+d 1.0
+map_Kd drum_clean.webp
