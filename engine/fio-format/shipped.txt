@@ -882,6 +882,7 @@ ea1014a9 assets/models/undercroft/gr_fern.glb
 75d49d23 assets/models/undercroft/gr_lip.glb
 aad53800 assets/models/undercroft/gr_shaft.glb
 ed5baaef assets/models/undercroft/gr_wallivy.glb
+d86a06e6 assets/monsterSpawnPillar.gif
 00000000 assets/music/.gitkeep
 7d67b2c6 assets/music/Track 01 Ending.ogg
 211e97b3 assets/music/Track 01 Intro.ogg
