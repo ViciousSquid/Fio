@@ -219,6 +219,7 @@ mod savegame_ui;
 mod savegame_ui_tests;
 #[cfg(test)]
 mod scaling_tests;
+mod screenshot;
 mod settings_ui;
 #[cfg(test)]
 mod settings_ui_tests;
@@ -386,6 +387,8 @@ pub(crate) struct App {
     lens: fio_app::lens_water::LensWater,
     /// What writhes round the edges of the player's screen.
     overlay: overlay::Overlay,
+    /// The console's `screenshot`.
+    pub(crate) shots: screenshot::Screenshots,
     overlay_sheets: Option<[egui::TextureHandle; 3]>,
     play_cam: Option<Camera>,
     /// What the HUD needs to know of it.
@@ -732,6 +735,7 @@ impl App {
             let console = &mut self.ui.console;
             console.toast(ToastLevel::Error, text, Some("Renderer"));
         }
+        self.screenshot_drawn(done.capture.as_ref());
         done.capture
     }
 
@@ -1634,6 +1638,7 @@ impl App {
             self.audio_frame(self.cam, None, false);
         }
         self.drain_scan(false);
+        self.screenshots_step();
         self.ui.jobs.clear();
         self.ui.dt = elapsed.min(0.1) as f32;
         let ctx = self.egui_ctx.clone();
@@ -1761,6 +1766,7 @@ impl App {
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
             self.ask_figures(&mut g);
+            let shot = self.screenshot_sent(full.pixels_per_point);
             let frame = render_thread::FrameJob {
                 views,
                 sizes: {
@@ -1776,7 +1782,7 @@ impl App {
                 prims: jobs,
                 textures: std::mem::take(&mut textures),
                 ppp: full.pixels_per_point,
-                capture: last,
+                capture: last || shot,
                 grey: (self.ui.grey > 0.0).then(|| {
                     // Play and the dialogs open over it all.
                     let k = full.pixels_per_point;
@@ -2624,6 +2630,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         underwater_clock: Instant::now(),
         lens: Default::default(),
         overlay: Default::default(),
+        shots: Default::default(),
         overlay_sheets: None,
         play_cam: None,
         play_view: Default::default(),
@@ -3310,6 +3317,7 @@ fn main() {
         underwater_clock: Instant::now(),
         lens: Default::default(),
         overlay: Default::default(),
+        shots: Default::default(),
         overlay_sheets: None,
         play_cam: None,
         play_view: Default::default(),

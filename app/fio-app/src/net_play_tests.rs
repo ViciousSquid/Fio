@@ -634,7 +634,7 @@ fn they_go_to_another_map_together() {
         "spawn monster",
         "save x",
         "phys_gravity 10",
-        "ss",
+        "splitscreen",
     ] {
         b.app.console_command(line, false);
     }

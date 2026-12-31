@@ -106,7 +106,7 @@ pub const MAP_MAY: &[&str] = &[
     "noclip",
     "cam",
     "camera",
-    "ss",
+    "splitscreen",
     "physics",
     "phys",
     "phys_gravity",
@@ -186,7 +186,10 @@ pub const MAP_MAY: &[&str] = &[
 /// `USER_ONLY_COMMANDS`: what only the user may: it writes a file or a
 /// setting, ends the program or the Play, waits for the user's hand, or takes
 /// away what the console has told them.
-pub const USER_ONLY: [&str; 21] = [
+pub const USER_ONLY: [&str; 23] = [
+    // (They write a file.)
+    "screenshot",
+    "ss",
     // (It opens a window of the user's.)
     "botbrains",
     // (What the player has is theirs.)

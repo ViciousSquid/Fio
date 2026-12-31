@@ -8,6 +8,9 @@ maps/*.bak
 # Console dumps written by the debug console's `condump` command.
 logs/
 
+# What its `screenshot` writes.
+/screenshots/
+
 # What a crash writes (fio-app/src/crash_log.rs).
 fio_crash.log*
 

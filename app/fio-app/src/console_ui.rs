@@ -283,6 +283,27 @@ fn block(ui: &egui::Ui, e: &Entry, wrap: f32, px: f32, linked: &HashSet<String>)
                 None => (Look::Line, [0.0; 4], 0.0),
             }
         }
+        Entry::File { category, text, path } => {
+            let ink = plain(rgb(line_colour(category, text)));
+            job.append(&format!("[{category}] {text} "), 0.0, ink.clone());
+            let color = rgb(text::LINK);
+            let look = TextFormat {
+                font_id: mono_bold(px),
+                color,
+                underline: Stroke::new(1.0, color),
+                ..Default::default()
+            };
+            for (words, to) in [
+                (path.display().to_string(), Link::File(path.clone())),
+                ("Show in folder".into(), Link::Folder(path.clone())),
+            ] {
+                let from = job.text.chars().count();
+                job.append(&words, 0.0, look.clone());
+                targets.push((from, job.text.chars().count(), to));
+                job.append("  ", 0.0, ink.clone());
+            }
+            (Look::Line, [0.0; 4], 0.0)
+        }
         Entry::Toast {
             level,
             text,
@@ -1073,6 +1094,8 @@ impl App {
                                         "Open Fio on GitHub".into()
                                     }
                                     Link::Url(_) => "Open this link in your browser".into(),
+                                    Link::File(_) => "Open this file".into(),
+                                    Link::Folder(_) => "Show this file in its folder".into(),
                                 });
                             }
                         }
@@ -1134,6 +1157,8 @@ impl App {
         match clicked {
             Some(Click::Link(Link::Entity(name))) => console.click_entity(&name),
             Some(Click::Link(Link::Url(url))) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
+            Some(Click::Link(Link::File(path))) => fio_app::platform::open_file(&path),
+            Some(Click::Link(Link::Folder(path))) => fio_app::platform::show_in_folder(&path),
             Some(Click::Copy(serial)) => {
                 if let Some(words) = console.toast_text(serial) {
                     ui.ctx().copy_text(words.to_string());
@@ -1212,7 +1237,8 @@ impl App {
     /// (`_open_console_overlay`); Enter runs the line and closes it, Esc
     /// closes it.
     pub(crate) fn console_overlay(&mut self, ui: &mut egui::Ui, view: Rect) {
-        if !self.ui.console_overlay || self.console_held() {
+        // (A screenshot is of what is under it.)
+        if !self.ui.console_overlay || self.console_held() || self.shots.taking {
             return;
         }
         let r = Rect::from_min_max(pos2(view.min.x, view.max.y - OVERLAY_H), view.max);
@@ -1274,6 +1300,20 @@ impl App {
                 }
                 if falls.is_none_or(|t| t.landed(fallen)) {
                     painter.galley(at + b.inset, b.galley.clone(), ink);
+                }
+                for (n, (r, l)) in b.links.iter().enumerate() {
+                    let (Link::File(path) | Link::Folder(path)) = l else { continue };
+                    let r = r.translate((at + b.inset).to_vec2()).intersect(back);
+                    if !r.is_positive() {
+                        continue;
+                    }
+                    let resp = ui.interact(r, ui.scope_id().with(("over-link", id, n)), Sense::click());
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        match l {
+                            Link::File(_) => fio_app::platform::open_file(path),
+                            _ => fio_app::platform::show_in_folder(path),
+                        }
+                    }
                 }
                 at.y += b.size.y;
             }

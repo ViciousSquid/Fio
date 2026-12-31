@@ -105,6 +105,12 @@ impl App {
         if !self.playing() || self.pause.is_some() {
             return;
         }
+        // (The ticks run on a thread of their own, and the session with them:
+        // it says whether the game has a menu.)
+        self.sim_home();
+        if !self.playing() {
+            return; // (Its last tick failed.)
+        }
         let mut level = self.pause_fx.level(false);
         if self.pause_fx.backdrop.is_none() {
             self.pause_fx.backdrop = self.grab_backdrop();

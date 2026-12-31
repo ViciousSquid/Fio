@@ -97,13 +97,12 @@ fn bots_play_in_maps_that_were_made_for_something_else() {
         command(&mut a, &format!("map {map} with kit"));
         assert!(a.playing() && a.package.is_some(), "{map}: {}", a.ui.status);
         assert_eq!(here(&a), guest(map));
-        // (The kit has more of them than are asked for: those of the match.)
-        let on: Vec<String> = rows(&mut a).into_iter().filter(|r| r.bot && !r.out).map(|r| r.name).collect();
-        let mut bots = monsters(&a, true);
-        let called = |r: usize| a.ed.world.things.props[r].get("name").and_then(Value::as_str).unwrap();
-        bots.retain(|&r| on.iter().any(|n| n == called(r)));
-        assert_eq!((on.len(), bots.len()), (8, 8), "{map}: {on:?}");
         plays(&mut a, 30);
+        // (Of the twelve there are, those that play.)
+        let mut bots = monsters(&a, true);
+        assert_eq!(bots.len(), 12);
+        bots.retain(|&r| !a.ed.world.things.hidden(r));
+        assert_eq!(bots.len(), 8);
         let stand = |a: &App| -> Vec<DVec3> { bots.iter().map(|&r| a.ed.world.things.pos[r]).collect() };
         let (mut at, mut ways) = (stand(&a), vec![0.0; 8]);
         for _ in 0..12 {

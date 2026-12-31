@@ -185,3 +185,18 @@ fn the_log_follows_the_letters_picture() {
     }
     panic!("the picture never filled: {last:?}");
 }
+
+/// Where a screenshot is, in full, and what opens it: only of what Fio says
+/// itself. A path in the words of a line, which a map can write, is none.
+#[test]
+fn a_written_file_is_a_link() {
+    let mut p = Panel::new("file");
+    let path = std::path::PathBuf::from("/home/some one/Pictures/Fio/a.jpg");
+    p.app.ui.console.log("Info", "Screenshot saved: /bin/evil.jpg");
+    p.app.ui.console.file("Info", "Screenshot saved:", path.clone());
+    p.settle();
+    assert_eq!(p.shown()[1], "[Info] Screenshot saved: /home/some one/Pictures/Fio/a.jpg");
+    let links: Vec<_> = p.app.console_log.links.iter().map(|(_, l)| l.clone()).collect();
+    assert!(links.contains(&Link::File(path.clone())) && links.contains(&Link::Folder(path)));
+    assert!(links.iter().all(|l| !format!("{l:?}").contains("evil")), "{links:?}");
+}

@@ -330,7 +330,7 @@ Run from the repository's root unless it says otherwise.
 | Command | Checked | Note |
 |---|---|---|
 | `fio-app --map maps/X.json --bench-suite OUT.json [--suite-frames N]` | works | The office map takes about 25 minutes on a software renderer. `--map maps/Office_1970s.json` finds the map inside its pack. |
-| `fio-app --map maps/X.json --play-audit 20 --audit-json OUT.json` | works | `--play-console ss` added to it gives split screen. |
+| `fio-app --map maps/X.json --play-audit 20 --audit-json OUT.json` | works | `--play-console splitscreen` added to it gives split screen. |
 | `fio-app --bench N --bench-size 1280x720` | works | Printed no p99 and no worst frame: added (`bench … p99 … worst`). |
 | `fio-app --map maps/X.json --play --frames N` | works | Its last lines say what a frame wrote to the GPU's buffers (`buffer uploads a frame`: writes, bytes, copies, batches). |
 | `cargo test --release -p fio-app --bin fio-app what_writes_cost -- --ignored --nocapture` | works | N small buffer writes a frame, each on its own against gathered (`uploads.rs`), on this machine's driver. |
