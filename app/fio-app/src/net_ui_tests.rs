@@ -105,7 +105,23 @@ fn a_friend_joins_is_listed_and_is_sent_away() {
     guest.app.open_networking(false);
     guest.app.net.join = format!("127.0.0.1:{port}");
     guest.click("Join");
+    // Who they are is asked before anything is sent; no name is no answer.
+    assert!(guest.at("Your character").is_some());
+    guest.click("Join the game");
+    guest.until("a name is asked for", |d| d.at("Type your name first").is_some());
+    assert_eq!(guest.app.net_stage(), Stage::Looking);
+    guest.click("Back");
+    guest.click("Join");
+    guest.frame(vec![Input::Text("Ben".into())]);
+    guest.click(fio_app::monster_looks::CHARACTERS[1].1);
+    guest.click("Join the game");
     guest.until_with(Some(&mut host), "it is in", |d| d.at("Connected with Ada: hall").is_some());
+    host.until("the host sees their name", |d| d.at("Ben").is_some());
+    let kept = guest.app.ui.settings.read_text();
+    let kept = |section, key| get_ini(&kept, section, key).unwrap();
+    let who = fio_app::monster_looks::CHARACTERS[1].0;
+    assert_eq!((kept(SECTION, "name"), kept("Appearance", "character")), ("Ben".into(), who.into()));
+    assert_eq!(guest.app.scene.looks[0].who(), who);
     host.until("the host sees it", |d| d.at("127.0.0.1").is_some());
     assert!(guest.at("Remove").is_none(), "only the host sends away");
     // Closed, the connection stays.

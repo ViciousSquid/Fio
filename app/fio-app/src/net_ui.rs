@@ -7,13 +7,15 @@
 //! `host`, `join` or `networking` (`player_options.rs`). A package's is asked
 //! about first: it may use the network when whoever plays it says so.
 //!
+//! Whoever joins is asked first who they are: their name and character.
+//!
 //! What is the HOST's is orange, and what is the CLIENT's green, everywhere.
 
 use crate::qt::{self, ShowDialog};
 use crate::windows_ui::{button, note, sid};
 use crate::App;
 use egui::{vec2, Align2, Color32, FontId, Rect, RichText, Sense, Ui};
-use fio_app::settings::{get_ini, parse_bool};
+use fio_app::settings::{get_ini, parse_bool, Form};
 use fio_net::code::{self, Way};
 use fio_net::{CodeIs, Do, Event, Machine, Net, Shown, Stage};
 
@@ -36,6 +38,16 @@ pub(crate) enum Wish {
     Join,
 }
 
+/// Who joins, asked before they do.
+struct Who {
+    /// Where to.
+    way: Way,
+    form: Form,
+    pictures: crate::settings_ui::Pictures,
+    /// Their name is to be typed into at once.
+    fresh: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct NetWin {
     pub open: bool,
@@ -54,6 +66,7 @@ pub(crate) struct NetWin {
     add: String,
     wrong: String,
     more: bool,
+    who: Option<Who>,
     /// What a package's player pressed, until they allow it the network.
     pub asks: Option<Wish>,
     always: bool,
@@ -292,7 +305,7 @@ impl App {
 
     /// The window goes; who hosts or is connected stays so.
     pub(crate) fn close_networking(&mut self) {
-        self.net.open = false;
+        (self.net.open, self.net.who) = (false, None);
         if matches!(self.net_stage(), Stage::Off | Stage::Looking) {
             self.net_act(Do::Leave);
         }
@@ -424,7 +437,7 @@ impl App {
             self.beside_3d(ctx, size)
         };
         let (mut open, mut wants) = (true, Vec::new());
-        let win = &mut self.net;
+        let (win, root) = (&mut self.net, &self.root);
         egui::Window::new("Networking")
             .open(&mut open)
             .default_pos(at)
@@ -436,6 +449,7 @@ impl App {
                     Stage::Host => win.hosting(ui, &mut wants),
                     Stage::Joined => win.joined(ui, &mut wants),
                     Stage::Knocking => win.join_page(ui, &mut wants),
+                    _ if win.who.is_some() => win.who_page(ui, root, &mut wants),
                     _ if win.joining => win.join_page(ui, &mut wants),
                     _ => win.start(ui, &mut wants),
                 }
@@ -448,6 +462,11 @@ impl App {
         for want in wants {
             self.net.wrong.clear();
             match want {
+                Want::Join(way) => {
+                    let form = self.ui.settings.form();
+                    self.net.who = Some(Who { way, form, pictures: Default::default(), fresh: true });
+                }
+                Want::In => self.join_as(),
                 Want::Do(what) => self.net_act(what),
                 Want::Host => self.host_game(),
                 Want::Internet(on) => self.set_net_internet(on),
@@ -474,6 +493,25 @@ impl App {
         if !open {
             self.close_networking();
         }
+    }
+
+    /// Who joins has said who they are: that is kept, and they knock.
+    fn join_as(&mut self) {
+        let name = self.net.name.trim().to_string();
+        if name.is_empty() {
+            self.net.wrong = "Type your name first: the others see it.".into();
+            return;
+        }
+        let Some(who) = self.net.who.take() else { return };
+        self.save_net("name", &name);
+        for key in fio_app::monster_looks::Look::keys(0) {
+            if let Err(e) = self.ui.settings.save_key("Appearance", key, who.form.get("Appearance", key)) {
+                self.ui.status = format!("Could not save the settings: {e}");
+            }
+        }
+        self.scene.looks = self.player_looks();
+        self.net_act(Do::Name(name));
+        self.net_act(Do::Join(who.way));
     }
 
     /// A package may not use the network until whoever plays it says so.
@@ -534,6 +572,10 @@ impl App {
 /// What was pressed in the window.
 enum Want {
     Do(Do),
+    /// To join there: who they are is asked first.
+    Join(Way),
+    /// They have said who they are.
+    In,
     Host,
     Internet(bool),
     Name,
@@ -545,12 +587,49 @@ enum Want {
 }
 
 impl NetWin {
+    /// They were another renderer's.
+    pub(crate) fn forget_pictures(&mut self) {
+        if let Some(who) = &mut self.who {
+            who.pictures = Default::default();
+        }
+    }
+
+    /// Before joining: their name and their character.
+    fn who_page(&mut self, ui: &mut Ui, root: &std::path::Path, wants: &mut Vec<Want>) {
+        let Some(who) = &mut self.who else { return };
+        head(ui, "Your name");
+        let f = field(ui, &mut self.name, "The others see it", 260.0);
+        if std::mem::take(&mut who.fresh) {
+            f.request_focus();
+        }
+        let mut goes = typed(ui, &f);
+        head(ui, "Your character");
+        let high = crate::settings_ui::CHARACTERS_H;
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
+        let mut rows = qt::Rows::new(r, 6.0);
+        crate::settings_ui::characters(ui, &mut rows, &mut who.form, 0, &mut who.pictures, root);
+        ui.add_space(6.0);
+        note(ui, "In a match with teams everybody wears their team's colour.");
+        ui.add_space(8.0);
+        let mut back = false;
+        ui.horizontal(|ui| {
+            goes |= button(ui, "Join the game", true).clicked();
+            back = button(ui, "Back", false).clicked();
+        });
+        if goes {
+            wants.push(Want::In);
+        } else if back {
+            self.who = None;
+            wants.push(Want::Name);
+        }
+    }
+
     fn ask_join(&mut self, wants: &mut Vec<Want>) {
         match code::read(&self.join) {
             Ok(Way::Code { invitation: 0, .. }) => {
                 self.wrong = "That is a CLIENT's code. Ask the HOST for theirs.".into();
             }
-            Ok(way) => wants.push(Want::Do(Do::Join(way))),
+            Ok(way) => wants.push(Want::Join(way)),
             Err(why) => self.wrong = why,
         }
     }
@@ -571,7 +650,7 @@ impl NetWin {
             cell(ui, c[2], &format!("{} of {}", f.players.0, f.players.1), q.dim);
             cell(ui, c[3], &f.address, q.dim);
             if resp.on_hover_text("Click to join").clicked() {
-                wants.extend(code::read(&f.address).map(|way| Want::Do(Do::Join(way))));
+                wants.extend(code::read(&f.address).map(Want::Join));
             }
         }
     }

@@ -37,7 +37,7 @@ pub(crate) struct SettingsWin {
     /// Whose character the Appearance tab shows, and its pictures: four
     /// characters, then three helmets, each with the look it shows.
     player: usize,
-    looks: [Option<(Look, egui::TextureHandle)>; 7 + STEPS],
+    looks: Pictures,
     /// Detect was pressed, and the level is still what it found.
     detected: bool,
     /// Whether this computer can draw full lighting, or why not.
@@ -765,7 +765,7 @@ fn character_group(
     win: &mut SettingsWin,
     root: &std::path::Path,
 ) {
-    let g = rows.row(group_h(26.0 + 6.0 + 146.0 + 6.0 + 92.0));
+    let g = rows.row(group_h(26.0 + 6.0 + CHARACTERS_H));
     group_frame(ui, g, "Character", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     let top = columns(r.row(26.0), &[Some(90.0), Some(90.0), Some(4.0), None], 4.0);
@@ -789,13 +789,29 @@ fn character_group(
         "How others, mirrors and the outside cameras see you.",
         qt::p().note,
     );
-    let [mark, _] = player_colours(win.player);
-    let keys = Look::keys(win.player);
-    let v = keys.map(|k| win.form.get("Appearance", k).to_string());
-    let look = Look::of_player(win.player, v.each_ref().map(String::as_str));
+    characters(ui, &mut r, &mut win.form, win.player, &mut win.looks, root);
+}
+
+/// How high [`characters`] is.
+pub(crate) const CHARACTERS_H: f32 = 146.0 + 6.0 + 92.0;
+
+/// The characters to choose from, then their helmets or kinds and the colour:
+/// for `player` (from 0), in `form`.
+pub(crate) fn characters(
+    ui: &mut egui::Ui,
+    r: &mut Rows,
+    form: &mut Form,
+    player: usize,
+    looks: &mut Pictures,
+    root: &std::path::Path,
+) {
+    let [mark, _] = player_colours(player);
+    let keys = Look::keys(player);
+    let v = keys.map(|k| form.get("Appearance", k).to_string());
+    let look = Look::of_player(player, v.each_ref().map(String::as_str));
     // A picture is made again only when what it shows changes.
     let mut picture = |slot: usize, shown: Look, pose: &str, size: [u32; 2]| {
-        let slot = &mut win.looks[slot];
+        let slot = &mut looks[slot];
         if slot.as_ref().is_none_or(|(was, _)| *was != shown) {
             let made = look_tile::portrait(ui.ctx(), root, &shown, pose, size);
             *slot = made.map(|t| (shown, t));
@@ -857,8 +873,8 @@ fn character_group(
             who(i) == look.who(),
             (mark, if who(i) == look.who() { lift } else { 0.0 }),
         ) {
-            win.form.set("Appearance", keys[0], who(i).to_string());
-            win.form.set(
+            form.set("Appearance", keys[0], who(i).to_string());
+            form.set(
                 "Appearance",
                 keys[1],
                 helmets_of(who(i)).first().map_or("", |h| *h).into(),
@@ -869,7 +885,7 @@ fn character_group(
         let name = FLYERS[i].1;
         let id = sid(("flyer", i));
         if look_choice(ui, cells2[i], id, tex.as_ref(), name, *is, (mark, 0.0)) {
-            win.form.set("Appearance", keys[0], folder.to_string());
+            form.set("Appearance", keys[0], folder.to_string());
         }
     }
     for (i, (helmet, tex)) in heads.iter().enumerate() {
@@ -887,7 +903,7 @@ fn character_group(
             *helmet == look.helmet,
             (mark, 0.0),
         ) {
-            win.form.set("Appearance", keys[1], helmet.to_string());
+            form.set("Appearance", keys[1], helmet.to_string());
         }
     }
     if let Some(own) = look.suit() {
@@ -913,13 +929,15 @@ fn character_group(
                 _ if look.flies() => (keys[4], text),
                 _ => (keys[2], text),
             };
-            win.form.set("Appearance", key, text);
+            form.set("Appearance", key, text);
         }
     }
 }
 
 /// As many pictures as whoever moves the most has.
 const STEPS: usize = 16;
+/// Of the characters, each with the look it shows.
+pub(crate) type Pictures = [Option<(Look, egui::TextureHandle)>; 7 + STEPS];
 
 fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin, root: &std::path::Path) {
     let mut rows = Rows::new(page, 8.0);
