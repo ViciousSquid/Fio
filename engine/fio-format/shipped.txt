@@ -399,11 +399,11 @@ b142f16d assets/models/cel/CTF_Hexagon_ink_p00.obj
 62f32cae assets/models/cel/CTF_Hexagon_ink_p01.obj
 e6754652 assets/models/cel/CTF_Hexagon_ink_p02.obj
 4d7cf7a3 assets/models/cel/CTF_Hexagon_ink_p03.obj
-af7da904 assets/models/cel/CTF_Hexagon_ink_p04.obj
+65addf9f assets/models/cel/CTF_Hexagon_ink_p04.obj
 d6d57928 assets/models/cel/CTF_Hexagon_ink_p05.obj
 7aae692d assets/models/cel/CTF_Hexagon_ink_p06.obj
 6169a46f assets/models/cel/CTF_Hexagon_ink_p07.obj
-7a78ff2c assets/models/cel/CTF_Hexagon_ink_p08.obj
+21008e3c assets/models/cel/CTF_Hexagon_ink_p08.obj
 b8a990fb assets/models/cel/CTF_Hexagon_ink_p09.obj
 e0a0a8d4 assets/models/cel/CTF_Hexagon_ink_p10.obj
 d5b92fd2 assets/models/cel/CTF_Hexagon_ink_p11.obj
@@ -411,8 +411,8 @@ f5563e7c assets/models/cel/CTF_Hexagon_ink_p12.obj
 d52b816e assets/models/cel/CTF_Hexagon_ink_p13.obj
 fb5bf27a assets/models/cel/CTF_Hexagon_ink_p14.obj
 7ad61c72 assets/models/cel/CTF_Hexagon_ink_p15.obj
-e4a3b396 assets/models/cel/CTF_Hexagon_ink_p16.obj
-3398348b assets/models/cel/CTF_Hexagon_ink_p17.obj
+ab46a617 assets/models/cel/CTF_Hexagon_ink_p16.obj
+63f14234 assets/models/cel/CTF_Hexagon_ink_p17.obj
 27ccbf56 assets/models/cel/CTF_Hexagon_ink_p18.obj
 b0468e31 assets/models/cel/CTF_Hexagon_ink_p19.obj
 8d359dd5 assets/models/cel/CTF_Hexagon_ink_p20.obj
