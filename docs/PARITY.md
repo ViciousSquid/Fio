@@ -694,6 +694,14 @@ thrown there, or the map has it there) could so not make any step at all, and
 stood there for good. It may step now to where it is no nearer than it is
 (`fio_ai::ai::leaves`), and so walks away or along. It gets into no place
 narrower than the one it is in by that, and through no wall.
+
+A walker stands by its middle. Over a slit up to 16 units wide the brushes on
+both sides of it carry it (`fio_ai::terrain::over_slit`), dead or alive: it fell
+between two platforms that did not quite meet, and stood inside them for good.
+Python's fall in. Asked only of who would fall; not under a gravity volume.
+With navigation, one that was held on its way to every node it can see (close
+under a ledge: the one on top) goes for the nearest it has not tried, within
+512 units.
 Tests: `fio-sim/tests/monster_wedged.rs`.
 
 ## Monsters' Behaviours (Rust-only; owner, 2026-12-30)

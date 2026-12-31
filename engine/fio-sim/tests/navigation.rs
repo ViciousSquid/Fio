@@ -193,6 +193,21 @@ fn one_that_strays_wanders_off_and_comes_back() {
     }
 }
 
+/// Dropped off a ledge it stands close under it, and sees no node for the
+/// wall it is in. The nearest one is up there: held on its way to that one, it
+/// goes to the next, and does not try the same one for ever.
+#[test]
+fn one_at_the_foot_of_a_ledge_does_not_try_for_the_top_for_ever() {
+    use LinkKind::Walk as W;
+    let nav = mesh(&[[-90.0, 160.0, -60.0], [-130.0, 0.0, 190.0], [900.0, 0.0, 600.0]], &[(0, 2, W, ""), (1, 2, W, "")]);
+    let ledge = brush("ledge", [-600.0, 0.0, -600.0], [0.0, 160.0, 60.0], "");
+    let more = r#","non_hostile":true,"walk_to":"900 0 600""#;
+    let mut w = world(FAR, &[ledge], &[person("m", [6.0, 0.0, 0.0], more)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 20.0);
+    assert!(near(feet(&w, "m"), [900.0, 0.0, 600.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
 #[test]
 fn one_that_strays_keeps_to_where_the_mesh_is() {
     // A long wall with one node each side of its end, and open floor that no

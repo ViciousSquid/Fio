@@ -1535,6 +1535,16 @@ impl MonsterAi {
         }
         if starts.iter().any(|s| !f.leaves(s.1, tick, feet)) {
             starts.retain(|s| !f.leaves(s.1, tick, feet));
+        } else {
+            // It could get to none of them, for a wall it stands too close to,
+            // or down in a hole: the nearest it has not tried.
+            let new = |i: &usize| graph.node_on[*i] && !f.leaves(*i as u32, tick, feet);
+            let far = |i: usize| (distance(graph.places[i], feet), i as u32);
+            let all = (0..graph.places.len()).filter(new).map(far);
+            let next = all.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            if let Some(next) = next.filter(|n| !starts.is_empty() && n.0 <= 2.0 * NEAR) {
+                starts = vec![next];
+            }
         }
         // By the node it goes by first, if there is a way by it.
         let mut before = None;
