@@ -401,7 +401,7 @@ e6754652 assets/models/cel/CTF_Hexagon_ink_p02.obj
 4d7cf7a3 assets/models/cel/CTF_Hexagon_ink_p03.obj
 65addf9f assets/models/cel/CTF_Hexagon_ink_p04.obj
 d6d57928 assets/models/cel/CTF_Hexagon_ink_p05.obj
-7aae692d assets/models/cel/CTF_Hexagon_ink_p06.obj
+aa635a85 assets/models/cel/CTF_Hexagon_ink_p06.obj
 6169a46f assets/models/cel/CTF_Hexagon_ink_p07.obj
 21008e3c assets/models/cel/CTF_Hexagon_ink_p08.obj
 b8a990fb assets/models/cel/CTF_Hexagon_ink_p09.obj

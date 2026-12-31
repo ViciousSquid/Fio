@@ -130,7 +130,7 @@ place   {"label": "Orange spawn", "type": "PlayerStart", "properties": {"team": 
 
 A map with a primary Player Start, as many Player Starts as you like (**Team** makes one Orange's or Avocado's own: in a game with teams each side comes
 back at its own, at one of **Anyone** only when somebody stands on all of those, and never at the other side's unless it has none),
-Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Feed`, `Status`,
+Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Status`,
 `Board` and `Menu`, and the LogicStates `Match`, `Red knows` and `Blue knows`), navigation, a line in `game/data/arenas.txt`, and if you like a picture for the menu beside it (`maps/<name>.png`, 1600 by 900). With props called
 `Orange flag` and `Avocado flag` it can be played for the flags: a Prop drawn as a sprite, 90 by 90, with
 `assets/sprites/multiplayer/orange_flag_coin.png` (`avocado_flag_coin.png`) and the property `coin`, the colour of its edge (`[245, 232, 197]`).

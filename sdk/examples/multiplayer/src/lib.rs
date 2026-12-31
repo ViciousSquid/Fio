@@ -6,8 +6,8 @@
 //! supplies, twelve monsters, who are the bots, the Player Starts, where
 //! fighters come back, and for Capture the Flag two Props named `Red flag`
 //! and `Blue flag` (or, as the teams are called, `Orange flag` and `Avocado
-//! flag`). The GUIs are brushes named `Clock`, `Feed`, `Status`, `Board` and
-//! `Menu`; the LogicState `Match` holds what the clock shows.
+//! flag`). The GUIs are brushes named `Clock`, `Status`, `Board` and `Menu`;
+//! the LogicState `Match` holds what the clock shows.
 //!
 //! Fio's monsters see, shoot and find their way by themselves, over the map's
 //! own navigation. What is done here is what makes them bots: what each of
@@ -181,8 +181,6 @@ const EARLY: u32 = 240;
 const HANDICAP: f64 = 0.7;
 /// See [`Fighter::bare`].
 const BARE: u32 = 8;
-/// Kills told of at once.
-const FEED: usize = 5;
 /// How far from its flag a guard goes about.
 const WATCHED: f32 = 640.0;
 /// How much longer than the shortest a way may be that a bot takes, in
@@ -427,12 +425,11 @@ const PLAYER_WAITS: u32 = 30 * TICKS as u32;
 /// Fio's word for the players' own side; the other team is just another.
 const OURS: &str = "player";
 const THEIRS: &str = "1";
-const SCREENS: [&str; 5] = ["Clock", "Feed", "Status", "Board", "Menu"];
+const SCREENS: [&str; 4] = ["Clock", "Status", "Board", "Menu"];
 const CLOCK: usize = 0;
-const FEEDS: usize = 1;
-const STATUS: usize = 2;
-const BOARD: usize = 3;
-const MENU: usize = 4;
+const STATUS: usize = 1;
+const BOARD: usize = 2;
+const MENU: usize = 3;
 /// So many letters of a player's name are shown.
 const NAME: usize = 14;
 
@@ -583,7 +580,6 @@ struct Multiplayer {
     /// Ticks of the match so far, or since it was over.
     ticks: u32,
     fighters: Vec<Fighter>,
-    feed: Vec<String>,
     flags: [Flag; 2],
     /// What the announcer has yet to say, and for how many ticks something
     /// else is heard. (Not kept: a saved game goes on without a word.)
@@ -643,7 +639,7 @@ struct Multiplayer {
     state: Object,
     /// The primary Player Start: it says who the players are.
     start: Object,
-    screens: [Object; 5],
+    screens: [Object; SCREENS.len()],
     // Kept from tick to tick, so that a tick makes no new lists.
     near: Vec<Near>,
     places: Vec<Option<[f64; 3]>>,
@@ -1168,7 +1164,6 @@ impl Multiplayer {
         self.write(fio, CLOCK, "leader", "{match.leader}");
         self.show_scores(fio);
         self.show_clock(fio);
-        self.show_feed(fio);
         self.keep_screens(fio);
         self.show_status(fio);
     }
@@ -1333,7 +1328,7 @@ impl Multiplayer {
             if self.phase == Phase::Counting {
                 self.hold(fio, i);
             }
-            self.tell(fio, format!("{} has joined", self.fighters[i].title));
+            fio.log(&format!("{} has joined", self.fighters[i].title));
         } else if playing {
             let larger = self
                 .settings
@@ -1352,7 +1347,7 @@ impl Multiplayer {
             self.leave(fio, i);
             fio.input(self.fighters[i].who, "Disable", "");
             fio.input(self.fighters[i].who, "Hide", "");
-            self.tell(fio, format!("{} has left", self.fighters[i].title));
+            fio.log(&format!("{} has left", self.fighters[i].title));
         }
         let now = if more { now + 1 } else { now - 1 };
         (self.settings.bots, self.chosen.bots) = (now, now);
@@ -1390,7 +1385,6 @@ impl Multiplayer {
         }
         self.music(fio, false);
         self.calls.clear();
-        self.feed.clear();
         self.quiet = 0;
         self.look_at_scores(fio, None, false);
         self.show(fio, BOARD, false);
@@ -1674,7 +1668,6 @@ impl Multiplayer {
         self.phase = Phase::Waiting;
         self.join(fio);
         (self.phase, self.ticks) = (Phase::Fighting, 0);
-        self.feed.clear();
         for state in self.told {
             fio.input(state, "ClearAll", "");
         }
@@ -1713,7 +1706,6 @@ impl Multiplayer {
             self.show(fio, screen, on);
         }
         self.look_at_scores(fio, None, false);
-        self.show_feed(fio);
         self.calls.clear();
         self.quiet = 0;
         // (Any of them, but not the same twice in a row.)
@@ -2024,19 +2016,10 @@ impl Multiplayer {
             let dead = &self.fighters[victim].id;
             fio.command(&format!("deathcam {who} | {said} | {dead}"));
         }
-        self.tell(fio, line);
+        fio.log(&line);
         self.let_fall(fio, victim);
         self.show_status(fio);
         self.scored(fio);
-    }
-
-    fn tell(&mut self, fio: &Fio, line: String) {
-        fio.log(&line);
-        self.feed.push(line);
-        if self.feed.len() > FEED {
-            self.feed.remove(0);
-        }
-        self.show_feed(fio);
     }
 
     /// Somebody's score is another: it may be the last.
@@ -2150,9 +2133,9 @@ impl Multiplayer {
                 "{} dropped the {} flag",
                 self.fighters[i].title, TEAMS[flag].title
             );
-            self.tell(fio, line);
+            fio.log(&line);
             if lost {
-                self.tell(fio, format!("The {} flag is home again", TEAMS[flag].title));
+                fio.log(&format!("The {} flag is home again", TEAMS[flag].title));
                 self.say(RETURNED[flag]);
             }
         }
@@ -2229,7 +2212,7 @@ impl Multiplayer {
                 }
                 None => format!("The {} flag is home again", TEAMS[flag].title),
             };
-            self.tell(fio, line);
+            fio.log(&line);
         }
         self.events = events;
         if any {
@@ -2306,10 +2289,6 @@ impl Multiplayer {
             };
             self.write_for(fio, f, BOARD, "foot", foot);
         }
-    }
-
-    fn show_feed(&self, fio: &Fio) {
-        self.write(fio, FEEDS, "feed", &self.feed.join("\\n"));
     }
 
     fn show_scores(&self, fio: &Fio) {
@@ -3909,9 +3888,6 @@ impl Multiplayer {
         for heat in &self.warm {
             text += &format!("warm\t{heat}\n");
         }
-        for line in &self.feed {
-            text += &format!("feed\t{line}\n");
-        }
         for f in &self.fighters {
             let away = f.away.map_or(-1, i64::from);
             let [bot, out, guard] = [f.bot, f.out, f.guard].map(u8::from);
@@ -4013,7 +3989,6 @@ impl Multiplayer {
                 }
                 "warm" => self.warm.push(next!()),
                 "track" => self.track = Some(words.next()?.parse::<usize>().ok()? % TRACKS.len()),
-                "feed" => self.feed.push(rest.into()),
                 "fighter" => {
                     let id = words.next()?;
                     let yes = |n: u8| n != 0;

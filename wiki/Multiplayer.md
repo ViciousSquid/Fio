@@ -2,7 +2,7 @@
 
 # Multiplayer
 
-Fio's first official extension: five kinds of match on six arenas, or on maps of your own, with up to 8 bots. This page has how to play and all the rules, with the numbers.
+Fio's first official extension: five kinds of match on six arenas, or on maps of your own, with up to 12 bots. This page has how to play and all the rules, with the numbers.
 
 **To play it:** open `packages/Multiplayer.fiopak`, or double-click it in the Asset Browser. **START**, choose the match, choose your character.
 

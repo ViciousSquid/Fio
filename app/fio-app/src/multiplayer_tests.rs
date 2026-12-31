@@ -3664,10 +3664,6 @@ fn each_at_their_own_machine_reads_their_own_part() {
     dies(&mut a, "!player2", "!player", 1);
     let s = a.session.as_ref().unwrap();
     assert!(s.players[1].deathcam && !s.players[0].deathcam && !a.watching.dying());
-    assert_eq!(
-        seen(&mut a, 0, "Feed", "feed").as_deref(),
-        Some("Ada killed Bob")
-    );
     let clock = |a: &mut App, p: usize| seen(a, p, "Clock", "leader").unwrap();
     assert_eq!(clock(&mut a, 0), "You lead with 1 of 3");
     assert!(clock(&mut a, 1).ends_with("Ada: 1 of 3") && clock(&mut a, 1).starts_with("You: "));
