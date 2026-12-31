@@ -996,8 +996,6 @@ fn py_max0(x: f64) -> f64 {
 mod tests {
     use super::*;
 
-    /// Carried a quarter round: its middle goes round the brush's, and its
-    /// sides turn with it.
     /// A torch burnt with another map's flames: the numbers of the pictures
     /// began again with each map, and those uploaded stayed.
     #[test]
@@ -1008,7 +1006,7 @@ mod tests {
                 size: (1, 1),
                 frames: vec![vec![n as u8; 4]],
                 cumulative: vec![0.1],
-                held: Default::default(),
+                held: fio_sim::pictures::hold(4).unwrap().into(),
             });
             fx.anim_ids.insert(path.to_string(), Some(n));
         }
@@ -1021,6 +1019,8 @@ mod tests {
         assert_eq!(next.fires_version, 8);
     }
 
+    /// Carried a quarter round: its middle goes round the brush's, and its
+    /// sides turn with it.
     #[test]
     fn a_marks_box_turns_with_its_brush() {
         let m = box_matrix([10.0, 0.0, 0.0], [1.0, 0.0, 0.0], 8.0, 4.0, 0.3, Some(6.0));
