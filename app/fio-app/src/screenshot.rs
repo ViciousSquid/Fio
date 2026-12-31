@@ -17,7 +17,7 @@ const QUALITY: u8 = 92;
 #[derive(Default)]
 pub(crate) struct Screenshots {
     /// The command was given: the next frame is to be one.
-    asked: bool,
+    pub(crate) asked: bool,
     /// The frame being built is one: the console is left out of it.
     pub(crate) taking: bool,
     /// The part of the window wanted from the frame that is being drawn, in

@@ -1332,8 +1332,9 @@ impl App {
         if std::mem::take(&mut self.console_focus) || !ran && !ui.memory(|m| m.has_focus(id)) {
             ui.memory_mut(|m| m.request_focus(id));
         }
-        // (It stays for dice that fall in it.)
-        if ran && !self.dice.falls_in_console(fallen) {
+        // (It stays for dice that fall in it, and to say where a screenshot
+        // is.)
+        if ran && !self.shots.asked && !self.dice.falls_in_console(fallen) {
             self.close_console_overlay();
         }
     }
