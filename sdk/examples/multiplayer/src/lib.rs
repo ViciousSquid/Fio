@@ -1950,11 +1950,11 @@ impl Multiplayer {
     /// colour and always there; else the Player Start says.
     fn arrive(&self, fio: &Fio, i: usize, start: Object) {
         let f = &self.fighters[i];
-        let of_start = match fio.property(start, "team").as_deref() {
-            Some("red" | "orange") => Some(0),
-            Some("blue" | "avocado") => Some(1),
-            _ => None,
-        };
+        let whose = fio.property(start, "team").unwrap_or_default();
+        let of_start = TEAMS.iter().position(|t| {
+            let names = [t.id, t.title, t.word];
+            names.iter().any(|n| whose.eq_ignore_ascii_case(n))
+        });
         let team = if self.settings.teams() { Some(f.team) } else { of_start };
         let colour = match team {
             Some(team) => tint(TEAMS[team].glow),

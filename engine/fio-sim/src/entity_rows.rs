@@ -144,9 +144,10 @@ pub const AVOCADO_SPAWN: [u8; 3] = [164, 172, 72];
 
 /// The colour of a PlayerStart's spawn effect. None: it has none.
 pub fn spawn_effect(props: &Map) -> Option<[u8; 3]> {
-    match props.get(START_TEAM).and_then(Value::as_str) {
-        Some("red" | "orange") => return Some(ORANGE_SPAWN),
-        Some("blue" | "avocado") => return Some(AVOCADO_SPAWN),
+    let team = props.get(START_TEAM).and_then(Value::as_str).unwrap_or("");
+    match team.to_lowercase().as_str() {
+        "red" | "orange" => return Some(ORANGE_SPAWN),
+        "blue" | "avocado" => return Some(AVOCADO_SPAWN),
         _ => {}
     }
     let on = props.get(SPAWN_EFFECT).is_none_or(Value::truthy);

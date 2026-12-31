@@ -2076,7 +2076,7 @@ impl App {
                 ui.separator();
             }
             if !t.on_object {
-                let mut ours = vec![("Pickup".to_string(), pickups(game.is_some()))];
+                let mut ours = vec![("Pickup".to_string(), pickups())];
                 let own = game.as_ref().map(|g| (g.title(), g.places.clone()));
                 ours.extend(own.filter(|o| !o.1.is_empty()));
                 for (title, rows) in ours {

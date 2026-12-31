@@ -31,8 +31,9 @@ pub struct Ready {
     properties: Map,
 }
 
-/// The "Pickup" menu. `again`: they come back after they were taken.
-pub fn pickups(again: bool) -> Vec<Ready> {
+/// The "Pickup" menu, the same in every map. They come back after they were
+/// taken: **Respawn**, unticked, ends that.
+pub fn pickups() -> Vec<Ready> {
     let text = |s: &str| Value::Str(s.into());
     // What it is taken as, how much of it, in how many seconds it is back, and
     // its picture. (As in the arenas of Multiplayer.)
@@ -80,7 +81,7 @@ pub fn pickups(again: bool) -> Vec<Ready> {
             ("collect_type", text(kind)),
             ("collect_item", text(item)),
             ("collect_value", Value::Int(gives)),
-            ("collect_respawns", Value::Bool(again)),
+            ("collect_respawns", Value::Bool(true)),
             ("collect_respawn_time", Value::Float(back)),
         ] {
             properties.insert(key, value);
@@ -207,7 +208,7 @@ mod tests {
     #[test]
     fn a_pickup_is_ready_when_it_is_placed() {
         let mut ed = editor();
-        for what in pickups(true) {
+        for what in pickups() {
             let r = place(&mut ed, &what, 500.0).unwrap();
             let p = &ed.world.things.props[r];
             let says = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default();
@@ -228,11 +229,9 @@ mod tests {
             assert_eq!([at.x, at.y, at.z], [64.0, 150.0, 32.0], "over the floor");
         }
         // Each is one step, and has its own name.
-        let shotgun = &pickups(false)[1];
+        let shotgun = &pickups()[1];
         let r = place(&mut ed, shotgun, 500.0).unwrap();
         assert_eq!(ed.world.things.named("Shotgun 2"), [r]);
-        let p = &ed.world.things.props[r];
-        assert_eq!(p.get("collect_respawns"), Some(&Value::Bool(false)));
         ed.apply(&Command::Undo);
         assert_eq!(ed.world.things.len(), 7);
         // Seen from between the floors it is over the lower one.
