@@ -1820,11 +1820,16 @@ impl Multiplayer {
         };
         f.at = spot.at;
         // With more of a side than it has Player Starts one stands beside
-        // who is there, not in them.
+        // who is there, not in them: at this start, or at another where there
+        // is room.
         let beside = spots::taken(spot.at, &others).then(|| {
             let bodies = bodies(fio);
             let meets = |a, b| built(fio, &bodies, a, b);
-            spots::beside(lower(spot.at, PLAYER_UP), flies, PLAYER_UP, &others, &meets)
+            let rest = spots.iter().filter(|s| team.is_none() || s.team == team);
+            [spot].into_iter().chain(rest).find_map(|s| {
+                let start = lower(s.at, PLAYER_UP);
+                spots::beside(start, flies, PLAYER_UP, &others, &meets)
+            })
         });
         let beside = beside.flatten();
         if let Some(floor) = beside {
