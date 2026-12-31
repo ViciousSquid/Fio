@@ -7,7 +7,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 |---|---|
 | `maps/crossfire.json` | Small, with a flag at each end |
 | `maps/CTF_Fortress.json` | Two nests in space with a turning ring planet between them, a flag in each, for flyers |
-| `maps/kit.json` | What the game needs in a map of the player's own: the screens, the LogicStates and eight bots. No rooms |
+| `maps/kit.json` | What the game needs in a map of the player's own: the screens, the LogicStates and twelve bots. No rooms |
 | `maps/*.jpg` | Their pictures, for the menu: a picture beside the map, by its name |
 | `navigation/*.json` | The ways round them (**Tools > Navigation**) |
 | `game/data/match.txt` | What a match is like until the menu says otherwise |
@@ -104,7 +104,7 @@ kit     kit
 rules   match.txt
 always  menu no
 choice  mode Match: free Deathmatch, teams Team Deathmatch, flags Capture the Flag, flying Flying Deathmatch, flying_flags Flying CTF
-number  bots Bots: 0 to 8, 7
+number  bots Bots: 0 to 12, 7
 named   DM_: mode free
 named   CTF_: mode flags
 named   CTF_Fortress: mode flying_flags

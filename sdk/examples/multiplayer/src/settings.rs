@@ -9,7 +9,7 @@ pub const OWN_MAPS: &str = "maps.txt";
 /// name begins.
 pub const BY_NAME: &str = "own_maps.txt";
 /// The bots each map has: the most there can be.
-pub const MOST_BOTS: usize = 8;
+pub const MOST_BOTS: usize = 12;
 /// The most players Fio has.
 pub const PLAYERS: usize = 8;
 /// Each cast's looks, as they are kept: where there is a choice.
@@ -649,7 +649,7 @@ mod tests {
     #[test]
     fn a_wrong_line_is_told_and_changes_nothing() {
         let (s, wrong) =
-            Settings::read("# x\n mode teams\nteam_limit 5\ntime_limit soon\nlives 3\nbots 9");
+            Settings::read("# x\n mode teams\nteam_limit 5\ntime_limit soon\nlives 3\nbots 13");
         assert_eq!(
             (s.mode, s.limit(), s.time_limit, s.bots),
             (Mode::Teams, 5, 900, 4)

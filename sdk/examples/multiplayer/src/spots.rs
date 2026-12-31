@@ -56,6 +56,61 @@ pub fn choose(spots: &[Spot], team: Option<usize>, others: &[(P3, bool)], chance
     from.last().copied().unwrap_or(0)
 }
 
+/// Whether one of `others` stands at `at`.
+pub fn taken(at: P3, others: &[(P3, bool)]) -> bool {
+    others.iter().any(|o| distance(at, o.0) <= TAKEN)
+}
+
+/// The nearest place on the floor beside `start`, a taken one's, that nobody
+/// stands on and that is reached from it in a straight line: for one who
+/// `flies`, with more room. The `others` are at `middle` over their floor.
+pub fn beside(
+    start: P3,
+    flies: bool,
+    middle: f64,
+    others: &[(P3, bool)],
+    ray: &dyn Fn(P3, P3) -> Option<P3>,
+) -> Option<P3> {
+    let up = |p: P3, by: f64| [p[0], p[1] + by, p[2]];
+    let from = floor(up(start, EYES), ray)?;
+    let found = |room: (f64, f64)| {
+        (0..BESIDES).find_map(|n| {
+            let far = TAKEN * (1.1 + 0.55 * (n / 8) as f64);
+            let turn = (n as f64 * 3.0 + (n / 8) as f64 * 0.5) * std::f64::consts::FRAC_PI_4 + 0.1;
+            let there = [
+                from[0] + far * turn.cos(),
+                from[1] + EYES,
+                from[2] + far * turn.sin(),
+            ];
+            if ray(up(from, EYES), there).is_some() {
+                return None;
+            }
+            let on = floor(there, ray).filter(|f| (f[1] - from[1]).abs() <= STEP)?;
+            let free = !taken(up(on, middle), others);
+            (free && fits(on, room, ray)).then_some(on)
+        })
+    };
+    let wide = flies.then(|| found(FLYERS)).flatten();
+    wide.or_else(|| found((ROOM, TALL)))
+}
+
+/// So many places are tried beside a taken one: rings of eight.
+const BESIDES: usize = 40;
+
+/// Whether one has room on the floor at `p`: `room` to each side and `tall`
+/// over it, and it is level.
+fn fits(p: P3, (room, tall): (f64, f64), ray: &dyn Fn(P3, P3) -> Option<P3>) -> bool {
+    let up = |p: P3, by: f64| [p[0], p[1] + by, p[2]];
+    let side = |[x, z]: [f64; 2], high: f64| [p[0] + x, p[1] + high, p[2] + z];
+    let free = |to: [f64; 2]| {
+        let level = |f: P3| (f[1] - p[1]).abs() <= LEVEL;
+        let clear = |high: f64| ray(up(p, high), side(to, high)).is_none();
+        clear(EYES) && clear(MIDDLE) && floor(side(to, EYES), ray).is_some_and(level)
+    };
+    let sides = [[room, 0.0], [-room, 0.0], [0.0, room], [0.0, -room]];
+    ray(up(p, EYES), up(p, tall)).is_none() && sides.into_iter().all(free)
+}
+
 /// How far it is from one place to the next that is looked at, how high a
 /// step between them may be, and how high over the floor one looks: over
 /// what lies about and what is walked up.
@@ -141,16 +196,6 @@ fn reached(
             }
         }
     }
-    let fits = |p: P3, (room, tall): (f64, f64)| {
-        let side = |[x, z]: [f64; 2], high: f64| [p[0] + x, p[1] + high, p[2] + z];
-        let free = |to: [f64; 2]| {
-            let level = |f: P3| (f[1] - p[1]).abs() <= LEVEL;
-            let clear = |high: f64| ray(up(p, high), side(to, high)).is_none();
-            clear(EYES) && clear(MIDDLE) && floor(side(to, EYES), ray).is_some_and(level)
-        };
-        let sides = [[room, 0.0], [-room, 0.0], [0.0, room], [0.0, -room]];
-        ray(up(p, EYES), up(p, tall)).is_none() && sides.into_iter().all(free)
-    };
     // How far each is from the nearest that is taken.
     let nearest = |p: &P3, taken: &[P3]| {
         let all = taken.iter().map(|t| distance(*t, *p));
@@ -167,7 +212,7 @@ fn reached(
             };
             let place = seen[i];
             far[i] = 0.0;
-            if fits(place, room) {
+            if fits(place, room, ray) {
                 found.push(place);
                 for (far, p) in far.iter_mut().zip(&seen) {
                     *far = far.min(distance(place, *p));
@@ -289,6 +334,16 @@ mod tests {
         }
         assert!(places.iter().any(|p| p[0] > 0.0), "round the wall");
         assert_eq!(places, more(&[start], 5, &ray));
+        // Beside one who stands there: near, on the floor, each at a place of
+        // their own.
+        let mut others = vec![([-300.0, 50.0, -300.0], false)];
+        for n in 0..6 {
+            let at = beside(start, n % 2 == 1, 50.0, &others, &ray).expect("room");
+            assert!(at[1].abs() < 1e-6 && at[0] < -130.0, "{n}: {at:?}");
+            let stands = [at[0], 50.0, at[2]];
+            assert!(!taken(stands, &others), "{n}: {at:?}");
+            others.push((stands, false));
+        }
         // From a pillar there is no way but down.
         let pillar = |a: P3, b: P3| {
             let up = |p: P3| p[0].abs().max(p[2].abs()) <= 30.0;
