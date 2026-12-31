@@ -51,7 +51,6 @@ fn only_seen(cmd: &str) -> bool {
             | "clear"
             | "condump"
             | "screenshot"
-            | "ss"
             | "stop"
             | "quit"
             | "quitgame"
@@ -133,7 +132,6 @@ fn leaves_objects_alone(cmd: &str) -> bool {
                 | "clear"
                 | "condump"
                 | "screenshot"
-                | "ss"
                 | "play"
                 | "stop"
                 | "quit"
@@ -250,7 +248,7 @@ impl App {
             self.saves.hold(line, from_map);
             return;
         }
-        if from_map && (self.follows_play() && the_hosts(&cmd) || self.shares_play() && cmd == "splitscreen") {
+        if from_map && (self.follows_play() && the_hosts(&cmd) || self.shares_play() && cmd == "ss") {
             return;
         }
         if !from_map && self.shares_play() && ACCEPTED.contains(&cmd.as_str()) && !only_seen(&cmd) && (cmd != "map" || self.follows_play()) {
@@ -455,9 +453,9 @@ impl App {
             "monsterdebug" => self.cmd_monster_debug(a),
             "botbrains" => self.toggle_bot_brains(),
             "botdebug" => self.cmd_bot_debug(a),
-            "screenshot" | "ss" => self.cmd_screenshot(),
-            "splitscreen" => {
-                if self.require_play("splitscreen") {
+            "screenshot" => self.cmd_screenshot(),
+            "ss" => {
+                if self.require_play("ss") {
                     self.toggle_split_screen();
                 }
             }

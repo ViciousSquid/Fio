@@ -2251,7 +2251,7 @@ fn two_players_fight_each_other_or_side_by_side() {
     for (mode, hurt) in [("free", true), ("teams", false)] {
         let mut a = package(&dir, "courtyard", &alone(mode));
         run(&mut a, 5);
-        command(&mut a, "splitscreen");
+        command(&mut a, "ss");
         run(&mut a, 4 * SECOND);
         let there: Vec<_> = rows(&mut a)
             .into_iter()
@@ -2279,7 +2279,7 @@ fn two_players_fight_each_other_or_side_by_side() {
             "{mode}"
         );
         // One of them leaves.
-        command(&mut a, "splitscreen");
+        command(&mut a, "ss");
         run(&mut a, 2 * SECOND);
         assert!(row(&mut a, "Player 2").out);
     }
@@ -3572,7 +3572,7 @@ fn each_at_their_own_machine_reads_their_own_part() {
         ],
     );
     run(&mut a, 10);
-    command(&mut a, "splitscreen");
+    command(&mut a, "ss");
     run(&mut a, 2);
     // A name is another computer's word: nothing in it does anything.
     let names = |a: &mut App, two: &str| {
@@ -3711,7 +3711,7 @@ fn each_at_their_own_machine_reads_their_own_part() {
     // The guest is gone, and it is one's own game as ever.
     let none = std::iter::empty::<String>();
     a.session.as_mut().unwrap().players.name_all(none);
-    command(&mut a, "splitscreen");
+    command(&mut a, "ss");
     run(&mut a, SECOND + 5);
     assert_eq!(there(&mut a), ["You"]);
     assert_eq!(title(&mut a, 0), "Bob wins with 3");

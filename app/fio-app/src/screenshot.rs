@@ -1,4 +1,4 @@
-//! The console's `screenshot` (`ss`): the next frame is read back from the
+//! The console's `screenshot`: the next frame is read back from the
 //! window, without the console over it, cut to the view of the game (or to
 //! the editor's 3D view), and written as a JPEG on a thread of its own. The
 //! console then says where it is, with links that open it and its folder.

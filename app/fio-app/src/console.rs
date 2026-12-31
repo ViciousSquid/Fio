@@ -699,7 +699,6 @@ pub const ACCEPTED: &[&str] = &[
     "hitboxes",
     "debugsounds",
     // The players.
-    "splitscreen",
     "screenshot",
     "ss",
     // The AI (`ai_debug_ui.rs`).
@@ -733,8 +732,6 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[];
 /// antialiasing; and sending a monster somewhere.
 pub const RUST_COMMANDS: &[&str] = &[
     "screenshot",
-    // (Python's `ss`, which is short for `screenshot` here.)
-    "splitscreen",
     // What the right mouse button does, for a key of the user's (`bind E use`).
     "use",
     "r_brightness",
@@ -949,7 +946,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["play"], "- Start Play, as the Play button does"),
         (&["stop"], "- Stop the Play that is running and return to the editor"),
         (&["condump"], "[N] - Write the console history (or only its last N messages) to logs/console.txt; an existing file is never overwritten"),
-        (&["screenshot", "ss"], "- Save what the view shows as a JPEG; the console says where, with a link that opens it"),
+        (&["screenshot"], "- Save what the view shows as a JPEG; the console says where, with a link that opens it"),
         (&["fps"], "- Toggle FPS display"),
         (&["bind"], "<key> <command> - Bind a key to a console command (no arguments opens the bind dialog)"),
         (&["use"], "- Use, pick up or put down, as the right mouse button does in Play; after 'bind E use' the prompts show E"),
@@ -1037,7 +1034,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["tint"], "<name> <R> <G> <B> - Set tint colour (0-255) or 'clear'"),
     ]),
     (Some("Rendering"), None, &[
-        (&["splitscreen"], "- Toggle split-screen mode (F9)"),
+        (&["ss"], "- Toggle split-screen mode (F9)"),
         (&["r_list"], "- Show all current render settings"),
         (&["r_info"], "- Detailed renderer status (same as r_list)"),
         (&["r_quality"], "[auto|low|medium|high|ultra] - How much is drawn, for this computer's graphics (saved to settings)"),
