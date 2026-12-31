@@ -198,7 +198,8 @@ fn a_match_is_played_on_the_unsaved_map_and_the_editor_comes_back_as_it_was() {
     assert_eq!(a.world_name(), "DM_Tower.json with kit");
     assert_eq!(a.ed.path, None, "nothing is saved over it");
     // The light is there: only the kit is more, but for its Player Start.
-    let kit = 11;
+    // (Twelve bots and three things that keep count.)
+    let kit = 15;
     assert_eq!(a.ed.world.things.len(), things + kit);
 
     // Saved there, on to an arena, back by its name, and loaded.
