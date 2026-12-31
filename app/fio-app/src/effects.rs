@@ -459,6 +459,27 @@ impl Effects {
         }
     }
 
+    /// What the next map begins with. The pass keeps the animations it has
+    /// uploaded by their place in the list, so the list goes on (or a torch
+    /// shows whatever stood in its place before), and so do the versions.
+    pub fn next_map(self) -> Effects {
+        Effects {
+            anim_ids: (self.anim_ids.into_iter())
+                .filter(|(_, id)| id.is_some())
+                .collect(),
+            anims: self.anims,
+            fires_version: self.fires_version + 1,
+            explosions_version: self.explosions_version + 1,
+            particles_version: self.particles_version + 1,
+            hazes_version: self.hazes_version + 1,
+            decals_version: self.decals_version + 1,
+            drops_version: self.drops_version + 1,
+            lights_version: self.lights_version + 1,
+            lamps_version: self.lamps_version + 1,
+            ..Default::default()
+        }
+    }
+
     /// The editor's render clock: seconds since its first frame.
     pub fn editor_clock(&mut self) -> f64 {
         crate::clock::since(
@@ -977,6 +998,29 @@ mod tests {
 
     /// Carried a quarter round: its middle goes round the brush's, and its
     /// sides turn with it.
+    /// A torch burnt with another map's flames: the numbers of the pictures
+    /// began again with each map, and those uploaded stayed.
+    #[test]
+    fn an_animation_keeps_its_place_on_the_next_map() {
+        let mut fx = Effects::default();
+        for (n, path) in ["a.gif", "b.gif"].iter().enumerate() {
+            fx.anims.push(Anim {
+                size: (1, 1),
+                frames: vec![vec![n as u8; 4]],
+                cumulative: vec![0.1],
+                held: Default::default(),
+            });
+            fx.anim_ids.insert(path.to_string(), Some(n));
+        }
+        fx.anim_ids.insert("missing.gif".into(), None);
+        fx.fires_version = 7;
+        let mut next = fx.next_map();
+        assert_eq!(next.anim("b.gif", &mut None), Some(1));
+        assert_eq!(next.anims[1].frames[0], [1; 4]);
+        assert!(!next.anim_ids.contains_key("missing.gif"));
+        assert_eq!(next.fires_version, 8);
+    }
+
     #[test]
     fn a_marks_box_turns_with_its_brush() {
         let m = box_matrix([10.0, 0.0, 0.0], [1.0, 0.0, 0.0], 8.0, 4.0, 0.3, Some(6.0));

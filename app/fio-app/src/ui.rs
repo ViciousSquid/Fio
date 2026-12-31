@@ -958,6 +958,8 @@ impl App {
             m
         });
         let sky = std::mem::take(&mut self.scene.sky);
+        // (And the flames, whose pictures the pass knows by number.)
+        let effects = std::mem::take(&mut self.scene.effects).next_map();
         // (And what Settings > Advanced says.)
         let graphics = self.scene.graphics;
         self.scene = fio_app::scene::Scene::new();
@@ -965,6 +967,7 @@ impl App {
         self.scene.textures = textures;
         self.scene.models = models;
         self.scene.sky = sky;
+        self.scene.effects = effects;
         self.scene.looks = self.player_looks();
         self.ui.filtered_seen = None;
         (self.ui.aim, self.ui.through) = (None, None);
