@@ -1561,7 +1561,7 @@ mod tests {
         let mut t = of(&w, Some(&s));
         let monster = w.things.handle(1);
         assert_eq!(t.render_alpha(1), 1.0);
-        s.arrive(&w, Comer::Thing(monster), [0.0; 3], [255; 3]);
+        s.arrive(&w, Comer::Thing(monster), [500.0, 0.0, 0.0], [255; 3]);
         t.begin_frame(&w, Some(&s));
         assert_eq!(t.render_alpha(1), 0.0);
         s.clock += 1.0;
@@ -1577,7 +1577,7 @@ mod tests {
         assert_eq!((come.len(), come[0].tint), (1, [164, 172, 72]));
         assert_eq!(s.gunfire.there(s.players[0].id, s.clock), 0.0);
         assert!(s.body_seen(0).unwrap().alpha < 0.01);
-        // Heard once, and no other sound of who comes back.
+        // Each is heard once, and no other sound of who comes back.
         let heard = s.gameplay.state.sounds.iter().filter_map(|s| s.file());
         let heard: Vec<_> = heard.filter(|f| f.contains("spawn")).collect();
         assert_eq!(heard, [crate::sounds::ARRIVAL_SOUND; 2]);
