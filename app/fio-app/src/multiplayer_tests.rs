@@ -613,7 +613,7 @@ fn turn(a: &mut App, title: &str, way: &str) {
     let row = row_at(a, title).unwrap_or_else(|| panic!("no row {title}"));
     let by = |at: usize, all: usize| (at + if way == "More" { 1 } else { all - 1 }) % all;
     if let Some(at) = along(a, row) {
-        let all = if row == "Bots" { 9 } else { 6 };
+        let all = if row == "Bots" { 13 } else { 6 };
         let to = by((at * (all - 1) as f64).round() as usize, all);
         return press_at(a, row, 0.02 + 0.96 * to as f64 / (all - 1) as f64);
     }
@@ -1511,6 +1511,59 @@ fn twelve_bots_begin_beside_each_other() {
         let went = (0..all.len()).filter(|&n| all[n].bot && gone(n)).count();
         assert!(went >= 10, "{map}: {went} went off");
     }
+}
+
+/// The same from the menu, as a player does it: the game's code has far less
+/// to spend on a button than while a map loads, and it must go on running.
+#[test]
+fn twelve_bots_are_begun_with_by_a_button() {
+    let _one = one_package();
+    let dir = folder("multiplayer-button");
+    for (map, mode) in [
+        ("CTF_Hexagon", "flags"),
+        ("CTF_Fortress", "flying_flags"),
+        ("crossfire", "flags"),
+        ("DM_Retro", "free"),
+        ("DM_Fan", "free"),
+        ("CTF_Tunnel", "flags"),
+    ] {
+        let mut a = package(&dir, map, &[("mode", mode), ("bots", "12"), ("countdown", "0")]);
+        run(&mut a, 5);
+        for button in ["Host", "Next", "Play"] {
+            press(&mut a, button);
+        }
+        run(&mut a, 30);
+        let running = |a: &App| a.session.as_ref().unwrap().game.as_ref().is_some_and(|g| g.running());
+        assert!(running(&a), "{map}: the game's code stopped");
+        let bots = |a: &mut App| rows(a).iter().filter(|r| r.bot && !r.out).count();
+        assert_eq!(bots(&mut a), 12, "{map}");
+        run(&mut a, 6 * SECOND);
+        assert!(running(&a), "{map}: the game's code stopped later");
+    }
+}
+
+/// Every arena is gone to from the menu of another, with as many bots as its
+/// slider has: the game's code gets through the load of the biggest of them.
+#[test]
+fn every_arena_is_gone_to_from_the_menu() {
+    let _one = one_package();
+    let dir = folder("multiplayer-goes-on");
+    for name in ["CTF HEXAGON", "CTF TUNNEL", "CTF FORTRESS", "CROSSFIRE", "DM RETRO", "DM FAN"] {
+        let mut a = package(&dir, "courtyard", &[]);
+        run(&mut a, 5);
+        press(&mut a, "Host");
+        press_at(&mut a, "Bots", 0.99);
+        choose_arena(&mut a, name);
+        press(&mut a, "Next");
+        press(&mut a, "Play");
+        a.poll_saves(true);
+        run(&mut a, 2 * SECOND);
+        assert_eq!(arena(&a).to_uppercase().replace('_', " "), name);
+        let game = a.session.as_ref().unwrap().game.as_ref();
+        assert!(game.is_some_and(|g| g.running()), "{name}: the game's code stopped");
+        assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 12, "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// In the flying modes everybody is a flyer with its mouth and what it finds,

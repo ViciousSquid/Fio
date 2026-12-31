@@ -62,15 +62,15 @@ pub fn taken(at: P3, others: &[(P3, bool)]) -> bool {
 }
 
 /// The nearest place on the floor beside `start`, a taken one's, that nobody
-/// stands on and that is reached from it in a straight line: for one who
-/// `flies`, with more room. The `others` are at `middle` over their floor.
+/// stands on and that is reached from it in a straight line: with room for one
+/// that flies, if there is such. Where there is none it is in the air, which
+/// is told with it. The `others` are at `middle` over their floor.
 pub fn beside(
     start: P3,
-    flies: bool,
     middle: f64,
     others: &[(P3, bool)],
     ray: &dyn Fn(P3, P3) -> Option<P3>,
-) -> Option<P3> {
+) -> Option<(P3, bool)> {
     let up = |p: P3, by: f64| [p[0], p[1] + by, p[2]];
     let from = floor(up(start, EYES), ray)?;
     let found = |room: (f64, f64)| {
@@ -90,13 +90,9 @@ pub fn beside(
             (free && fits(on, room, ray)).then_some(on)
         })
     };
-    let wide = flies.then(|| found(FLYERS)).flatten();
-    let on_floor = wide.or_else(|| found((ROOM, TALL)));
-    on_floor.or_else(|| {
-        flies
-            .then(|| in_the_air(from, middle, others, ray))
-            .flatten()
-    })
+    let on_floor = found(FLYERS).or_else(|| found((ROOM, TALL)));
+    let on_floor = on_floor.map(|p| (p, false));
+    on_floor.or_else(|| in_the_air(from, middle, others, ray).map(|p| (p, true)))
 }
 
 /// Where there is no floor to spare, as in a nest, one that flies begins in
@@ -375,8 +371,11 @@ mod tests {
         // their own.
         let mut others = vec![([-300.0, 50.0, -300.0], false)];
         for n in 0..6 {
-            let at = beside(start, n % 2 == 1, 50.0, &others, &ray).expect("room");
-            assert!(at[1].abs() < 1e-6 && at[0] < -130.0, "{n}: {at:?}");
+            let (at, aloft) = beside(start, 50.0, &others, &ray).expect("room");
+            assert!(
+                !aloft && at[1].abs() < 1e-6 && at[0] < -130.0,
+                "{n}: {at:?}"
+            );
             let stands = [at[0], 50.0, at[2]];
             assert!(!taken(stands, &others), "{n}: {at:?}");
             others.push((stands, false));

@@ -208,6 +208,9 @@ const KIT: &str = "kit";
 /// It is to have so many places to come back at.
 const PLACES: usize = 8;
 const FEW: usize = 6;
+/// So many of one side begin at a place of their own: half of the bots there
+/// can be, and a few people.
+const ENOUGH: usize = 9;
 /// Those to choose from without teams. (Nobody twice: no marine in a hood, who
 /// looks like the hazmat man, none without a helmet, who is the same marine,
 /// and none as in Settings, who is one of these.)
@@ -436,6 +439,17 @@ enum Phase {
     Counting,
 }
 
+/// Where one begins when every start is taken.
+#[derive(Clone, Copy)]
+struct Beside {
+    /// A player's middle.
+    at: [f64; 3],
+    /// Whose it is; `None`: anybody's.
+    team: Option<usize>,
+    /// In the air: for who flies.
+    aloft: bool,
+}
+
 #[derive(Default)]
 struct Fighter {
     who: Object,
@@ -604,6 +618,9 @@ struct Multiplayer {
     /// The places on the floor that were found besides the Player Starts, in
     /// a map with few: they are the last of `spots`, with no object.
     found: Vec<[f64; 3]>,
+    /// Where one begins when every start of theirs is taken. They are looked
+    /// for once, as the world begins: a button may not take that long.
+    beside: Vec<Beside>,
     /// What the bots of a team tell each other: the LogicStates `Red knows`
     /// and `Blue knows`.
     told: [Object; 2],
@@ -661,6 +678,23 @@ fn needed(fio: &Fio, kind: &str, name: &str) -> Object {
     let found = named(fio, kind, name);
     if found.is_none() {
         fio.log(&format!("The map has no {kind} named {name}"));
+    }
+    found
+}
+
+/// The brushes with the match's GUIs. All are looked for at once: a map can
+/// have thousands of brushes, and to go over them for each is more than Fio
+/// lets a game do while a map loads.
+fn screens(fio: &Fio) -> [Object; SCREENS.len()] {
+    let mut found = [Object::NONE; SCREENS.len()];
+    for brush in fio.find("brush") {
+        let name = fio.property(brush, "name").unwrap_or_default();
+        if let Some(n) = SCREENS.iter().position(|s| *s == name) {
+            found[n] = brush;
+        }
+    }
+    for (name, _) in SCREENS.iter().zip(found).filter(|f| f.1.is_none()) {
+        fio.log(&format!("The map has no brush named {name}"));
     }
     found
 }
@@ -784,7 +818,7 @@ impl Multiplayer {
             &self.arenas.len().saturating_sub(1).to_string(),
         );
         self.guest = fio.find("monster").into_iter().any(|m| from_kit(fio, m));
-        self.screens = SCREENS.map(|name| needed(fio, "brush", name));
+        self.screens = screens(fio);
         self.flag_props = TEAMS.map(|team| of_team(fio, "prop_physics", &team, "flag"));
         let team_of = |who: Object| {
             let whose = fio.property(who, "team").unwrap_or_default();
@@ -916,6 +950,45 @@ impl Multiplayer {
             let meets = |a, b| built(fio, &bodies, a, b);
             let found = spots::more(&starts, PLACES - starts.len(), &meets);
             found.into_iter().for_each(|at| self.add_place(at));
+        }
+        self.find_beside(fio);
+    }
+
+    /// Places beside the starts, one after the other for each of them, until
+    /// each side has [`ENOUGH`] in all.
+    fn find_beside(&mut self, fio: &Fio) {
+        self.beside.clear();
+        let bodies = bodies(fio);
+        let meets = |a, b| built(fio, &bodies, a, b);
+        let sides: Vec<Option<usize>> = match self.spots.iter().any(|s| s.2.team.is_some()) {
+            true => vec![Some(0), Some(1)],
+            false => vec![None],
+        };
+        for side in sides {
+            let starts = self.spots.iter().filter(|s| s.2.team == side);
+            let starts: Vec<[f64; 3]> = starts.map(|s| s.2.at).collect();
+            let most = ENOUGH * if side.is_none() { 2 } else { 1 };
+            let mut taken: Vec<([f64; 3], bool)> =
+                self.spots.iter().map(|s| (s.2.at, false)).collect();
+            taken.extend(self.beside.iter().map(|p| (p.at, false)));
+            let mut left = starts.clone();
+            let mut n = starts.len();
+            while n < most && !left.is_empty() {
+                left.retain(|start| {
+                    if n >= most {
+                        return false;
+                    }
+                    let floor = lower(*start, PLAYER_UP);
+                    let place = spots::beside(floor, PLAYER_UP, &taken, &meets);
+                    if let Some((floor, aloft)) = place {
+                        let at = lower(floor, -PLAYER_UP);
+                        taken.push((at, false));
+                        self.beside.push(Beside { at, team: side, aloft });
+                        n += 1;
+                    }
+                    place.is_some()
+                });
+            }
         }
     }
 
@@ -1820,20 +1893,18 @@ impl Multiplayer {
         };
         f.at = spot.at;
         // With more of a side than it has Player Starts one stands beside
-        // who is there, not in them: at this start, or at another where there
-        // is room.
+        // who is there, not in them.
         let beside = spots::taken(spot.at, &others).then(|| {
-            let bodies = bodies(fio);
-            let meets = |a, b| built(fio, &bodies, a, b);
-            let rest = spots.iter().filter(|s| team.is_none() || s.team == team);
-            [spot].into_iter().chain(rest).find_map(|s| {
-                let start = lower(s.at, PLAYER_UP);
-                spots::beside(start, flies, PLAYER_UP, &others, &meets)
-            })
+            let free = |p: &&Beside| {
+                (team.is_none() || p.team == team)
+                    && (flies || !p.aloft)
+                    && !spots::taken(p.at, &others)
+            };
+            self.beside.iter().find(free).map(|p| p.at)
         });
         let beside = beside.flatten();
-        if let Some(floor) = beside {
-            f.at = lower(floor, -PLAYER_UP);
+        if let Some(at) = beside {
+            f.at = at;
         }
         let to = match fio.name(*start).filter(|_| beside.is_none()) {
             Some(start) if !f.bot || (!self.guest && !f.flies) => start,
@@ -3764,6 +3835,10 @@ impl Multiplayer {
         for [x, y, z] in &self.found {
             text += &format!("place\t{x}\t{y}\t{z}\n");
         }
+        for Beside { at: [x, y, z], team, aloft } in &self.beside {
+            let team = team.map_or(-1, |t| t as i32);
+            text += &format!("beside\t{x}\t{y}\t{z}\t{team}\t{}\n", u8::from(*aloft));
+        }
         let (watching, going) = (u8::from(self.watching), self.going.map_or(-1, i64::from));
         if let Some(track) = self.track {
             text += &format!("track\t{track}\n");
@@ -3854,6 +3929,15 @@ impl Multiplayer {
                     self.chosen.arena = place.unwrap_or(here);
                 }
                 "place" => self.add_place([next!(), next!(), next!()]),
+                "beside" => {
+                    let at = [next!(), next!(), next!()];
+                    let (team, aloft): (i32, u8) = (next!(), next!());
+                    self.beside.push(Beside {
+                        at,
+                        team: usize::try_from(team).ok(),
+                        aloft: aloft != 0,
+                    });
+                }
                 "match" => {
                     self.phase = match next!() {
                         0 => Phase::Waiting,
@@ -3956,9 +4040,9 @@ impl Multiplayer {
     }
 }
 
-impl Game for Multiplayer {
-    fn start(&mut self, fio: &Fio) {
-        self.begin(fio);
+impl Multiplayer {
+    /// The rest of a start, once [`Multiplayer::begin`] has looked round.
+    fn go_in(&mut self, fio: &Fio) {
         self.begin_world(fio);
         self.join(fio);
         self.line_up_none(fio);
@@ -3969,6 +4053,13 @@ impl Game for Multiplayer {
         } else {
             self.begin_match(fio);
         }
+    }
+}
+
+impl Game for Multiplayer {
+    fn start(&mut self, fio: &Fio) {
+        self.begin(fio);
+        self.go_in(fio);
     }
 
     fn tick(&mut self, fio: &Fio, _dt: f64) {
@@ -4240,9 +4331,10 @@ impl Game for Multiplayer {
                 }
             }
             Some(false) => {
-                if self.fighters.is_empty() {
-                    self.start(fio);
-                }
+                // (It has looked round: to do that twice is half of all that
+                // Fio lets a game do while a map loads.)
+                *self = game;
+                self.go_in(fio);
                 let read = self.come_from(text);
                 if std::mem::take(&mut self.watching) && read.is_some() {
                     self.watch(fio, true);
