@@ -674,6 +674,9 @@ group). `fio_ai::inventory` is the one way to what a monster carries.
   `weapon_in_hand` is what it last shot with. Its picture does not change
   with the weapon. Flying monsters too (2026-12-26): one with nothing to
   shoot with shoots from its mouth, as it always has. A player who is a flyer has the same shot (`items::mouth`, slot 1) and the crosshair for it.
+* **Rust only:** a flyer that a fight has pressed into something rises out of it (`fio-ai::nav::way_out`). What is over it is asked of the
+  brushes themselves (`SpatialGrid::has_clear_line`), never of their boxes: over a ramp's slope is air, in a gravity volume too. What
+  monsters see still ends at an angled brush's box. Test: `a_flyer_gets_out_of_a_ramp`.
 * **Differs:** a flyer that comes down under a ceiling thinner than it is tall stays below it (`fio-ai::terrain::floor_under`). Python took the
   ceiling's top for its floor and put it on the roof.
 * `careful_fire` (off by default): no rocket while a friend is within its blast where it would burst, or somebody walks into its way;

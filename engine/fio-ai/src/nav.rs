@@ -964,10 +964,15 @@ struct Room<'a> {
 impl Room<'_> {
     fn free(&self, ai: &MonsterAi, cx: &Cx, middle: Vec3, wide: f64) -> bool {
         if let Some(row) = ai.gravity.current {
-            // (In a volume every wall is its box.)
             if let Some(clear) = ai.gravity_mouth(cx.grid, row, self::wide(middle)) {
                 return clear;
             }
+            // (One that flies stays upright: a ramp is a ramp for it, not a
+            // box it could never rise out of.)
+            if self.body.flies() {
+                return self.free_of(cx, &self.live, self::wide(middle), wide);
+            }
+            // (In a volume every wall is its box.)
             let walls = Turned {
                 walls: &self.live,
                 up: self.up,
@@ -1880,7 +1885,7 @@ impl MonsterAi {
         ways.into_iter().find_map(|way| {
             let to = |far: f64| here + pos_of(turn::world(room.up, way.map(|k| k * far)));
             let to = far.clone().map(to).find(|to| room.free(self, cx, *to, 8.0));
-            to.filter(|to| cx.grid.has_line_of_sight(here, *to, true))
+            to.filter(|to| cx.grid.has_clear_line(here, *to))
         })
     }
 

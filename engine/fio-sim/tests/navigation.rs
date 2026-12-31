@@ -160,6 +160,35 @@ fn a_flyer_gets_out_of_what_it_stands_in() {
     }
 }
 
+/// The same in a ramp: over its slope there is nothing but the rest of its
+/// box. In a volume with a gravity of its own as well, whichever way it goes.
+#[test]
+fn a_flyer_gets_out_of_a_ramp() {
+    let mut nav = mesh(&[[-200.0, 16.0, 0.0], [400.0, 16.0, 0.0]], &[(0, 1, LinkKind::Walk, "")]);
+    nav.meshes[0].used_by = fio_nav::Users::Flying;
+    let more = r#","monster_type":"flying","sprite_width":160,"sprite_height":160,"non_hostile":true,"walk_to":"400 96 0""#;
+    // Down to the east, 256 in 400: at x = -400 it is 128 high.
+    let plane = |n: P3, d: f64| format!(r#"{{"n":{n:?},"d":{d},"texture":"default.png"}}"#);
+    let far = 256.0f64.hypot(400.0);
+    let planes = [plane([256.0 / far, 400.0 / far, 0.0], 0.0), plane([0.0, -1.0, 0.0], 128.0), plane([-1.0, 0.0, 0.0], 200.0), plane([0.0, 0.0, 1.0], 300.0), plane([0.0, 0.0, -1.0], 300.0)];
+    let ramp = brush("ramp", [-600.0, 0.0, -300.0], [-200.0, 256.0, 300.0], &format!(r#","geometry":{{"planes":[{}]}}"#, planes.join(",")));
+    // (Its feet 14 and 46 down in the slope, its middle in the ramp's box.)
+    for way in ["", "down", "up"] {
+        let mut brushes = vec![ramp.clone()];
+        if !way.is_empty() {
+            let more = format!(r#","is_gravity_volume":true,"gravity_direction":"{way}""#);
+            brushes.push(brush("volume", [-1000.0, 0.0, -1000.0], [1000.0, 1000.0, 1000.0], &more));
+        }
+        for deep in [14.0, 46.0] {
+            let at = [-400.0, 128.0 - deep - 16.0, 0.0];
+            let mut w = world(FAR, &brushes, &[person("m", at, more)]);
+            let mut s = play(&mut w, Some(&nav));
+            run(&mut s, &mut w, 12.0);
+            assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0), "{way} {deep}: {:?}", feet(&w, "m"));
+        }
+    }
+}
+
 /// A route is something to stay near for one that strays: it goes ways of its
 /// own, gets there all the same, and round the wall too; and without a mesh
 /// it does as ever.

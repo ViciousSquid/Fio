@@ -2649,6 +2649,17 @@ impl SpatialGrid {
         true
     }
 
+    /// Whether nothing solid is on the straight line between two places:
+    /// [`has_line_of_sight`](Self::has_line_of_sight), but an angled brush is
+    /// in the way only where it is, not in all of its box (Rust only).
+    pub fn has_clear_line(&self, start: Vec3, end: Vec3) -> bool {
+        let [a, b] = [start, end].map(|v| [v.x, v.y, v.z].map(f64::from));
+        self.sight_past(start, end, true, |h| {
+            let shape = self.row_of(h).and_then(|r| self.shape[r as usize].as_ref());
+            shape.is_some_and(|shape| !crosses(shape.in_world(), a, b))
+        })
+    }
+
     /// `has_line_of_sound`: line of sight with every door left out.
     pub fn has_line_of_sound(&self, start: Vec3, end: Vec3) -> bool {
         self.has_line_of_sight(start, end, false)
@@ -3028,6 +3039,24 @@ pub fn world_plane(p: &[f64; 4], frame: Option<&Frame>, k: usize) -> [f64; 4] {
         d += blas_gemv_row(n, f.p, k);
     }
     [n[0], n[1], n[2], d]
+}
+
+/// Whether the line from `a` to `b` goes through what these planes enclose.
+fn crosses(planes: &[[f64; 4]], a: [f64; 3], b: [f64; 3]) -> bool {
+    let (mut from, mut to) = (0.0f64, 1.0f64);
+    for &[x, y, z, d] in planes {
+        // How far inside this side its ends are.
+        let [p, q] = [a, b].map(|v| d - (x * v[0] + y * v[1] + z * v[2]));
+        if p <= 0.0 && q <= 0.0 {
+            return false;
+        }
+        if p < 0.0 {
+            from = from.max(p / (p - q));
+        } else if q < 0.0 {
+            to = to.min(p / (p - q));
+        }
+    }
+    from < to
 }
 
 /// `_column(planes, x, z)` for one point.
