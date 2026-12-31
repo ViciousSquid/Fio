@@ -146,3 +146,13 @@ fn its_own_way_does_not_try_for_the_same_node_for_ever() {
     let (_, p) = run(&mut s, &mut w, 20);
     assert!((p[0] - 2800.0).hypot(p[2] - 600.0) < 60.0, "{p:?}");
 }
+
+/// What is left of a wall or of somebody is nothing to go round, though nobody
+/// could take it up.
+#[test]
+fn it_walks_through_debris() {
+    let gone = |d: String| d.replace(r#""carry_enabled":true"#, r#""carry_enabled":false,"is_debris":true"#);
+    let bits: Vec<String> = drums(&ACROSS, 20.0).into_iter().map(gone).collect();
+    let (at, _, far) = goes(&corridor(), &bits, CLEARS, 45.0);
+    assert!(there(at) && far < 160.0, "{at:?} {far}");
+}

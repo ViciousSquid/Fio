@@ -660,6 +660,46 @@ fn it_climbs_steep_stairs_but_no_low_wall() {
     assert!(feet(&w, "m")[0] < 0.0, "{:?}", feet(&w, "m"));
 }
 
+/// Stairs steeper than that, between walls, and it comes at them aslant.
+#[test]
+fn it_climbs_the_steepest_stairs() {
+    for on in [14.0, 12.0] {
+        let mut all: Vec<String> = (0..6).map(|k| {
+            let k = f64::from(k);
+            brush(&format!("s{k}"), [k * on, 0.0, -200.0], [6.0 * on, 16.0 + k * 16.0, 200.0], "")
+        }).collect();
+        all.push(brush("top", [6.0 * on, 0.0, -200.0], [600.0, 96.0, 200.0], ""));
+        let nav = mesh(&[[-100.0, 0.0, -100.0], [300.0, 96.0, 100.0]], &[(0, 1, LinkKind::Walk, "")]);
+        let up = r#","non_hostile":true,"walk_to":"400 96 100""#;
+        let mut w = world(FAR, &all, &[person("m", [-200.0, 0.0, -150.0], up)]);
+        let mut s = play(&mut w, Some(&nav));
+        run(&mut s, &mut w, 15.0);
+        assert!(near(feet(&w, "m"), [400.0, 96.0, 100.0], 40.0), "{on}: {:?}", feet(&w, "m"));
+    }
+}
+
+/// A gap it falls into, too wide for its middle, is no clear way, though its
+/// shoulders reach over it: it goes round by the nodes.
+#[test]
+fn it_goes_round_a_crack_it_would_fall_into() {
+    use LinkKind::Walk as W;
+    let all = [
+        brush("near", [-600.0, 0.0, -600.0], [0.0, 60.0, 600.0], ""),
+        brush("far", [36.0, 0.0, -600.0], [600.0, 60.0, 600.0], ""),
+        brush("over", [0.0, 0.0, 400.0], [36.0, 60.0, 600.0], ""),
+        brush("end", [0.0, 0.0, -600.0], [36.0, 200.0, -580.0], ""),
+    ];
+    let nav = mesh(&[[-200.0, 60.0, 0.0], [-60.0, 60.0, 500.0], [90.0, 60.0, 500.0], [300.0, 60.0, 0.0]], &[(0, 1, W, ""), (1, 2, W, ""), (2, 3, W, "")]);
+    let to = r#","non_hostile":true,"walk_to":"400 60 0""#;
+    let mut w = world(FAR, &all, &[person("m", [-300.0, 60.0, 0.0], to)]);
+    let mut s = play(&mut w, Some(&nav));
+    for _ in 0..60 {
+        run(&mut s, &mut w, 0.25);
+        assert!(feet(&w, "m")[1] > 40.0, "it fell in: {:?}", feet(&w, "m"));
+    }
+    assert!(near(feet(&w, "m"), [400.0, 60.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
 /// On a ramp it stands on the slope, not on the ramp's box: a tall ramp's
 /// is over its head, and it would float above a low one.
 #[test]
@@ -950,4 +990,21 @@ fn what_looks_clear_and_is_not_is_left_alone() {
         run(&mut s, &mut w, 52.0);
         assert!(near(feet(&w, "m"), [600.0, 0.0, 0.0], 40.0), "{z}: {:?}", feet(&w, "m"));
     }
+}
+
+/// A flyer goes for what lies so low that its middle does not come down to it.
+#[test]
+fn a_flyer_goes_over_what_lies_low() {
+    let mut nav = mesh(&[[-300.0, 16.0, 400.0], [300.0, 16.0, 400.0]], &[(0, 1, LinkKind::Walk, "")]);
+    nav.meshes[0].used_by = fio_nav::Users::Flying;
+    let block = brush("block", [-8.0, 0.0, -2048.0], [8.0, 3000.0, 200.0], "");
+    let more = r#","monster_type":"flying","sprite_width":160,"sprite_height":160,"non_hostile":true,"walk_to":"400 60 0""#;
+    let mut w = world(FAR, &[block], &[person("m", [-300.0, 40.0, 0.0], more)]);
+    let mut s = play(&mut w, Some(&nav));
+    let there = (0..60).any(|_| {
+        run(&mut s, &mut w, 0.5);
+        let at = feet(&w, "m");
+        (at[0] - 400.0).abs() + at[2].abs() < 24.0
+    });
+    assert!(there, "{:?}", feet(&w, "m"));
 }

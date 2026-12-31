@@ -1621,6 +1621,10 @@ plays as before.
   The same map gives the same mesh, UUIDs too; the tick it comes at is an input to the play, like a key, and a save has the mesh. With
   no window, and with `--ticks`, it is there before the first tick; benches have none. The mark `scouted` goes with a promotion or an edit by
   hand; `stamp` is a hash of what is solid, for making it anew. At most 75,000 places, and no map of over 60,000 objects.
+* **Not getting on** (`fio-ai/src/nav.rs`): one that goes straight and has not got on for 0.6 s goes by the nodes; one on its way to a node tries
+  another after 1.5 s; one that has walked for 3 s without leaving a place 128 wide walks in a circle and stops going straight there. It slides
+  along a wall that is not quite along its way, climbs stairs steeper than its shoulders are wide, does not go straight over a gap wider than 20
+  that it would fall into, and minds no debris. A flyer goes over what lies too low for its middle.
 * **Flyers' nodes** have `air`, the radius of open air round them (640 at most): a flyer cuts corners in it, and strays in it.
 * **Gravity volumes**: a node keeps the way up it is for; routes, bots and lifts work in that frame (`turn.rs`).
 * Not done: scouts drawn as monsters, platforms that never stop, turntables. The recorder does not link jumps:

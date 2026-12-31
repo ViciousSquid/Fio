@@ -80,9 +80,19 @@ const TRIED: usize = 16;
 const ENOUGH: usize = 5;
 /// With none in sight, one this near will do.
 const NEAR: f64 = 256.0;
+/// How often a flyer's goal is raised by 16 to get it out of the floor.
+const RAISED: u8 = 4;
 /// It is stuck when it has not got this far in so many seconds.
 const STUCK_REACH: f64 = 24.0;
 const STUCK_SECONDS: f64 = 3.0;
+/// Straight on it has not to be held up as long: it only goes by the nodes
+/// then. Nor on its way to a node, of which there are others.
+const STRAIGHT_SECONDS: f64 = 0.6;
+const NODE_SECONDS: f64 = 1.5;
+/// One that walks but does not leave a place this wide for so long walks in a
+/// circle: what it does there undoes itself.
+const ROUND_REACH: f64 = 128.0;
+const ROUND_SECONDS: f64 = 3.0;
 /// Farther from where it last was than anybody gets in a tick: it was put
 /// there (it died, and started anew).
 const PUT_ELSEWHERE: f64 = 192.0;
@@ -293,6 +303,8 @@ struct Follow {
     /// Where it last got on, and for how long it has not.
     anchor: P3,
     held: f64,
+    /// Where it last got away from, and for how long it has walked near it.
+    round: (P3, f64),
     counted: bool,
     stray: stray::Stretch,
     /// The long trips it is on ([`detours`]).
@@ -1343,6 +1355,7 @@ impl MonsterAi {
             walked: tick,
             version,
             anchor: feet,
+            round: (feet, 0.0),
             held: 0.0,
             counted: false,
             stray: Default::default(),
@@ -1375,6 +1388,13 @@ impl MonsterAi {
             f.asked = asked;
             f.goal_up = pull.up;
             f.goal = turn::world(pull.up, [x, under.unwrap_or(y - half), z]);
+            if flying {
+                // What it goes for may lie lower than its middle comes: over it.
+                let body = &nav.bodies[f.mesh][1];
+                let over = (0..=RAISED).map(|k| [x, y - half + 16.0 * f64::from(k), z]);
+                let stands = |at: &P3| body::stands(&live, *at, body.wide, body.tall, 0.0);
+                f.goal = over.into_iter().find(stands).unwrap_or(f.goal);
+            }
             if distance(f.goal, f.seen) > GOAL_MOVED {
                 f.left
                     .iter_mut()
@@ -1383,6 +1403,10 @@ impl MonsterAi {
                 f.look = f.look.min(f.looked + LOOK_SOON);
             }
         }
+        let goal = match flying {
+            true => pos_of(turn::above(up, f.goal, half)),
+            false => goal,
+        };
         // Not by the lift any more that it was about to take, or on.
         if distance(feet, f.anchor) > PUT_ELSEWHERE {
             let rides = |l: &Leg| l.phase == Phase::Ride;
@@ -1456,8 +1480,24 @@ impl MonsterAi {
         } else {
             f.held += delta;
         }
-        if f.held >= STUCK_SECONDS.max(2.0 * STUCK_REACH / speed.max(1.0)) {
+        let patience = match f.going {
+            Going::Straight if distance(now, f.goal) > ROUND_REACH => STRAIGHT_SECONDS,
+            Going::Route { leg: None, .. } => NODE_SECONDS,
+            _ => STUCK_SECONDS,
+        };
+        let near = distance(now, f.round.0) <= ROUND_REACH && distance(now, f.goal) > ROUND_REACH;
+        if near && matches!(went, Some(Went::Straight | Went::Round)) {
+            f.round.1 += delta;
+        } else {
+            f.round = (now, 0.0);
+        }
+        let circles = f.round.1 >= ROUND_SECONDS.max(6.0 * ROUND_REACH / speed.max(1.0));
+        if circles || f.held >= patience.max(2.0 * STUCK_REACH / speed.max(1.0)) {
             f.held = 0.0;
+            f.round = (now, 0.0);
+            if circles {
+                f.leave(NONE, tick, now);
+            }
             f.look = tick;
             if !std::mem::replace(&mut f.counted, true) {
                 nav.count_stuck(f.mesh, now);
@@ -2253,15 +2293,44 @@ impl MonsterAi {
                 [None, Some(_)] => Some(-1.0),
                 _ => None,
             };
-            moved = which
-                .map(|sign: f32| here + side * (far * sign))
-                .filter(|to| goes(*to));
+            // (Close to a wall that is not quite along its way, straight aside
+            // is a hair into it: then along the wall.)
+            let aside = |sign: f32| {
+                let (from, by) = (own(here), own(side * (far * sign)));
+                let mut along = [
+                    Vec3::new(from.x + by.x, from.y, from.z),
+                    Vec3::new(from.x, from.y, from.z + by.z),
+                ];
+                if by.z.abs() > by.x.abs() {
+                    along.reverse();
+                }
+                let straight = here + side * (far * sign);
+                std::iter::once(straight)
+                    .chain(std::iter::once(of_world(along[0])))
+                    .find(|to| goes(*to))
+            };
+            moved = which.and_then(aside);
             let few = if bars.none() { most } else { 0 };
             moved = moved.or_else(|| (1..=few).flat_map(|k| [k, -k]).find_map(|k| {
                 let d = side * (k as f32 * 8.0);
-                let to = here + side * (far * k.signum() as f32);
-                (goes(here + d) && goes(here + d + ahead) && goes(to)).then_some(to)
+                let free = goes(here + d) && goes(here + d + ahead);
+                free.then(|| aside(k.signum() as f32)).flatten()
             }));
+        }
+        // Up steep stairs, its shoulders over the steps after the next.
+        if moved.is_none() && !flying && up == 0 && bars.none() {
+            let to = here + step;
+            let low = here.y as f64 - room.half;
+            let climbs = [0.0, body.wide * 0.25, body.wide * 0.5].into_iter().any(|on| {
+                let at = to + direction * on as f32;
+                let feet = [at.x as f64, low, at.z as f64];
+                body::floor(&room.live, feet, body.step_up + 0.5).is_some_and(|f| f > low + 1.0)
+            });
+            let slim = [body.wide * 0.5, body.wide * 0.25];
+            let fits = |w: f64| w < wide && room.free(self, cx, to, w);
+            if climbs && slim.into_iter().any(fits) && !hill(to) {
+                moved = Some(to);
+            }
         }
         // (Along the front of what bars it it gets nowhere.)
         let slid_past = moved.is_some();
@@ -2501,6 +2570,7 @@ impl MonsterAi {
                     walked: tick,
                     version: versions[usize::from(!opens)],
                     anchor: at,
+                    round: (at, 0.0),
                     held: 0.0,
                     counted: false,
                     stray: Default::default(),

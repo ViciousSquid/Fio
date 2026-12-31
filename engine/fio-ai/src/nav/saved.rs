@@ -112,7 +112,7 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
                 );
             }
         }
-        for (key, at) in [("goal", f.goal), ("seen", f.seen), ("anchor", f.anchor)] {
+        for (key, at) in [("goal", f.goal), ("seen", f.seen), ("anchor", f.anchor), ("round", f.round.0)] {
             o.insert(key, Value::vec3(at));
         }
         if f.goal_up != 0 {
@@ -122,6 +122,7 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
             o.insert("asked", Value::vec3(f.asked));
         }
         o.insert("held", Value::Float(f.held));
+        o.insert("rounds", Value::Float(f.round.1));
         if let Some(to) = f.stray.to {
             o.insert("stray", Value::vec3(to));
         }
@@ -513,6 +514,10 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
             },
             anchor: vec3(o.get("anchor")).unwrap_or(here),
             held: number(o.get("held")).unwrap_or(0.0),
+            round: (
+                vec3(o.get("round")).unwrap_or(here),
+                number(o.get("rounds")).unwrap_or(0.0),
+            ),
             counted: is(o.get("counted")),
             stray: stray::Stretch {
                 to: vec3(o.get("stray")),

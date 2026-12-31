@@ -77,7 +77,7 @@ impl Lifts {
         row: usize,
         monster: Handle,
     ) {
-        if !ai.moves_props(cx.world, monster).0 {
+        if !ai.moves_props(cx.world, monster).0 || debris(cx, physics, row) {
             return;
         }
         let (body, at) = (physics.entity(row), physics.soma.row_centre(row));
@@ -127,7 +127,8 @@ impl Lifts {
             let c = physics.soma.row_centre(row);
             let near = fio_math::det::hypot(c[0] - p[0], c[2] - p[2]) < SEES
                 && (c[1] - p[1]).abs() < 120.0;
-            if near && !light(cx, physics, row) && cx.grid.has_line_of_sight(v(p), v(c), true) {
+            let minds = near && !light(cx, physics, row) && !debris(cx, physics, row);
+            if minds && cx.grid.has_line_of_sight(v(p), v(c), true) {
                 let (lo, hi) = physics.soma.row_box(row);
                 ai.bumps_into(cx.world, monster, physics.entity(row), lo, hi);
             }
@@ -260,12 +261,17 @@ fn light(cx: &Cx<'_>, physics: &PropPhysics, row: usize) -> bool {
 }
 
 fn carried(cx: &Cx<'_>, h: Handle) -> bool {
+    says(cx, h, "carry_enabled")
+}
+
+fn says(cx: &Cx<'_>, h: Handle, key: &str) -> bool {
     let things = &cx.world.things;
-    (things.row(h)).is_some_and(|r| {
-        things.props[r]
-            .get("carry_enabled")
-            .is_some_and(|v| v.truthy())
-    })
+    (things.row(h)).is_some_and(|r| things.props[r].get(key).is_some_and(|v| v.truthy()))
+}
+
+/// Rubble and what is left of somebody is walked through.
+fn debris(cx: &Cx<'_>, physics: &PropPhysics, row: usize) -> bool {
+    matches!(physics.entity(row), ObjectRef::Thing(h) if says(cx, h, "is_debris"))
 }
 
 /// How high its middle is held: over the head, where the ceiling lets it.
