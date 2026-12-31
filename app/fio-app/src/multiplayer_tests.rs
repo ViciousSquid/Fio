@@ -1552,8 +1552,14 @@ fn every_arena_is_gone_to_from_the_menu() {
         let mut a = package(&dir, "courtyard", &[]);
         run(&mut a, 5);
         press(&mut a, "Host");
-        press_at(&mut a, "Bots", 0.99);
+        if name == "CTF FORTRESS" {
+            // (Which is for those who fly: the last of the modes.)
+            turn(&mut a, "MODE", "Less");
+        }
+        // (Each arena brings its own number of bots.)
         choose_arena(&mut a, name);
+        press_at(&mut a, "Bots", 0.99);
+        assert_eq!(set_to(&mut a, "BOTS").as_deref(), Some("12"), "{name}");
         press(&mut a, "Next");
         press(&mut a, "Play");
         a.poll_saves(true);
@@ -1561,7 +1567,8 @@ fn every_arena_is_gone_to_from_the_menu() {
         assert_eq!(arena(&a).to_uppercase().replace('_', " "), name);
         let game = a.session.as_ref().unwrap().game.as_ref();
         assert!(game.is_some_and(|g| g.running()), "{name}: the game's code stopped");
-        assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 12, "{name}");
+        let bots = rows(&mut a).iter().filter(|r| r.bot && !r.out).count();
+        assert_eq!(bots, 12, "{name}");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
