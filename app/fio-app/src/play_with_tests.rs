@@ -545,3 +545,47 @@ fn the_package_brings_its_own_menu() {
     assert!(picture.is_file(), "{picture:?}");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// Whoever begins to play is heard once, in Fio alone and in a match; there
+/// it is the match that says when, and in which colour.
+#[test]
+fn the_first_player_is_heard_to_arrive_once() {
+    let _one = one_package();
+    let maps = [
+        ("Tower", "Simple_Map_Test"),
+        ("CTF_Tower", "Simple_Map_Test"),
+    ];
+    let root = fio("play-heard", &maps, &[]);
+    for (map, team) in [("Tower", false), ("CTF_Tower", true)] {
+        let mut a = open(&root, map);
+        if !team {
+            a.toggle_play();
+        } else {
+            plays(&mut a);
+        }
+        let (mut heard, mut came) = (Vec::new(), Vec::new());
+        for _ in 0..60 {
+            run(&mut a, 1);
+            let s = a.session.as_mut().unwrap();
+            s.drain_sounds(&mut heard);
+            let me = fio_sim::combat::Comer::Player(s.players[0].id);
+            let of_me = s.gunfire.arrivals.iter().filter(|x| x.who == me);
+            came.extend(of_me.map(|x| (x.at, x.tint)));
+        }
+        let at = came[0].0;
+        came.dedup();
+        assert_eq!(came.len(), 1, "{map}: {came:?}");
+        let mine = |r: &&fio_sim::sounds::SoundRequest| match r {
+            fio_sim::sounds::SoundRequest::Play(p) => {
+                let near = |q: [f64; 3]| (q[0] - at[0]).abs() < 2.0 && (q[2] - at[2]).abs() < 2.0;
+                p.file.ends_with("spawn.mp3") && p.position.is_some_and(near)
+            }
+            _ => false,
+        };
+        assert_eq!(heard.iter().filter(mine).count(), 1, "{map}: {heard:?}");
+        let colours = [[255, 125, 8], [164, 172, 72]];
+        assert_eq!(colours.contains(&came[0].1), team, "{map}: {came:?}");
+        a.toggle_play();
+    }
+    std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+}

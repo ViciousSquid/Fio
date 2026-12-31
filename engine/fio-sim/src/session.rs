@@ -364,6 +364,8 @@ pub struct PlaySession {
     pub(crate) solver: GeoCache,
     pub(crate) moving: fio_physics::Moving,
     pub start: Start,
+    /// Play begins: the first player is still to arrive (`Arrival`).
+    pub begins: bool,
     pub kill_height: f64,
     /// The textures with holes in them, for who asks what is hidden behind a
     /// brush (`swaps::ask_sight`): the app sets it, which has read them.
@@ -774,6 +776,7 @@ impl PlaySession {
             solver,
             moving,
             start,
+            begins: false,
             kill_height,
             index,
             accumulator: 0.0,
@@ -2483,6 +2486,10 @@ impl PlaySession {
         if !self.explosions.gibbed.is_empty() {
             self.gunfire
                 .bleed_blasted(&mut combat_cx!(self, world, now));
+        }
+        // (A game with a menu of its own says itself who comes when.)
+        if std::mem::take(&mut self.begins) && !(self.game.is_some() && self.has_own_menu()) {
+            self.arrives_at(world, self.players[0].id, self.start.thing);
         }
         if !self.gunfire.arrivals.is_empty() {
             let there = |a: &crate::combat::Arrival| now - a.born < crate::combat::Arrival::LASTS;

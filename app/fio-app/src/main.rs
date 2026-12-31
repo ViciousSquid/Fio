@@ -1149,8 +1149,7 @@ impl App {
                 self.stream_play();
             }
             if let Some(s) = self.session.as_mut() {
-                let (id, start) = (s.players[0].id, s.start.thing);
-                s.arrives_at(&self.ed.world, id, start);
+                s.begins = true;
             }
             if let Some(s) = self.session.as_mut().filter(|_| !given) {
                 s.set_camera_mode(self.ui.camera_mode);
