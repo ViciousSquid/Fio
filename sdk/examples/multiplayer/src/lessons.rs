@@ -223,21 +223,34 @@ fn numbers(of: Option<&Value>) -> impl Iterator<Item = (&str, i64)> {
     of.filter_map(|(k, v)| Some((k.as_str(), v.as_i64()?.clamp(0, 9_999_999))))
 }
 
+/// These numbers as items: one that is 0 is none.
+fn items(all: Vec<(String, i64)>) -> Items {
+    let all = all.into_iter();
+    let all = all.filter_map(|(name, n)| Some((name, u32::try_from(n).ok().filter(|n| *n > 0)?)));
+    all.collect()
+}
+
 impl Book {
     /// What is not of a book is left out.
     pub fn read(text: &str) -> Book {
         let mut book = Book::default();
         let all = fio_json::parse(text).ok();
         let minds = all.as_ref().and_then(|a| a.get("minds")?.as_object());
+        // (Page by page, not one item after the other as they are learned: a
+        // long book is read while a map loads, and all of it at once.)
         for (bot, mind) in minds.into_iter().flat_map(Map::iter) {
             let bot = bot.as_str();
-            for (_, n) in numbers(Some(mind)).filter(|n| n.0 == EXPERIENCE) {
-                book.learn(bot, "", EXPERIENCE, n);
-            }
+            let mut pages = Pages::new();
+            let mut own: Vec<(String, i64)> = numbers(Some(mind))
+                .filter(|n| n.0 == EXPERIENCE)
+                .map(|(name, n)| (name.into(), n))
+                .collect();
             for of in [AGGRO, WELL, BADLY, HIT, MISSED] {
-                for (name, n) in numbers(mind.get(of.trim_end())) {
-                    book.learn(bot, "", &format!("{of}{name}"), n);
-                }
+                let of_it = numbers(mind.get(of.trim_end()));
+                own.extend(of_it.map(|(name, n)| ([of, name].concat(), n)));
+            }
+            if !own.is_empty() {
+                book.changed.insert((bot.into(), String::new()));
             }
             let maps = mind.get("maps").and_then(Value::as_object);
             for (arena, page) in maps.into_iter().flat_map(Map::iter) {
@@ -245,13 +258,24 @@ impl Book {
                 for of in [VISITED, KNOWLEDGE] {
                     let n = page.get(of.trim_end()).and_then(Value::as_i64);
                     let n = n.unwrap_or(0).clamp(0, 9_999_999);
-                    book.learn(bot, arena, &format!("{of}{arena}"), n);
+                    own.push(([of, arena].concat(), n));
                 }
+                let mut here = Vec::new();
                 for of in [KNOWS, WON, LOST] {
-                    for (name, n) in numbers(page.get(of.trim_end())) {
-                        book.learn(bot, arena, &format!("{of}{name}"), n);
-                    }
+                    let of_it = numbers(page.get(of.trim_end()));
+                    here.extend(of_it.map(|(name, n)| ([of, name].concat(), n)));
                 }
+                if !here.is_empty() {
+                    pages.insert(arena.into(), items(here));
+                }
+                book.changed.insert((bot.into(), arena.into()));
+            }
+            if !own.is_empty() {
+                // (A map without a name has the page of none.)
+                pages.entry(String::new()).or_default().extend(items(own));
+            }
+            if !pages.is_empty() {
+                book.bots.insert(bot.into(), pages);
             }
         }
         book
