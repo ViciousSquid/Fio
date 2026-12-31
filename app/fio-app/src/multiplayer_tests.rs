@@ -2982,6 +2982,99 @@ fn a_bot_fetches_what_it_lacks() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Nobody waits for health that somebody has taken, even where Fio's sight
+/// ends at the box round something slanted and shows a bot nothing: it sees
+/// that it is gone when it gets there, goes on, and is back when that is.
+#[test]
+fn a_bot_does_not_wait_for_health() {
+    let _one = one_package();
+    let dir = folder("multiplayer-health-gone");
+    let file = whole_with(&dir, "courtyard", &ONE_BOT, |project| {
+        let file = project.join("maps/courtyard.json");
+        let text = std::fs::read_to_string(&file).unwrap();
+        // (There is no other health.)
+        let text = text.replace("\"Health East\"", "\"No Health\"");
+        let mut map = fio_json::parse(&text).unwrap();
+        let map = map.as_object_mut().unwrap();
+        // A wedge in the corner: the health is in its box, not in it.
+        let side = |n: [f64; 3], d: f64| {
+            format!(r#"{{"n":{n:?},"d":{d},"texture":"Metal_08-512x512.png"}}"#)
+        };
+        let long = 580.0f64.hypot(340.0);
+        let sides = [
+            side([580.0 / long, 0.0, -340.0 / long], 0.0),
+            side([-1.0, 0.0, 0.0], 170.0),
+            side([0.0, 0.0, 1.0], 290.0),
+            side([0.0, 1.0, 0.0], 128.0),
+            side([0.0, -1.0, 0.0], 128.0),
+        ];
+        let wedge = format!(
+            r#"{{"id":"wedge","name":"Wedge","pos":[-910.0,128.0,790.0],"size":[340.0,256.0,580.0],"geometry":{{"planes":[{}]}}}}"#,
+            sides.join(",")
+        );
+        let wedge = fio_json::parse(&wedge).unwrap();
+        let brushes = map.get_mut("brushes").unwrap().as_array_mut().unwrap();
+        brushes.push(wedge);
+        let things = map.get_mut("things").unwrap().as_array_mut().unwrap();
+        things.retain(|t| {
+            let of = t.as_object().unwrap().get("properties").unwrap();
+            of.as_object().unwrap().get("name").and_then(|n| n.as_str()) != Some("No Health")
+        });
+        std::fs::write(
+            &file,
+            fio_json::dumps_compact(&fio_json::Value::Object(map.clone())),
+        )
+        .unwrap();
+    });
+    let (mut a, name) = begin_with_one_bot(play(&dir, &file));
+    let gone = |a: &App| {
+        let is = property(a, "Health West", "collect_collected");
+        is.and_then(|v| v.as_bool()) == Some(true)
+    };
+    // The bot is next to dead and knows of it, and somebody is quicker.
+    go(&mut a, &name, [-800.0, 96.0, -100.0]);
+    command(&mut a, &format!("fire {name} GiveItem knows Health West 9"));
+    a.session.as_mut().unwrap().players[0].vitals.health = 50.0;
+    go(&mut a, "!player", [-800.0, 50.0, 560.0]);
+    run(&mut a, 5);
+    assert!(gone(&a));
+    go(&mut a, "!player", [900.0, 50.0, -900.0]);
+    // (Nobody else is there.)
+    tap(&mut a, KeyCode::KeyV);
+    command(&mut a, &format!("set {name} health 20"));
+    let (mut there, mut waits) = (0, 0);
+    for _ in 0..4 * 40 {
+        run(&mut a, SECOND / 4);
+        if !gone(&a) {
+            break;
+        }
+        let at = row(&mut a, &name).at;
+        let near = (at[0] + 800.0).hypot(at[2] - 560.0) < 90.0;
+        there += usize::from(near);
+        let wants: usize = lines_of(&mut a, &name).0[12].parse().unwrap();
+        waits += usize::from(near && wants == 0);
+    }
+    assert!(there > 0, "it never went to see");
+    assert!(
+        waits <= 2,
+        "it stood there for {waits} quarters of a second"
+    );
+    // It is back: now the bot is as well.
+    let health = |a: &App| property(a, &name, "health").and_then(|v| v.as_f64());
+    for _ in 0..4 * 20 {
+        run(&mut a, SECOND / 4);
+        if health(&a) > Some(20.0) {
+            std::fs::remove_dir_all(dir).unwrap();
+            return;
+        }
+    }
+    panic!(
+        "not mended: {:?} {:?}",
+        rows(&mut a),
+        lines_of(&mut a, &name)
+    );
+}
+
 /// Bot Brains while a match goes on: what each bot has learned so
 /// far, with the arena; and once Play has ended, the same from the file.
 #[test]

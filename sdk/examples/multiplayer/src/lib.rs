@@ -59,6 +59,8 @@ const COLLECTS: f64 = 768.0;
 const VIEW: f64 = 0.5;
 /// They are there.
 const THERE: f32 = 200.0;
+/// So near to what it has come for, a bot sees whether it still lies there.
+const AT_IT: f32 = 100.0;
 /// What happens this near a place happens there.
 const NEAR_PLACE: f32 = 600.0;
 /// A thief told of or seen longer ago than this is somewhere else.
@@ -3341,6 +3343,24 @@ impl Multiplayer {
         let lie: Vec<Object> = self.supplies.iter().map(|s| s.who).collect();
         let mut found = Vec::new();
         fio.sees(&eyes, &lie, NOTICES, 8, &mut found);
+        // (Fio's sight ends at the box round a ramp or a rail, and one that
+        // stood in it waited for what was gone.)
+        for (n, &i) in bots.iter().enumerate() {
+            let Want::Supply(which) = self.fighters[i].wants else {
+                continue;
+            };
+            let Some(s) = self.supplies.get(usize::from(which)) else {
+                continue;
+            };
+            let distance = apart(self.fighters[i].at, s.at);
+            if distance < AT_IT {
+                found.push(Near {
+                    from: n as u32,
+                    to: u32::from(which),
+                    distance,
+                });
+            }
+        }
         for s in &found {
             let (n, which) = (s.from as usize, s.to as usize);
             let (at, i) = (self.supplies[which].at, bots[n]);
@@ -3360,8 +3380,13 @@ impl Multiplayer {
                 self.learns(fio, i, &format!("{}{name}", lessons::KNOWS), 1);
             }
             if counts {
-                // It says itself when it is back, to whoever looks.
-                self.fighters[i].mind.back[which] = due.saturating_sub(EARLY);
+                // It says itself when it is back, to whoever looks. (Nobody
+                // stands and waits for health: that is no place to be hurt.)
+                let early = match self.supplies[which].kind {
+                    Kind::Health | Kind::Small => 0,
+                    _ => EARLY,
+                };
+                self.fighters[i].mind.back[which] = due.saturating_sub(early);
             }
         }
         if self.flags_on() {

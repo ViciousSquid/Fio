@@ -147,7 +147,7 @@ It is kept as **items in the bot's inventory**. So your wires can use it as they
 | `experience` | Minutes played, in any arena | It aims better and reacts faster |
 | `visited DM_Retro` | Matches begun in that arena | It knows its way: a little faster, less lost |
 | `knowledge DM_Retro` | Minutes played there | The same |
-| `knows Health West` | How often it came across that pickup | It can go and fetch it. From 3 on it knows when it will be back |
+| `knows Health West` | How often it came across that pickup | It can go and fetch it. From 3 on it knows when it will be back. It does not wait beside health that was taken: it goes on, and comes back when that is there again |
 | `won near ...`, `lost near ...` | How its fights went at that place | It goes more to places where it wins |
 | `hit from ...`, `missed from ...` | What came of a flyer's spit. Example: `hit from far` | How good it thinks its chances in a fight are |
 | `did well ...`, `did badly ...` | How a flyer's ways of fighting went. Example: `did well spitting from far at walkers` | It fights that way more, or less |
