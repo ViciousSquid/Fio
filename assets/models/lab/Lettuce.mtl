@@ -1,0 +1,43 @@
+newmtl lettuce_out
+Ka 0.36 0.64 0.08
+Kd 0.36 0.64 0.08
+Ks 0.05 0.05 0.05
+Ke 0.043 0.077 0.010
+Ns 14
+d 1
+Pr 0.6
+Pm 0
+illum 2
+
+newmtl lettuce_mid
+Ka 0.52 0.8 0.14
+Kd 0.52 0.8 0.14
+Ks 0.05 0.05 0.05
+Ke 0.062 0.096 0.017
+Ns 14
+d 1
+Pr 0.6
+Pm 0
+illum 2
+
+newmtl lettuce_heart
+Ka 0.74 0.94 0.36
+Kd 0.74 0.94 0.36
+Ks 0.05 0.05 0.05
+Ke 0.089 0.113 0.043
+Ns 14
+d 1
+Pr 0.6
+Pm 0
+illum 2
+
+newmtl lettuce_cup
+Ka 0.05 0.06 0.06
+Kd 0.05 0.06 0.06
+Ks 0.05 0.05 0.05
+Ke 0.006 0.007 0.007
+Ns 14
+d 1
+Pr 0.6
+Pm 0
+illum 2
