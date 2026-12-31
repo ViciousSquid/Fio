@@ -1494,7 +1494,8 @@ fn twelve_bots_begin_beside_each_other() {
     ] {
         let rules = [("menu", "no"), ("mode", mode), ("bots", "12")];
         let mut a = package(&dir, map, &rules);
-        run(&mut a, 10);
+        // (At once: before long one walks past another.)
+        run(&mut a, 3);
         let all = rows(&mut a);
         assert_eq!(all.iter().filter(|r| r.bot && !r.out).count(), 12, "{map}");
         for (i, r) in all.iter().enumerate() {
