@@ -133,6 +133,13 @@ pub enum Entry {
         serial: u64,
         count: u32,
     },
+    /// A file Fio wrote for the user: `[category] text path`, the path a
+    /// link that opens it.
+    File {
+        category: String,
+        text: String,
+        path: PathBuf,
+    },
     /// `debug_log_group(category, title, lines)`: a title and its lines in
     /// one outline.
     Group {
@@ -147,6 +154,7 @@ impl Entry {
     pub fn plain(&self) -> String {
         match self {
             Entry::Log { category, text } => format!("[{category}] {text}"),
+            Entry::File { category, text, path } => format!("[{category}] {text} {}", path.display()),
             Entry::Echo(c) => format!("] {c}"),
             Entry::Toast { text, count, .. } if *count > 1 => format!("{text}  \u{d7}{count}"),
             Entry::Toast { text, .. } => text.clone(),
@@ -163,7 +171,7 @@ impl Entry {
     /// The category it is logged in (a toast's own, else "Toasts").
     pub fn category(&self) -> Option<&str> {
         match self {
-            Entry::Log { category, .. } | Entry::Group { category, .. } => Some(category),
+            Entry::Log { category, .. } | Entry::Group { category, .. } | Entry::File { category, .. } => Some(category),
             Entry::Echo(_) => None,
             Entry::Toast { category, .. } => Some(category.as_deref().unwrap_or(TOAST_CATEGORY)),
         }
@@ -241,6 +249,15 @@ impl Console {
         self.push(Entry::Log {
             category: category.into(),
             text: message.into(),
+        });
+    }
+
+    /// Where a file is that Fio wrote for the user, to open it by.
+    pub fn file(&mut self, category: &str, text: impl Into<String>, path: PathBuf) {
+        self.push(Entry::File {
+            category: category.into(),
+            text: text.into(),
+            path,
         });
     }
 
@@ -403,8 +420,8 @@ impl Console {
         match (e, self.entity.as_deref()) {
             (Entry::Echo(_), _) | (Entry::Toast { .. }, Some(_)) => true,
             (Entry::Toast { .. }, None) => category(e),
-            (Entry::Group { .. }, Some(name)) => e.plain().contains(name),
-            (Entry::Group { .. }, None) => category(e),
+            (Entry::Group { .. } | Entry::File { .. }, Some(name)) => e.plain().contains(name),
+            (Entry::Group { .. } | Entry::File { .. }, None) => category(e),
             (Entry::Log { category: c, text }, name) => {
                 name.map_or_else(|| category(e), |n| text.contains(n) || c.contains(n))
                     && !self.hide.hides(c, text)
@@ -676,6 +693,8 @@ pub const ACCEPTED: &[&str] = &[
     "hitboxes",
     "debugsounds",
     // The players.
+    "splitscreen",
+    "screenshot",
     "ss",
     // The AI (`ai_debug_ui.rs`).
     "monsterdebug",
@@ -707,6 +726,9 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[];
 /// the bounces of its sky light (`radiosity`);
 /// antialiasing; and sending a monster somewhere.
 pub const RUST_COMMANDS: &[&str] = &[
+    "screenshot",
+    // (Python's `ss`, which is short for `screenshot` here.)
+    "splitscreen",
     // What the right mouse button does, for a key of the user's (`bind E use`).
     "use",
     "r_brightness",
@@ -921,6 +943,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["play"], "- Start Play, as the Play button does"),
         (&["stop"], "- Stop the Play that is running and return to the editor"),
         (&["condump"], "[N] - Write the console history (or only its last N messages) to logs/console.txt; an existing file is never overwritten"),
+        (&["screenshot", "ss"], "- Save what the view shows as a JPEG; the console says where, with a link that opens it"),
         (&["fps"], "- Toggle FPS display"),
         (&["bind"], "<key> <command> - Bind a key to a console command (no arguments opens the bind dialog)"),
         (&["use"], "- Use, pick up or put down, as the right mouse button does in Play; after 'bind E use' the prompts show E"),
@@ -1008,7 +1031,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["tint"], "<name> <R> <G> <B> - Set tint colour (0-255) or 'clear'"),
     ]),
     (Some("Rendering"), None, &[
-        (&["ss"], "- Toggle split-screen mode (F9)"),
+        (&["splitscreen"], "- Toggle split-screen mode (F9)"),
         (&["r_list"], "- Show all current render settings"),
         (&["r_info"], "- Detailed renderer status (same as r_list)"),
         (&["r_quality"], "[auto|low|medium|high|ultra] - How much is drawn, for this computer's graphics (saved to settings)"),

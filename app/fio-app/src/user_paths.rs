@@ -148,6 +148,16 @@ pub fn user_maps_dir() -> PathBuf {
         .join("maps")
 }
 
+/// The folder the console's `screenshot` writes into: a checkout's own
+/// `screenshots`; a built Fio's, `Pictures/Fio`.
+pub fn screenshots_dir(root: &Path) -> PathBuf {
+    let pictures = dirs::picture_dir().filter(|_| is_packaged());
+    match pictures.map(|p| p.join(APP_NAME)) {
+        Some(p) if std::fs::create_dir_all(&p).is_ok() && can_write(&p) => p,
+        _ => writable_dir(root, "screenshots"),
+    }
+}
+
 /// `inside(path, folder)`: whether `path` is `folder` or lies in it.
 pub fn inside(path: &Path, folder: &Path) -> bool {
     fio_format::package::inside(path, folder)

@@ -97,9 +97,12 @@ fn bots_play_in_maps_that_were_made_for_something_else() {
         command(&mut a, &format!("map {map} with kit"));
         assert!(a.playing() && a.package.is_some(), "{map}: {}", a.ui.status);
         assert_eq!(here(&a), guest(map));
-        let bots = monsters(&a, true);
-        assert_eq!(bots.len(), 8);
         plays(&mut a, 30);
+        // (Of the twelve there are, those that play.)
+        let mut bots = monsters(&a, true);
+        assert_eq!(bots.len(), 12);
+        bots.retain(|&r| !a.ed.world.things.hidden(r));
+        assert_eq!(bots.len(), 8);
         let stand = |a: &App| -> Vec<DVec3> { bots.iter().map(|&r| a.ed.world.things.pos[r]).collect() };
         let (mut at, mut ways) = (stand(&a), vec![0.0; 8]);
         for _ in 0..12 {

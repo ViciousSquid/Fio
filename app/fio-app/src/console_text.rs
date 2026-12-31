@@ -19,7 +19,7 @@ const ENTITY: Rgb = [0xF0, 0x80, 0x00];
 const FIRE: Rgb = [0x66, 0xBB, 0x6A];
 const EMPTY: Rgb = [0xE3, 0x53, 0x35];
 const DELAYED: Rgb = [0xFF, 0xB7, 0x4D];
-const URL: Rgb = [0x26, 0xA6, 0x9A];
+pub const LINK: Rgb = [0x26, 0xA6, 0x9A];
 
 /// The log's ground (`_CONSOLE_BG`) and a card's (`_tint`'s).
 pub const CONSOLE_BG: Rgb = [0x1a, 0x1a, 0x1a];
@@ -74,6 +74,11 @@ pub enum Link {
     Entity(String),
     /// Open the page in the browser.
     Url(String),
+    /// Open a file that Fio wrote for the user, as the system does; or show
+    /// it in its folder. (Never made of a line's words: a map can write
+    /// those.)
+    File(std::path::PathBuf),
+    Folder(std::path::PathBuf),
 }
 
 /// A run of a line in one look.
@@ -147,7 +152,7 @@ pub fn highlight(text: &str, linked: &HashSet<String>) -> Vec<Piece> {
                 };
                 add(
                     &mut marks,
-                    (i, end, None, Some(URL), true, Some(Link::Url(url))),
+                    (i, end, None, Some(LINK), true, Some(Link::Url(url))),
                 );
             }
         }
@@ -833,6 +838,7 @@ mod tests {
                 let what = match p.link {
                     Some(Link::Entity(n)) => format!("entity {n}"),
                     Some(Link::Url(u)) => format!("url {u}"),
+                    Some(Link::File(f) | Link::Folder(f)) => format!("file {}", f.display()),
                     None => p.color.map_or("bold".into(), |c| {
                         format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])
                     }),

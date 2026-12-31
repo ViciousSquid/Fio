@@ -48,6 +48,40 @@ fn mac_keys(keys: &str) -> String {
     mods.chain([rest]).collect()
 }
 
+/// Open a file with the program the system has for it.
+pub fn open_file(path: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    let run = std::process::Command::new("open").arg(path).spawn();
+    #[cfg(windows)]
+    let run = std::process::Command::new("explorer").arg(path).spawn();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let run = std::process::Command::new("xdg-open").arg(path).spawn();
+    wait_for(run);
+}
+
+/// Show a file in the system's window of its folder.
+pub fn show_in_folder(path: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    let run = std::process::Command::new("open").arg("-R").arg(path).spawn();
+    #[cfg(windows)]
+    let run = {
+        use std::os::windows::process::CommandExt;
+        // (Explorer takes the quotes round the path alone.)
+        let select = format!("/select,\"{}\"", path.display());
+        std::process::Command::new("explorer").raw_arg(select).spawn()
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let run = std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(path)).spawn();
+    wait_for(run);
+}
+
+fn wait_for(run: std::io::Result<std::process::Child>) {
+    match run {
+        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+        Err(e) => eprintln!("fio-app: could not open it: {e}"),
+    }
+}
+
 /// Whether Fio may be ended at once: nothing unsaved, no game running.
 static MAY_QUIT: AtomicBool = AtomicBool::new(false);
 /// The system is ending Fio, as [`may_quit`] let it.
