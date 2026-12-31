@@ -520,7 +520,10 @@ impl PlaySession {
     }
 
     fn marine(&self, p: &PlayerSlot, eye: &Eye, camera: &Eye) -> Option<Body> {
-        marine_of(&p.body, eye, camera, self.firing(p), p.vitals.dead, p.arms.is_mouth())
+        let mouth = p.arms.is_mouth();
+        let mut b = marine_of(&p.body, eye, camera, self.firing(p), p.vitals.dead, mouth)?;
+        b.alpha *= self.gunfire.there(p.id, self.clock);
+        Some(b)
     }
 
     /// `_draw_overhead_sprite`: a square on the ground under the player.

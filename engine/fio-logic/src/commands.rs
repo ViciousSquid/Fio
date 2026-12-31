@@ -72,6 +72,7 @@ pub const MAP_MAY: &[&str] = &[
     "trail",
     "above",
     "glow",
+    "arrive",
     "voice",
     "gib",
     "spectate",

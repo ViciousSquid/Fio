@@ -11,7 +11,7 @@ use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_world::ObjectRef;
 
 /// The commands `each` runs: those whose first word is whom they act on.
-const EACH: [&str; 37] = [
+const EACH: [&str; 38] = [
     "setprop",
     "set",
     "getprop",
@@ -44,6 +44,7 @@ const EACH: [&str; 37] = [
     "trail",
     "above",
     "glow",
+    "arrive",
     "overlay",
     "voice",
     "gib",
@@ -104,6 +105,8 @@ fn who_and_colour(a: &str) -> (String, Value) {
     let colour = colour.iter().map(|&c| Value::from(i64::from(c))).collect();
     (who, Value::Array(colour))
 }
+
+use fio_sim::combat::Comer;
 
 impl App {
     /// An edit of one object, applied now; `each`'s are kept for one step.
@@ -859,6 +862,35 @@ impl App {
         if self.give_each("glow", &who, fio_ai::props::GLOW, value, |p| p.glow = lit) {
             self.log("Info", said);
         }
+    }
+
+    /// `arrive <who> [red green blue]`: light, fire and rings round them, as
+    /// round who has just come (`arrival.rs`).
+    pub(crate) fn cmd_arrive(&mut self, a: &str) {
+        let (who, value) = who_and_colour(a);
+        if who.is_empty() {
+            return self.log("Error", "Usage: arrive <who or place> [red green blue]   (example: arrive !player 255 125 8; without a colour: white)");
+        }
+        if !self.require_play("arrive") {
+            return;
+        }
+        let Some(at) = self.place(&who) else { return };
+        let part = |n: usize| value.as_array().and_then(|c| c.get(n)?.as_i64());
+        let tint = [0, 1, 2].map(|n| part(n).unwrap_or(255) as u8);
+        let come = match player_word(&who) {
+            Some(id) => self.session.as_ref().and_then(|s| {
+                let p = s.players.named(id)?;
+                Some(Comer::Player(p.id))
+            }),
+            None => match find_object(&self.ed.world, &who) {
+                Some(ObjectRef::Thing(h)) => Some(Comer::Thing(h)),
+                _ => None,
+            },
+        };
+        if let Some(s) = self.session.as_mut() {
+            s.arrive(&self.ed.world, come.unwrap_or(Comer::Place), at, tint);
+        }
+        self.log("Info", format!("{who} arrives"));
     }
 
     /// `overlay <who> [red green blue]`: it writhes round the edges of their

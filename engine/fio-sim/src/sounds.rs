@@ -44,6 +44,9 @@ pub const WEAPON_SWITCH_SOUND: &str = "weaponswitch.mp3";
 /// Something is there anew: a pickup or a barrel that comes back, a player or
 /// a monster that does, what a LogicSpawner makes. (Rust only.)
 pub const SPAWN_SOUND: &str = "itemspawn.ogg";
+/// The spawn effect (`combat::Arrival`), as far as an explosion. (Rust only.)
+pub const ARRIVAL_SOUND: &str = "spawn.mp3";
+pub const ARRIVAL_RADIUS: f64 = 1400.0;
 /// Whoever collects something sounds so, and is heard by monsters as far as
 /// the splash of water is. (Rust only.)
 pub const COLLECT_SOUND: &str = "collect.ogg";

@@ -355,6 +355,8 @@ pub struct Team {
     pub word: &'static str,
     /// Its colour, as a character has it.
     pub colour: &'static str,
+    /// Of the light and fire round who comes back.
+    pub glow: &'static str,
 }
 /// The teams, in Fio's own colours: burnt orange and avocado. The flags, the
 /// Player Starts' figures and the lights and signs of the maps are painted in
@@ -366,12 +368,14 @@ pub const TEAMS: [Team; 2] = [
         title: "Orange",
         word: "Orange",
         colour: "#be4812",
+        glow: "#ff7d08",
     },
     Team {
         id: "Blue",
         title: "Avocado",
         word: "Green",
         colour: "#a4ac48",
+        glow: "#a4ac48",
     },
 ];
 
@@ -1938,6 +1942,22 @@ impl Multiplayer {
             }
         }
         self.dress(fio, i);
+        self.arrive(fio, i, *start);
+    }
+
+    /// Fio's spawn effect round fighter `i`, who has come at `start`: in the
+    /// team's colour, without teams in the Player Start's own, or white.
+    fn arrive(&self, fio: &Fio, i: usize, start: Object) {
+        if fio.property(start, "spawn_effect").as_deref() == Some("false") {
+            return;
+        }
+        let f = &self.fighters[i];
+        let colour = match self.settings.teams() {
+            true => tint(TEAMS[f.team].glow),
+            false => fio.property(start, "spawn_colour").unwrap_or_default(),
+        };
+        let colour = colour.replace(['[', ']', ','], " ");
+        fio.command(&format!("arrive {} {}", f.id, colour.trim()));
     }
 
     /// `victim` has died, and who did it is known, or nobody did.

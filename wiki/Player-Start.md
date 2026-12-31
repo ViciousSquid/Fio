@@ -16,6 +16,8 @@ A **Player Start** (`type: "playerstart"`) is where the player spawns when Play 
 | `io_enabled` | bool | `true` | Whether its outputs fire. |
 | `sky_image` | string | absent | On the primary start only: the world's background panorama, shown in the editor and Play. **Sky image** offers None, Clouds (`assets/backgrounds/cloudy-sky-panorama.webp`), Space (`assets/backgrounds/void-panorama-q80.webp`), or **Browse...** for any 360-degree image already in `assets/backgrounds/`. |
 | `starting_weapon` | string | `none` | **Starting Weapon**: the weapon the player has on spawning: `none`, `gun1`, `gun2` or `gun3`. |
+| `spawn_effect` | bool | `true` | *New in 4.0.* **Spawn effect**: whoever begins here fades in while rings of light and fire rise round them. It gives off light and has a sound (`assets/sounds/spawn.mp3`). |
+| `spawn_colour` | `[r, g, b]` | white | *New in 4.0.* **Effect colour**, 0 to 255 each. In a Multiplayer game with teams it is the team's colour instead. |
 | `play_with` | string | absent | *New in 4.0.* On the primary start only: **Play with**, the game this map is made for (see [below](#play-with)). Absent or empty: **Automatic**. `nothing`: none. Else the game's title and what is chosen: `Multiplayer; mode free; bots 7`. |
 | `game_keys` | string | absent | *New in 4.0.* On the primary start only: **Game keys**, the keys this world gives its game (see [below](#game-keys)). |
 | `death_screen` | bool | `true` | *New in 4.0.* On the primary start only: **Death screen**, whether Fio's is shown (see [below](#the-death-screen)). |

@@ -3192,6 +3192,21 @@ pub const PLAYER_START: &[Field] = &[
         default: "none",
         tip: "The weapon the player is given, with its ammunition, on spawning at this PlayerStart.",
     },
+    Field::Check {
+        key: fio_sim::entity_rows::SPAWN_EFFECT,
+        label: "Spawn effect",
+        default: true,
+        invert: false,
+        tip: "Whoever begins here fades in, while rings of light and fire rise round them.",
+    },
+    Field::When {
+        cond: Cond::On(fio_sim::entity_rows::SPAWN_EFFECT, true),
+        fields: &[Field::Rgb255 {
+            key: fio_sim::entity_rows::SPAWN_COLOUR,
+            label: "Effect colour",
+            default: [255, 255, 255],
+        }],
+    },
     // Only on the primary start (settled: the one with `primary` set).
     Field::When { cond: Cond::On("primary", false), fields: &[Field::PlayWith] },
     Field::When {

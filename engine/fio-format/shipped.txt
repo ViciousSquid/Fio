@@ -882,6 +882,7 @@ ea1014a9 assets/models/undercroft/gr_fern.glb
 75d49d23 assets/models/undercroft/gr_lip.glb
 aad53800 assets/models/undercroft/gr_shaft.glb
 ed5baaef assets/models/undercroft/gr_wallivy.glb
+d86a06e6 assets/monsterSpawnPillar.gif
 00000000 assets/music/.gitkeep
 7d67b2c6 assets/music/Track 01 Ending.ogg
 211e97b3 assets/music/Track 01 Intro.ogg
@@ -950,6 +951,7 @@ c6f46f9d assets/sounds/rocket_engine.wav
 99aacdbf assets/sounds/shoot.wav
 58434666 assets/sounds/shoot2.wav
 e0355bba assets/sounds/shoot_flying.wav
+533f544b assets/sounds/spawn.mp3
 409f666f assets/sounds/splitflap_few_1.wav
 2eb762b2 assets/sounds/splitflap_few_2.wav
 88034312 assets/sounds/splitflap_few_3.wav
@@ -3799,6 +3801,7 @@ b81fcf3e assets/textures/e8crete03b.mat.json
 5f8a82ec assets/textures/e8crete03c.mat.json
 bff55862 assets/textures/e8crete03c_m.webp
 5ea659e9 assets/textures/e8crete03c_n.webp
+493e97a6 assets/textures/effects/arrival.png
 e4cc80a1 assets/textures/effects/explosion.png
 e9f31c62 assets/textures/effects/fire01.gif
 783622b2 assets/textures/effects/fire02.gif

@@ -459,6 +459,8 @@ pub struct EntityTable {
     preview: Option<(Handle, ModelTurn)>,
     /// The Props drawn with a runtime alpha or sprite yaw (`crate::pickups`).
     prop_states: Vec<fio_world::Handle>,
+    /// The monsters fading in as they arrive (`combat::Arrival`).
+    arriving: Vec<fio_world::Handle>,
     /// The things drawn at a blended body pose last frame, by handle order
     /// (`overlay_body_positions`' `records`).
     blended: Vec<Handle>,
@@ -741,7 +743,7 @@ impl EntityTable {
             let shown = from.map_or(there, |from| fade.step(from, there, dt));
             *seen = Some(shown);
             let handle = self.sources[row].handle;
-            if !self.prop_states.contains(&handle) {
+            if !self.prop_states.contains(&handle) && !self.arriving.contains(&handle) {
                 put!(self, row, self.alpha[row], shown as f32);
             }
         }
@@ -1416,6 +1418,8 @@ impl EntityTable {
             || !self.turned.is_empty()
             || self.preview.is_some()
             || !self.prop_states.is_empty()
+            || !self.arriving.is_empty()
+            || session.is_some_and(|s| !s.gunfire.arrivals.is_empty())
             || !self.blended.is_empty()
     }
 
@@ -1483,6 +1487,26 @@ impl EntityTable {
                 self.prop_states.push(state.handle);
             }
         }
+        // Who has just come fades in the same way.
+        let arrivals = session.map_or(&[][..], |s| &s.gunfire.arrivals[..]);
+        if !arrivals.is_empty() || !self.arriving.is_empty() {
+            for handle in std::mem::take(&mut self.arriving) {
+                if let Some(row) = self.row(handle) {
+                    put!(self, row, self.alpha[row], 1.0);
+                }
+            }
+            let now = session.map_or(0.0, |s| s.clock);
+            for a in arrivals {
+                let crate::combat::Comer::Thing(handle) = a.who else {
+                    continue;
+                };
+                let there = a.there(now);
+                if let (true, Some(row)) = (there < 1.0, self.row(handle)) {
+                    put!(self, row, self.alpha[row], there as f32);
+                    self.arriving.push(handle);
+                }
+            }
+        }
         self.overlay_bodies(world, session);
     }
 }
@@ -1524,6 +1548,47 @@ mod tests {
         let mut t = EntityTable::default();
         t.begin_frame(w, session);
         t
+    }
+
+    /// Who has just come fades in over two seconds, as a pickup does; a Player
+    /// Start says whether and in what colour.
+    #[test]
+    fn who_has_just_come_fades_in() {
+        use crate::combat::{Arrival, Comer};
+        let start = START.replace(r#""angle""#, r#""spawn_colour":[164,172,72],"angle""#);
+        let mut w = world(&[&start, MONSTER].join(","));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let mut t = of(&w, Some(&s));
+        let monster = w.things.handle(1);
+        assert_eq!(t.render_alpha(1), 1.0);
+        s.arrive(&w, Comer::Thing(monster), [0.0; 3], [255; 3]);
+        t.begin_frame(&w, Some(&s));
+        assert_eq!(t.render_alpha(1), 0.0);
+        s.clock += 1.0;
+        t.begin_frame(&w, Some(&s));
+        assert_eq!(t.render_alpha(1), 0.5);
+        s.clock += 1.1;
+        t.begin_frame(&w, Some(&s));
+        assert_eq!(t.render_alpha(1), 1.0);
+        // Back at the Player Start: in its colour, once.
+        assert!(s.respawn_player(&w, 0, None) && s.respawn_player(&w, 0, None));
+        let own = |a: &&Arrival| matches!(a.who, Comer::Player(_));
+        let come: Vec<_> = s.gunfire.arrivals.iter().filter(own).collect();
+        assert_eq!((come.len(), come[0].tint), (1, [164, 172, 72]));
+        assert_eq!(s.gunfire.there(s.players[0].id, s.clock), 0.0);
+        assert!(s.body_seen(0).unwrap().alpha < 0.01);
+        // Heard once, and no other sound of who comes back.
+        let heard = s.gameplay.state.sounds.iter().filter_map(|s| s.file());
+        let heard: Vec<_> = heard.filter(|f| f.contains("spawn")).collect();
+        assert_eq!(heard, [crate::sounds::ARRIVAL_SOUND; 2]);
+        // Unticked: nothing.
+        let mut off = Map::new();
+        off.insert("spawn_effect", Value::Bool(false));
+        assert_eq!(crate::entity_rows::spawn_effect(&off), None);
+        assert_eq!(
+            crate::entity_rows::spawn_effect(&Map::new()),
+            Some([255; 3])
+        );
     }
 
     #[test]

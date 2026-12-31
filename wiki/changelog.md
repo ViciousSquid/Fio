@@ -53,6 +53,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Monsters understand curves.** They see, walk and fly round a curve's own surface. Before, they took the whole box about it for solid, so a monster inside a curved room stood still. That goes for those that follow a navigation mesh too
 - **Rage**, a red power-up for Multiplayer: for 8 seconds three times the damage, and whoever has it screams until it is over. They glow red, and it goes together with Haste. Put a Prop called `Rage` in your map
 - **Blown to pieces.** In Multiplayer a hit that far exceeds what would have killed leaves no body: pieces fly, there is a lot of blood and the view shakes. Example: a rocket's direct hit
+- **Spawn effect**: whoever begins at a Player Start fades in while rings of light and fire rise round them. Its colour is chosen on the Player Start (white unless you do), and a tick turns it off. In Multiplayer it has the team's colour. The console's `arrive` plays it round anybody. Example: `arrive Goblin 255 125 8`
 - **Somebody can glow, have a voice or burst**: the console's `glow`, `voice` and `gib`. Example: `glow Goblin 255 31 26` makes the Goblin light up the room in red
 - **Sounds that loop can have a beginning and an end.** Mark the loop in a WAV with a sound editor. Fio plays the beginning once, repeats the middle, and plays the end when it stops. Example: an engine that starts, runs and dies away
 - The rocket launcher's icon is white

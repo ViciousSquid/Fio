@@ -5,6 +5,7 @@
 
 pub mod ai_debug;
 pub mod antialias;
+pub mod arrival;
 pub mod asset_browser;
 pub mod asset_import;
 pub mod asset_index;

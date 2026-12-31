@@ -131,6 +131,19 @@ pub const EDITOR_MODEL_PICTURE: &str = "assets/models/menu_stand_person.png";
 
 /// Whose a Player Start is (`team`): a side's name, or absent: anyone's.
 pub const START_TEAM: &str = "team";
+/// A PlayerStart's **Spawn effect**: whether light and fire rise round who
+/// begins here (absent: yes), and in what colour (`[r, g, b]` of 255; absent:
+/// white).
+pub const SPAWN_EFFECT: &str = "spawn_effect";
+pub const SPAWN_COLOUR: &str = "spawn_colour";
+
+/// The colour of a PlayerStart's spawn effect. None: it has none.
+pub fn spawn_effect(props: &Map) -> Option<[u8; 3]> {
+    let on = props.get(SPAWN_EFFECT).is_none_or(Value::truthy);
+    let colour = props.get(SPAWN_COLOUR);
+    let colour = colour.and_then(crate::entity_table::glow_of);
+    on.then(|| colour.map_or([255; 3], |c| c.map(|v| (v * 255.0).round() as u8)))
+}
 
 /// The person on a Player Start's stand, in its side's colour. (The sides are
 /// shown as Orange and Avocado; maps say `red` and `blue`.)

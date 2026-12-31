@@ -190,6 +190,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `trail` | | `<who> [on\|off]` | See [trail](#firing-trail-and-above). |
 | `above` | | `<who> [picture] [\| picture]` | See [above](#firing-trail-and-above). |
 | `glow` | | `<who> [red green blue]` | See [glow](#firing-trail-and-above). |
+| `arrive` | | `<who or place> [red green blue]` | See [arrive](#firing-trail-and-above). |
 | `overlay` | | `<who> [red green blue]` | See [overlay](#firing-trail-and-above). |
 | `voice` | | `<who> [sound]` | See [voice](#firing-trail-and-above). |
 | `gib` | | `<who> [by <whom>]` | See [gib](#gib). |
@@ -283,6 +284,7 @@ Flag.OnCollected   → Cmd.RunCommand   (parameter: "sound flag.wav Base")
 | `above <who> [picture]` | `above !player assets/sprites/health.png` | A picture over their head. Without a picture: nothing |
 
 | `glow <who> [red green blue]` | `glow !player 255 31 26` | They give off light in that colour, 0 to 255 each. Without a colour: no more. A pickup shines too, if you give it the property `glow` with three such numbers; its light is out while it is away |
+| `arrive <who> [red green blue]` | `arrive Goblin 255 125 8` | The spawn effect: for 2.3 seconds rings of light, fire and stones rise round them from the floor and light up what is near, while they fade in. Without a colour it is white. `x y z` works as well, for the light and fire alone. A Player Start plays it by itself |
 | `overlay <who> [red green blue]` | `overlay !player 255 72 20` | Something in that colour writhes round the edges of their screen, and the middle stays clear. It comes in 1 second. Without a colour it goes in 2. Give it to a monster, and whoever spectates it sees it |
 | `voice <who> [sound]` | `voice Goblin engine-room.wav` | A sound goes along with them, over and over. Without a sound it comes to its end. Save games do not keep it |
 
