@@ -389181,16 +389181,16 @@
   {
    "type": "playerstart",
    "pos": [
-    -624.0,
-    356.0,
-    -448.0
+    -424.0,
+    100.0,
+    1824.0
    ],
    "properties": {
     "type": "playerstart",
     "name": "Start 2",
     "id": "adf2ffa5-601c-5ef4-be0a-0a3055240c95",
     "io_enabled": true,
-    "angle": 270.0,
+    "angle": 55.6,
     "primary": false,
     "creation_index": 1,
     "starting_weapon": "gun1"
@@ -389352,16 +389352,16 @@
   {
    "type": "playerstart",
    "pos": [
-    288.0,
-    100.0,
-    -608.0
+    -176.0,
+    228.0,
+    -1136.0
    ],
    "properties": {
     "type": "playerstart",
     "name": "Start 11",
     "id": "fee8ff18-e5d6-5e87-a8ea-8e6049a69b27",
     "io_enabled": true,
-    "angle": 354.9,
+    "angle": 180.0,
     "primary": false,
     "creation_index": 10,
     "starting_weapon": "gun1"
