@@ -271,7 +271,8 @@ impl MonsterAi {
             n.retain(|n| !self.crossed(who.monster, foot.at, at(n.1)));
             n
         };
-        let (ends, starts) = (near(end, true), near(foot, false));
+        let (ends, mut starts) = (near(end, true), near(foot, false));
+        f.untried(&graph, &mut starts, nav.tick, foot.at);
         let mut ways = Search::new(&graph, &ends);
         let mut work = 40_000;
         let first = ways.first(&graph, keys, &starts, &mut work)??;

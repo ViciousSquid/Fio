@@ -108,3 +108,41 @@ fn it_goes_another_way_round_what_it_cannot_lift() {
     let (p, _, _) = goes(&corridor(), &drums(&ACROSS, 900.0), "", 40.0);
     assert!(!there(p), "{p:?}");
 }
+
+/// Close under a ledge, with drums it goes round in mind: its own way past
+/// those leaves alone the node on top, which it was held on its way to.
+#[test]
+fn its_own_way_does_not_try_for_the_same_node_for_ever() {
+    let ledge = brush("ledge", [1300.0, 0.0, -600.0], [1900.0, 160.0, 60.0]);
+    let walls = [corridor(), vec![ledge]].concat().join(",");
+    let start = r#"{"type":"playerstart","pos":[-2900,40,2900],"properties":{"id":"Start","name":"Start","primary":true,"angle":0}}"#;
+    let walker = r#"{"type":"monster","pos":[-300.0,96.0,0.0],"properties":{"id":"m","name":"m","monster_type":"human","sprite_width":128,"sprite_height":192,"health":100,"damage":0,"wake_on_sight":false,"non_hostile":true,"moves_props":true,"walk_to":"900 0 0"}}"#;
+    let things = [vec![start.to_string(), walker.to_string()], drums(&ACROSS, 900.0)].concat().join(",");
+    let text = format!(r#"{{"version":5,"mass_unit":"kg","brushes":[{walls}],"things":[{things}]}}"#);
+    let mut w = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
+    let mut s = PlaySession::start_in(&mut w, Path::new(ROOT)).unwrap();
+    s.players.vitals.god_mode = true;
+    let (mut nav, mut ids) = (Navigation::default(), SeqUuids::default());
+    let m = &mut nav.meshes[0];
+    let at = [[1810.0, 160.0, -60.0], [1770.0, 0.0, 190.0], [2800.0, 0.0, 600.0]];
+    let n = at.map(|p| m.add_node(p, &mut ids));
+    for a in [0, 1] {
+        let id = m.add_link(&n[a], &n[2], &mut ids).unwrap();
+        m.link_mut(&id).unwrap().kind = LinkKind::Walk;
+    }
+    s.set_navigation(&w, Some(Arc::new(nav)));
+    let mut run = |s: &mut PlaySession, w: &mut World, seconds: usize| {
+        for _ in 0..seconds * 60 {
+            s.step(w, &TickInput::default());
+            s.step_monster_ai(w);
+        }
+        let row = (0..w.things.len()).find(|&r| &*w.things.ids[r] == "m").unwrap();
+        (w.things.handle(row), w.things.pos[row].to_array())
+    };
+    let (walker, p) = run(&mut s, &mut w, 8);
+    assert!(p[0] < 0.0, "it stands before the drums: {p:?}");
+    w.set_thing_property(walker, "walk_to", fio_json::Value::from("2800 0 600"));
+    s.write_log_mut().set_thing_pos(&mut w, walker, fio_math::DVec3::new(1906.0, 96.0, 0.0), false);
+    let (_, p) = run(&mut s, &mut w, 20);
+    assert!((p[0] - 2800.0).hypot(p[2] - 600.0) < 60.0, "{p:?}");
+}
