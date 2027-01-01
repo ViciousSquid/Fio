@@ -1,4 +1,6 @@
 # one request: one.sh its-folder
+# (not begun while less than 5 GB of memory is unused, for two minutes at most: a full memory makes the whole Mac stutter)
+for i in $(seq 24); do u=$(top -l 1 -n 0 | sed -n 's/^PhysMem.*, \([0-9]*\)M unused.*/\1/p'); [ -n "$u" ] && [ "$u" -lt 5000 ] || break; sleep 5; done
 d=$1; n=$(basename "$d"); . "$d/how"; p="$RUNNER_TEMP/$n.ppm"; o="$OUTDIR/$n"; rm -f "$p"; mkfifo "$p"; a=$(date +%s)
 case $kind in
   film) "$RUNNER_TEMP/encode" "$o.mp4" "$fps" < "$p" > "$o.made" & ;;
