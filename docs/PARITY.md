@@ -20,7 +20,7 @@ proves it. Line counts are the Python source (tests and tools excluded).
 * **Out of scope:** the standalone player, Python plugins, and multiplayer
   (2026-12-15). Their rows stay below, marked out of scope. Packages and
   export were too, until the owner asked for every remaining feature.
-* **Version:** Rust Fio says its own (`version.txt`, 4.0.0.26).
+* **Version:** Rust Fio says its own (`version.txt`, 4.0.1.0).
 * **Priorities:** the asset browser, weapons and the HUD, audio, and
   finishing the renderers (both of them).
 * **The oracle was the Python build, with Debug Tables.** Python's Debug >
