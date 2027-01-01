@@ -322,6 +322,10 @@ fn near(a: &App, wanted: impl Fn(&fio_world::store::ThingStore, usize) -> bool) 
 /// Whether anything is still being read. The pictures are not waited for with
 /// no renderer: it is what takes them up.
 fn coming(a: &App) -> bool {
+    // (A screen's colour, measured in the background, has its light made anew.)
+    if a.scene.aux_lights.measuring() {
+        return true;
+    }
     if a.gfx.is_some() {
         return a.scene.arriving();
     }
