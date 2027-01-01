@@ -425,6 +425,7 @@ fn walk(s: &mut PlaySession, t: u64) -> Held {
         jump: t % 130 > 122,
         crouch: t % 900 > 840,
         sprint: t % 260 > 200,
+        attack: false,
     }
 }
 
