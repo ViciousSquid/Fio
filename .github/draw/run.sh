@@ -3,9 +3,10 @@ export RAYON_NUM_THREADS=3
 export OUTDIR=$1 J=$PWD/.github/draw/job CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 HOME="$RUNNER_TEMP/home" FIO_NO_AUDIO=1
 k=$RUNNER_WORKSPACE/rust/film-$(shasum "$J/code.tgz" | cut -c1-12); export APP=$k/fio-app
 if [ ! -x "$APP" ]; then
-  tar -xzf "$J/code.tgz" && taskpolicy -c utility cargo build --release -j 6 -p fio-app > "$OUTDIR/build.txt" 2>&1 || { grep -E "^error" -A12 "$OUTDIR/build.txt" | head -80; exit 1; }
+  tar -xzmf "$J/code.tgz" && taskpolicy -c utility cargo build --release -j 6 -p fio-app > "$OUTDIR/build.txt" 2>&1 || { grep -E "^error" -A12 "$OUTDIR/build.txt" | head -80; exit 1; }
   rm -rf "$RUNNER_WORKSPACE"/rust/film-*; mkdir -p "$k"; cp "$CARGO_TARGET_DIR/release/fio-app" "$APP"
 fi
+for v in $(cat "$J"/r/*/args | grep -oE '^FIO_FLY_[A-Z]+' | sort -u); do grep -aq "$v" "$APP" || { echo "the program does not know $v"; rm -rf "$k"; exit 1; }; done
 cp "$J/settings.ini" settings.ini    # all blood, no FPS mark, as in our own films
 swiftc -O "$J/encode.swift" -o "$RUNNER_TEMP/encode" && python3 "$J/maps.py" || exit 1
 echo "ready after $SECONDS s"; df -h . | tail -1
