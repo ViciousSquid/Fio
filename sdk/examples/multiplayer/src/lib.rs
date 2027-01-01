@@ -75,10 +75,10 @@ const MINUTE: u32 = 3600;
 /// on foot, in the air and with a weapon.
 const HASTE: u32 = 10;
 const HASTENS: f64 = 2.0;
-/// A bot's walk, as a share of its run; and once in so many seconds of only
-/// looking about it begins one.
-const STROLLS: f64 = 0.65;
-const STROLL_ONCE_IN: f64 = 12.0;
+/// Times a monster's usual speed (90 units a second) a bot is as fast as a
+/// player, who runs at 300: every bot, always. Nor does any do more damage,
+/// or less: how good it is, is how it aims, reacts and thinks.
+const RUNS: f64 = 300.0 / 90.0;
 /// Its picture, which the HUD shows as it does a key, and its numbers.
 const HASTE_ICON: &str = "assets/sprites/multiplayer/haste.png";
 /// It sounds from whoever takes it and goes along with them: once, for its
@@ -508,8 +508,6 @@ struct Fighter {
     /// in its inventory in so many ticks. (The console brings it back, some
     /// time after it is asked.)
     bare: u32,
-    /// Seconds for which it walks: with nobody about, one need not run.
-    stroll: u32,
 }
 
 /// A supply of the map.
@@ -1262,6 +1260,7 @@ impl Multiplayer {
         // The better, the more often by a rocket up to a ledge.
         let jumps = f.skill.rocket_jumps();
         fio.set_property(f.who, "rocket_jumps", jumps);
+        fio.set_property(f.who, "jumps", f.skill.jumps());
         let easy = self.settings.skill == Skill::Easy;
         let every = f.skill.shoots_every() / if easy { HANDICAP } else { 1.0 };
         fio.set_property(f.who, "shoots_every", &format!("{every:.2}"));
@@ -1397,27 +1396,6 @@ impl Multiplayer {
         self.show(fio, MENU, true);
     }
 
-    /// Each second: a bot that only looks about for somebody may walk a
-    /// while; with anything to do it runs.
-    fn strolls(&mut self, fio: &Fio) {
-        for i in 0..self.fighters.len() {
-            let f = &mut self.fighters[i];
-            if !f.bot || !f.here() {
-                continue;
-            }
-            let idle = matches!(f.wants, Want::Prowl(_)) && f.haste.max(f.rage) == 0;
-            let was = f.stroll > 0;
-            f.stroll = match f.stroll {
-                _ if !idle => 0,
-                0 if fio.random() * STROLL_ONCE_IN < 1.0 => 2 + (fio.random() * 4.0) as u32,
-                left => left.saturating_sub(1),
-            };
-            if was != (f.stroll > 0) {
-                self.pace(fio, i);
-            }
-        }
-    }
-
     /// Who spectates may look through the eyes of these.
     fn show_whom(&self, fio: &Fio) {
         if !self.watching {
@@ -1433,11 +1411,10 @@ impl Multiplayer {
         let f = &self.fighters[i];
         let times = if f.haste > 0 { HASTENS } else { 1.0 };
         let own = match f.bot {
-            true if f.stroll > 0 => f.skill.speed() * STROLLS,
-            true => f.skill.speed() * f.mind.pace(&self.arena),
+            true => RUNS,
             false => 1.0,
         };
-        fio.command(&format!("speed {} {:.3}", f.id, own * times));
+        fio.command(&format!("speed {} {:.5}", f.id, own * times));
         fio.command(&format!("firing {} {times:.3}", f.id));
     }
 
@@ -3256,6 +3233,8 @@ impl Multiplayer {
             At::Down(..) => (Task::Take, search(theirs.home)),
         };
         match own.at {
+            // (Home with it while their own is gone, it goes about there.)
+            _ if theirs.at == At::With(i) && own.at != At::Home => (Task::Carry, watch(own.home)),
             _ if theirs.at == At::With(i) => (Task::Carry, floor(own.home)),
             At::Down(at, _) if lies(at, "own") => (Task::Recover, floor(at)),
             At::Down(..) if f.guard => (Task::Chase, search(theirs.home)),
@@ -3266,16 +3245,16 @@ impl Multiplayer {
         }
     }
 
-    /// Guard `i` does not stand about: a look round where it is, and on to the
-    /// next place of its round.
+    /// Guard `i`, or who waits at home with the others' flag, does not stand
+    /// about: a look round where it is, and on to the next place of its round.
     fn goes_round(&mut self, fio: &Fio, i: usize) {
         let f = &self.fighters[i];
-        if !f.guard {
-            return;
-        }
         let (now, (place, until)) = (self.ticks, f.round);
         let (task, at) = self.task(fio, i);
-        let there = task == Task::Guard && apart(at, f.floor()) < POST;
+        if !f.guard && task != Task::Carry {
+            return;
+        }
+        let there = matches!(task, Task::Guard | Task::Carry) && apart(at, f.floor()) < POST;
         self.fighters[i].round = match () {
             _ if now >= until => (place.wrapping_add(1), now + ROUND),
             _ if there => (place, until.min(now + LOOKS)),
@@ -4120,7 +4099,6 @@ impl Game for Multiplayer {
             }
         }
         if self.ticks % TICKS as u32 == 0 {
-            self.strolls(fio);
             self.join(fio);
             self.put_away(fio);
             if self.phase != Phase::Waiting {
@@ -4323,11 +4301,9 @@ impl Game for Multiplayer {
             _ if flies => "Projectile",
             _ => "Pistol",
         };
-        let bot = attacker.map(|a| &self.fighters[a]).filter(|a| a.bot);
-        let does = hit.damage * bot.map_or(1.0, |a| a.skill.damage());
         // (Of one's own rocket nobody rages at oneself.)
         let raging = attacker.is_some_and(|a| a != v && self.fighters[a].rage > 0);
-        let does = does * if raging { f64::from(brain::RAGE) } else { 1.0 };
+        let does = hit.damage * if raging { f64::from(brain::RAGE) } else { 1.0 };
         // (Somebody who rages leaves no body of anybody they give too much.)
         let more = does - hit.health;
         self.fighters[v].cries = self.fighters[v].bot && does > 0.0 && more < 0.0;

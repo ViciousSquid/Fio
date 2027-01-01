@@ -2182,11 +2182,14 @@ fn rage_is_three_times_the_damage_for_eight_seconds() {
         (icon, voice.is_some(), p.glow.is_some(), !p.above.is_empty())
     };
     let hurt = |a: &mut App, by: f64| {
+        // (Where there is no health to run into.)
+        go(a, &name, [600.0, 96.0, -300.0]);
         command(a, &format!("setprop {name} health 100"));
         command(a, &format!("hurt {name} {by} by !player"));
         run(a, 2);
         property(a, &name, "health").and_then(|v| v.as_f64())
     };
+    notarget(&mut a);
     run(&mut a, 4 * SECOND);
     assert_eq!(raging(&a), (false, false, false, false));
     let shines = property(&a, "Rage", "glow");
@@ -2687,6 +2690,12 @@ fn begin_with_one_bot(mut a: App) -> (App, String) {
     (a, name)
 }
 
+/// No bot sees the players, or they do again (it toggles): who stands about
+/// is soon dead else.
+fn notarget(a: &mut App) {
+    command(a, "notarget");
+}
+
 /// The bot stands where it is and looks that way (0: to +z).
 fn looks(a: &mut App, name: &str, angle: f64) {
     let ObjectRef::Thing(h) = named(a, name) else {
@@ -2769,6 +2778,7 @@ fn a_bot_carries_what_it_knows() {
     let _one = one_package();
     let dir = folder("multiplayer-carries");
     let (mut a, name) = one_bot(&dir);
+    notarget(&mut a);
     command(&mut a, &format!("fire {name} GiveItem aggro You 4"));
     command(
         &mut a,
@@ -2801,6 +2811,7 @@ fn a_bot_carries_what_it_knows() {
         "{has:?}"
     );
     // It has paid them back once. (Not each of its shots meets.)
+    notarget(&mut a);
     kill_you(&mut a, &name);
     assert_eq!(minds(&mut a)[&name]["aggro You"], 4);
     command(&mut a, &format!("fire {name} TakeItem aggro You 4"));
@@ -3313,7 +3324,10 @@ fn everybody_runs() {
     speeds.sort_by(f64::total_cmp);
     let (half, top) = (speeds[speeds.len() / 2], speeds[speeds.len() * 9 / 10]);
     println!("bots: half over {half:.0}, a tenth over {top:.0} units a second");
-    assert!(half > 200.0 && top > 250.0, "{half} {top}");
+    // (As fast as the player, whoever they are. In half a second one turns,
+    // too, and who is hit is thrown.)
+    assert!(half > 150.0, "{half} {top}");
+    assert!((285.0..306.0).contains(&top), "{half} {top}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -3727,6 +3741,7 @@ fn each_at_their_own_machine_reads_their_own_part() {
     press(&mut a, "Play");
     run(&mut a, 5 * SECOND);
     assert_eq!(seen(&mut a, 0, "Menu", "Host"), None);
+    notarget(&mut a);
 
     // Tab is for who holds it, and each finds their own line marked.
     assert_eq!(seen(&mut a, 1, "Board", "names"), None);

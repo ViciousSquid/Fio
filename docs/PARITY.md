@@ -1600,6 +1600,9 @@ plays as before.
 * **Straying** (`fio-ai/src/nav/stray.rs`; a monster's `strays`, 0 to 100, 0 by default): now and then it goes a stretch of its own over
   floor it can walk, and then looks for its way again. Drawn with `fio-dice` from its UUID and the tick: the same with any number of threads.
   A monster without it goes bit for bit as before.
+* **Jumping** (`fio-ai/src/jump.rs`; a monster's `jumps`, 0 to 100 percent, 0 by default; 15, 40 and 65 for Multiplayer's bots): a walker
+  hops with a player's `JUMP_STRENGTH`, as fast as it runs, the way it is going. Every 48 ticks in a fight, seldomer on its way, and, whatever
+  the percentage, when it gets nowhere, then also aside. The whole jump is tried out first. From its slot and the tick; saves have it.
 * **Other ways than the shortest** (`fio-nav/src/apart.rs`, `fio-ai/src/nav/detours.rs`; a monster's `detours`, 0 to 100 percent, 0 by default,
   50 for Multiplayer's bots): on a trip of 1,500 units or more it draws one of at most four ways that are no more than so much longer than the
   shortest and lead for 40 % or more through ground 400 units from the others, each as often as the third power of how short it is. It

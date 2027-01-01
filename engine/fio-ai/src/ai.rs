@@ -523,6 +523,7 @@ impl MonsterAi {
             self.after_list = None;
         }
         self.alerts_tick(cx, delta);
+        self.jump_tick(cx, delta);
         if !self.knockback.is_empty() {
             self.apply_knockback(cx, delta);
         }
@@ -3048,7 +3049,7 @@ impl MonsterAi {
     }
 
     /// [`Self::falls_into_harm`] for `thing`.
-    fn steps_into_harm(&self, cx: &Cx, thing: Handle, from: Vec3, to: Vec3) -> bool {
+    pub(crate) fn steps_into_harm(&self, cx: &Cx, thing: Handle, from: Vec3, to: Vec3) -> bool {
         if self.harmful.is_empty() || self.fact(cx.world, thing).flying {
             return false;
         }

@@ -132,11 +132,10 @@ Bots play by the same rules: the same health, weapons, damage, bite, pickups and
 
 | | Easy | Normal | Hard |
 | :--- | :--- | :--- | :--- |
-| Damage they do | 60 % | 100 % | 140 % |
 | Shots that hit, once they have practised | 80 % | 92 % | 100 % |
-| Speed, where yours is 300 | 243 | 306 | 342 |
 | Rocket jumps they take | None | 40 % | 80 % |
+| Jumps in a fight | Few | Some | Many |
 | Shots a second with the pistol or the mouth | 2 | 4 | 6 |
 
 - **They click as fast as a quick person**, and never quite the same twice. A shotgun or a rocket launcher takes them 0.4 seconds from shot to shot, as it does you.
-- **They are up to 15 % slower** in an arena they do not know yet.
+- **They run as fast as you**, 300 units a second, and do the same damage, whatever their skill.

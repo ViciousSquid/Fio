@@ -173,6 +173,9 @@ pub struct MonsterState {
     pub aim_vel: [f64; 3],
     pub in_sight: bool,
     pub vel_y: f64,
+    /// Of one that jumps ([`crate::jump`]): which way, and where it was a
+    /// step ago.
+    pub hop: Option<[[f64; 3]; 2]>,
     /// `gravity_vel`: a saved game's velocity in a gravity volume, taken
     /// up as the monster comes under the volume's gravity again.
     pub gravity_vel: Option<[f64; 3]>,
@@ -234,6 +237,7 @@ impl MonsterState {
             aim_vel: [0.0; 3],
             in_sight: false,
             vel_y: 0.0,
+            hop: None,
             gravity_vel: None,
             home: None,
             home_angle: 0.0,

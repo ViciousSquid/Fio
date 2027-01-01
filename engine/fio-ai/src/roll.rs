@@ -97,6 +97,8 @@ pub(crate) struct Fact {
     pub detours: u8,
     /// How often it takes a rocket up to a ledge, 0 to 100 ([`crate::leap`]).
     pub rocket_jumps: u8,
+    /// How often it jumps, 0 to 100 ([`crate::jump`]).
+    pub jumps: u8,
     /// It takes out of its way what it walks into, or goes round it.
     pub moves_props: bool,
     /// It has lifts come and go.
@@ -197,6 +199,7 @@ impl Fact {
             strays: 0,
             detours: 0,
             rocket_jumps: 0,
+            jumps: 0,
             moves_props: false,
             calls: false,
             careful: false,
@@ -264,6 +267,7 @@ impl Fact {
                 "hunts" => f.hunts = v.truthy(),
                 "keeps_off" => f.keeps_off = told(v).map_or(0.0, |n| n.clamp(0.0, 1000.0)),
                 "rocket_jumps" => f.rocket_jumps = whole(v, 0).clamp(0, 100) as u8,
+                "jumps" => f.jumps = whole(v, 0).clamp(0, 100) as u8,
                 "moves_props" => f.moves_props = v.truthy(),
                 "careful_fire" => f.careful = v.truthy(),
                 "uses_weapons" => f.uses_weapons = v.truthy(),

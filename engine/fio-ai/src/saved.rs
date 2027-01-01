@@ -172,6 +172,10 @@ impl MonsterState {
         }
         m.insert("in_sight", Value::Bool(self.in_sight));
         m.insert("vel_y", Value::Float(self.vel_y));
+        if let Some([way, at]) = self.hop {
+            m.insert("hop", floats(way));
+            m.insert("hop_at", floats(at));
+        }
         if let Some(home) = self.home {
             m.insert("home", floats(home));
             m.insert("home_angle", Value::Float(self.home_angle));
@@ -265,6 +269,9 @@ impl MonsterState {
             bite_timer: number(m, "bite_timer").unwrap_or(0.0),
             in_sight: flag(m, "in_sight"),
             vel_y: number(m, "vel_y").unwrap_or(0.0),
+            hop: point(m, "hop")
+                .zip(point(m, "hop_at"))
+                .map(|(way, at)| [way, at]),
             gravity_vel: point(m, "gravity_vel"),
             home: point(m, "home"),
             home_angle: number(m, "home_angle").unwrap_or(0.0),

@@ -77,21 +77,21 @@ choice!(
 );
 
 impl Skill {
-    /// Times a monster's usual speed (90 units a second): they run, as a
-    /// player does with Shift held (300).
-    pub fn speed(self) -> f64 {
-        match self {
-            Skill::Easy => 2.7,
-            Skill::Hard => 3.8,
-            _ => 3.4,
-        }
-    }
-
     /// How often it takes a rocket up to a ledge, in percent.
     pub fn rocket_jumps(self) -> &'static str {
         match self {
             Skill::Easy => "0",
             Skill::Hard => "80",
+            _ => "40",
+        }
+    }
+
+    /// How often it jumps, in percent: in a fight, and a little on its way.
+    /// (Stuck, they all do.)
+    pub fn jumps(self) -> &'static str {
+        match self {
+            Skill::Easy => "15",
+            Skill::Hard => "65",
             _ => "40",
         }
     }
@@ -112,15 +112,6 @@ impl Skill {
             Skill::Easy => 0.8,
             Skill::Hard => 1.0,
             _ => 0.92,
-        }
-    }
-
-    /// Times the damage its weapon does.
-    pub fn damage(self) -> f64 {
-        match self {
-            Skill::Easy => 0.6,
-            Skill::Hard => 1.4,
-            _ => 1.0,
         }
     }
 

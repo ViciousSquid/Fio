@@ -102,11 +102,6 @@ impl Mind {
         (54.0 - 39.0 * self.experience() + 12.0 * (1.0 - self.familiar(arena))) as u32
     }
 
-    /// Times its speed: it hesitates where it does not know its way.
-    pub fn pace(&self, arena: &str) -> f64 {
-        0.85 + 0.15 * f64::from(self.familiar(arena))
-    }
-
     /// How much it wanders off the navigation's routes, in percent. Everybody
     /// does, mostly: the routes are for who is lost or stuck. Who is new to
     /// an arena, or has only just found a way, does so all the time.
@@ -344,7 +339,7 @@ mod tests {
             let (new, old) = (&w[0], &w[1]);
             assert!(old.aim(Skill::Normal) > new.aim(Skill::Normal));
             assert!(old.reacts("a") < new.reacts("a"));
-            assert!(old.pace("a") > new.pace("a") && old.strays("a") < new.strays("a"));
+            assert!(old.strays("a") < new.strays("a"));
         }
         // The first hours are worth the most, and nobody passes their skill.
         let [new, hour, .., master] = &all;
@@ -352,7 +347,7 @@ mod tests {
         assert!(b - a > (c - b) * 0.9 && c <= Skill::Hard.aim());
         assert!(master.aim(Skill::Easy) < hour.aim(Skill::Hard));
         // The best is a newcomer again in an arena it has never seen.
-        assert!(master.pace("b") == new.pace("b") && master.strays("b") == 100);
+        assert!(master.strays("b") == 100);
         assert!(master.reacts("b") > master.reacts("a"));
     }
 

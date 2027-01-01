@@ -145,7 +145,7 @@ It is kept as **items in the bot's inventory**. So your wires can use it as they
 | Item | How many | What it changes |
 | :--- | :--- | :--- |
 | `experience` | Minutes played, in any arena | It aims better and reacts faster |
-| `visited DM_Retro` | Matches begun in that arena | It knows its way: a little faster, less lost |
+| `visited DM_Retro` | Matches begun in that arena | It knows its way: less lost |
 | `knowledge DM_Retro` | Minutes played there | The same |
 | `knows Health West` | How often it came across that pickup | It can go and fetch it. From 3 on it knows when it will be back. It does not wait beside health that was taken: it goes on, and comes back when that is there again |
 | `won near ...`, `lost near ...` | How its fights went at that place | It goes more to places where it wins |
@@ -166,7 +166,7 @@ As with a player: quickly at first, then ever more slowly.
 | 10 hours | 96 % | 0.3 seconds |
 | 100 hours | nearly 100 % | 0.25 seconds |
 
-An arena it has never seen holds back even a good one: it reacts a fifth of a second later, walks slower and strays more, until it knows the place.
+An arena it has never seen holds back even a good one: it reacts a fifth of a second later and strays more, until it knows the place.
 
 ### Busy places
 
@@ -191,12 +191,11 @@ Fio counts each trip along each link of the navigation, by bots and players alik
 | **Normal** (the start) | Each has its own, from the map: some easy, some normal, some hard |
 | **Hard** | All of them are hard |
 
-A bot's skill is the most it can get to; practice brings it there.
+A bot's skill is the most it can get to; practice brings it there. It changes how well a bot plays, never what it is: each does the same damage as you with the same weapon, and runs as fast as you.
 
 | | Easy | Normal | Hard |
 | :--- | :--- | :--- | :--- |
 | Hits at most | 80 % | 92 % | 100 % |
-| Its shots do | 60 % | 100 % | 140 % |
 | Seconds from shot to shot, pistol or mouth | 0.3 | 0.2 | 0.15 |
 | Begins to mind being hurt at | 83 health | 68 health | 48 health |
 

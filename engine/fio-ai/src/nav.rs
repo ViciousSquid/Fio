@@ -82,6 +82,8 @@ const ENOUGH: usize = 5;
 const NEAR: f64 = 256.0;
 /// How often a flyer's goal is raised by 16 to get it out of the floor.
 const RAISED: u8 = 4;
+/// So long without getting on, and it tries a jump ([`crate::jump`]).
+const HELD_BEFORE_A_JUMP: f64 = 0.4;
 /// It is stuck when it has not got this far in so many seconds.
 const STUCK_REACH: f64 = 24.0;
 const STUCK_SECONDS: f64 = 3.0;
@@ -1253,6 +1255,12 @@ impl MonsterAi {
             up: 0,
         };
         room.free(self, cx, at, wide)
+    }
+
+    /// It has not got on for a while, on a way that it walks.
+    pub(crate) fn nav_holds(&self, monster: Handle) -> bool {
+        let f = self.nav.as_ref().and_then(|n| n.follows.get(&monster));
+        f.is_some_and(|f| f.held > HELD_BEFORE_A_JUMP)
     }
 
     /// It went through a portal pair.

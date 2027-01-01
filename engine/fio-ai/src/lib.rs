@@ -16,6 +16,7 @@ pub mod facing;
 pub mod gravity;
 pub mod host;
 pub mod inventory;
+pub mod jump;
 pub mod leap;
 pub mod mindful;
 pub mod nav;
