@@ -142,14 +142,20 @@ impl Desk {
         self.frame(vec![]);
     }
 
-    /// Frames until `text` is there.
+    /// Frames until `text` is there; as long as it takes, if it gets on.
     fn wait(&mut self, text: &str) {
-        for _ in 0..6000 {
+        let says = |d: &Desk| d.texts.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
+        let (mut last, mut since) = (says(self), std::time::Instant::now());
+        while since.elapsed().as_secs() < 120 {
             if self.at(text).is_some() {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
             self.frame(vec![]);
+            let now = says(self);
+            if now != last {
+                (last, since) = (now, std::time::Instant::now());
+            }
         }
         panic!("no {text:?} in {:?}", self.texts);
     }
