@@ -668,6 +668,28 @@ impl Pictures {
     }
 }
 
+impl Pictures {
+    /// `path`'s picture `high` or less, for one that is turned and moves.
+    fn soft(
+        &mut self,
+        ctx: &egui::Context,
+        root: &std::path::Path,
+        path: &str,
+        high: usize,
+    ) -> Option<TextureHandle> {
+        let [w, h] = self.size(root, path)?;
+        let high = high.clamp(1, h.max(1));
+        let key = (format!("{path} soft"), (w * high / h.max(1)).max(1), high);
+        if let Some(t) = self.scaled.get(&key) {
+            return Some(t.clone());
+        }
+        let img = scale_smooth(self.source(root, path)?, key.1, key.2);
+        let t = ctx.load_texture(format!("hud:{}", key.0), img, egui::TextureOptions::LINEAR);
+        self.scaled.insert(key, t.clone());
+        Some(t)
+    }
+}
+
 /// The connection is stuck: four bars, struck through, below where the FPS
 /// are.
 fn draw_stuck(painter: &Painter, rect: Rect) {
@@ -706,6 +728,13 @@ struct ItemLook {
     /// `(fires, ammo_per_shot)` of a weapon.
     weapon: Option<(bool, i64)>,
     muzzle_flash: String,
+}
+
+impl ItemLook {
+    /// A cigarette: what it does is be smoked (`smoking.rs`).
+    fn smokes(&self) -> bool {
+        self.hud_sprite == crate::smoking::PICTURE && self.weapon.is_some_and(|w| !w.0)
+    }
 }
 
 /// The console pick's label over the paused Play view.
@@ -779,6 +808,7 @@ pub(crate) struct PlayHud {
     /// Damage marks: where, and when the HUD first saw them.
     marks: Vec<([f64; 3], f64)>,
     timer: TimerFade,
+    pub(crate) smoking: crate::smoking::Smoking,
     pictures: Pictures,
     pub(crate) messages: Messages,
     pub(crate) cards: crate::achievements::Cards,
@@ -814,6 +844,7 @@ impl Default for PlayHud {
             hits_seen: 0,
             marks: Vec::new(),
             timer: TimerFade::default(),
+            smoking: Default::default(),
             pictures: Pictures::default(),
             messages: Messages::default(),
             cards: Default::default(),
@@ -971,6 +1002,7 @@ impl PlayHud {
             || self.cards.busy()
             || self.state.timer.is_some()
             || self.look.show_fps
+            || self.item(self.state.active).is_some_and(ItemLook::smokes)
     }
 
     /// `set_hud_style(style, font)`: false when refused.
@@ -1302,7 +1334,20 @@ impl PlayHud {
                             };
                             let y = (h as i64 - sh) as f32 + (drop * sh as f64).round() as f32;
                             let size = vec2(sw as f32, sh as f32);
-                            draw_texture(&painter, &tex, o + vec2(x, y), size);
+                            let smokes = item.smokes() && drop <= 0.0;
+                            if smokes {
+                                let pictures = &mut self.pictures;
+                                self.smoking.draw(
+                                    &painter,
+                                    rect,
+                                    now,
+                                    (&tex, Rect::from_min_size(o + vec2(x, y), size)),
+                                    |high| pictures.soft(&ctx, root, &item.hud_sprite, high),
+                                );
+                            } else {
+                                draw_texture(&painter, &tex, o + vec2(x, y), size);
+                                self.smoking.rest();
+                            }
                             if self.flash_frames > 0 && !item.muzzle_flash.is_empty() {
                                 if let Some(flash) = self.pictures.at(
                                     &ctx,
@@ -1381,7 +1426,8 @@ impl PlayHud {
 
         // The crosshair (a 4 px black cross under a 2 px green one, square
         // caps, as QPen draws them).
-        if let (true, Some((cx, cy))) = (self.aims(), cross) {
+        // (None behind a cigarette held up.)
+        if let (true, Some((cx, cy))) = (self.aims() && self.smoking.aims() > 0.5, cross) {
             let (cx, cy) = (cx.floor(), cy.floor());
             for (half, len, colour) in [
                 (2.0, 12.0, Color32::BLACK),

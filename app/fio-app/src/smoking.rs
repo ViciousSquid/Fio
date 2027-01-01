@@ -1,0 +1,505 @@
+//! Smoking (Rust only; owner, 2027-01-01): the cigarette does nothing as a
+//! weapon, so whoever holds the attack button with it in hand takes a drag.
+//! The hand comes up to the middle of the view and nearer the eyes, the
+//! filter tipped towards the mouth, which is under the view; the end glows
+//! for as long as one breathes in; then the hand goes down and the smoke
+//! comes out. A cigarette burns all the while, too: a thread of smoke rises
+//! from it. All of it is the HUD's alone: nobody is hurt, seen or heard by it.
+//!
+//! Lengths are in heights of the view, from its middle, y down.
+
+use std::collections::VecDeque;
+
+use egui::{pos2, vec2, Color32, Mesh, Painter, Pos2, Rect, TextureHandle, Vec2};
+
+/// The picture this is for, and where in it (from 0 to 1) the burning end and
+/// the end for the mouth are.
+pub(crate) const PICTURE: &str = "assets/sprites/custom1HUD.png";
+const TIP: Vec2 = vec2(0.311, 0.158);
+const FILTER: Vec2 = vec2(0.26, 0.568);
+/// Seconds the hand takes up and down.
+const RISES: f32 = 0.6;
+const LOWERS: f32 = 0.85;
+/// A click alone is a short drag; nobody's lungs take more than the long one.
+const SHORTEST: f32 = 0.7;
+const LONGEST: f32 = 3.5;
+/// Held up: how high the picture is, how far it is tipped and turned, in
+/// degrees, and where its burning end is.
+const SIZE: f32 = 0.82;
+const TIPPED: f32 = 38.0;
+const TURNED: f32 = 2.0;
+const HELD: Vec2 = vec2(0.0, 0.0);
+/// How far the eyes are from the picture, for what is nearer to be larger.
+const EYES: f32 = 1.5;
+/// The mouth.
+const MOUTH: Vec2 = vec2(0.02, 0.58);
+/// A clock that stood still, or was not looked at, so long goes on afresh.
+const GAP: f64 = 0.5;
+
+/// A bit of smoke: where, which way, how wide, how old and how long it lasts.
+#[derive(Clone, Copy, Debug)]
+struct Puff {
+    at: Vec2,
+    goes: Vec2,
+    wide: f32,
+    age: f32,
+    lasts: f32,
+    seed: f32,
+}
+
+#[derive(Default)]
+pub(crate) struct Smoking {
+    /// The attack button is down, and nothing else has a use for it.
+    pub(crate) wants: bool,
+    /// How far up the hand is, from 0 to 1 and not yet eased.
+    up: f32,
+    /// A click is a whole drag: until it has had its time.
+    drag: bool,
+    /// All they could was breathed in: no more until the button is let go.
+    full: bool,
+    /// Seconds breathed in, and those still to be breathed out.
+    lungs: f32,
+    out: f32,
+    glow: f32,
+    thread: VecDeque<Puff>,
+    breath: Vec<Puff>,
+    /// Bits of smoke due, and a number for each.
+    due: [f32; 2],
+    count: u32,
+    last: Option<f64>,
+    /// Where the burning end was.
+    tip: Option<Vec2>,
+    smoke: Option<TextureHandle>,
+}
+
+/// Slow at both ends.
+fn eased(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+fn mix(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+/// A number from 0 to 1 for each `n`.
+fn chance(n: u32) -> f32 {
+    let mut h = n.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995;
+    h = (h ^ (h >> 15)).wrapping_mul(0x85eb_ca6b);
+    h = (h ^ (h >> 13)).wrapping_mul(0xc2b2_ae35);
+    (h ^ (h >> 16)) as f32 / u32::MAX as f32
+}
+
+/// Air that turns: three waves that do not go together, from -1 to 1.
+fn stir(t: f32, seed: f32) -> f32 {
+    let wave = |k: f32, s: f32| (t * k + seed * s).sin();
+    wave(1.7, 6.1) * 0.5 + wave(3.9, 11.3) * 0.3 + wave(8.3, 17.9) * 0.2
+}
+
+impl Smoking {
+    /// Whether the hand is not where it is otherwise held.
+    pub(crate) fn lifted(&self) -> bool {
+        self.up > 0.0
+    }
+
+    /// How much of the crosshair there is: none behind the cigarette.
+    pub(crate) fn aims(&self) -> f32 {
+        1.0 - (self.up * 3.0).min(1.0)
+    }
+
+    /// Put away.
+    pub(crate) fn rest(&mut self) {
+        *self = Smoking {
+            wants: self.wants,
+            smoke: self.smoke.take(),
+            ..Default::default()
+        };
+    }
+
+    /// The picture's place and how it is held, this far up; `rest` is where
+    /// it is otherwise: how high, and where its burning end is.
+    fn held(&self, rest: (f32, Vec2), now: f64) -> Held {
+        let t = eased(self.up);
+        let (size, tip) = rest;
+        // The arm turns in the elbow: sideways first, and a little low.
+        let (x, y) = (eased(self.up * 1.15), eased(self.up * 1.05 - 0.05));
+        let bow = (t * std::f32::consts::PI).sin() * 0.05;
+        // No hand is quite still.
+        let calm = 0.0025 * t;
+        let time = now as f32;
+        let sway = vec2(stir(time * 0.7, 1.0), stir(time * 0.9, 2.0)) * calm;
+        Held {
+            size: mix(size, SIZE, t),
+            tipped: (TIPPED * t).to_radians(),
+            turned: (TURNED * t + 6.0 * (t * std::f32::consts::PI).sin()).to_radians(),
+            tip: vec2(mix(tip.x, HELD.x, x), mix(tip.y, HELD.y, y) + bow) + sway,
+        }
+    }
+
+    /// So much later. `rest` as [`Self::held`]'s.
+    fn step(&mut self, now: f64, rest: (f32, Vec2)) {
+        let last = self.last.replace(now).unwrap_or(now);
+        let dt = (now - last) as f32;
+        if !(0.0..=GAP as f32).contains(&dt) {
+            (self.thread, self.breath) = Default::default();
+            return;
+        }
+        let there = self.up >= 0.97;
+        self.full = self.wants && (self.full || self.lungs >= LONGEST);
+        self.drag |= self.wants && !self.full;
+        if self.lungs >= SHORTEST && !self.wants || self.full {
+            self.drag = false;
+        }
+        let up = if self.drag { dt / RISES } else { -dt / LOWERS };
+        // (The one that breathed in all it could holds it there, if it likes.)
+        let stays = self.wants && there;
+        self.up = if stays {
+            1.0
+        } else {
+            (self.up + up).clamp(0.0, 1.0)
+        };
+        let breathes = there && self.drag;
+        if breathes {
+            self.lungs += dt;
+        }
+        let (glow, fast) = if breathes { (1.0, 3.5) } else { (0.16, 1.4) };
+        self.glow += (glow - self.glow) * (1.0 - (-fast * dt).exp());
+        // Out it comes as the hand leaves the mouth.
+        if !self.drag && self.lungs > 0.0 && (self.up < 0.8 || stays) {
+            self.out = 0.5 + self.lungs * 0.35;
+            self.lungs = 0.0;
+        }
+        let h = self.held(rest, now);
+        let tip = h.place(TIP);
+        // The thread.
+        let was = self.tip.replace(tip).unwrap_or(tip);
+        self.due[0] += dt * 90.0;
+        while self.due[0] >= 1.0 {
+            self.due[0] -= 1.0;
+            // (As long ago as the end was there.)
+            let ago = self.due[0] / 90.0;
+            let back = if dt > 0.0 { (ago / dt).min(1.0) } else { 0.0 };
+            self.thread.push_back(Puff {
+                at: tip + (was - tip) * back - vec2(0.0, 0.2 * ago),
+                goes: vec2(0.0, -0.2),
+                wide: 0.0022 * h.size / 0.33,
+                age: ago,
+                lasts: 2.4,
+                seed: now as f32 - ago,
+            });
+        }
+        for p in &mut self.thread {
+            p.age += dt;
+            // Smooth at first; the higher, the more it curls.
+            let curls = (p.age * 0.9).powi(2).min(1.6);
+            p.at += (p.goes + vec2(stir(p.seed * 1.6 - p.age * 1.1, 0.4) * 0.07 * curls, 0.0)) * dt;
+            p.wide += dt * (0.004 + 0.012 * curls);
+        }
+        while self.thread.front().is_some_and(|p| p.age > p.lasts) {
+            self.thread.pop_front();
+        }
+        // The breath.
+        if self.out > 0.0 {
+            self.out -= dt;
+            self.due[1] += dt * 55.0 * (self.out * 2.0).clamp(0.3, 1.0);
+            while self.due[1] >= 1.0 {
+                self.due[1] -= 1.0;
+                self.count += 1;
+                let r = [0, 1, 2, 3].map(|k| chance(self.count * 4 + k));
+                self.breath.push(Puff {
+                    at: MOUTH + vec2((r[0] - 0.5) * 0.03, 0.0),
+                    goes: vec2((r[1] - 0.5) * 0.34, -1.25 - r[2] * 0.75),
+                    wide: 0.022 + r[3] * 0.02,
+                    age: 0.0,
+                    lasts: 1.7 + r[0] * 1.1,
+                    seed: r[1] * 50.0,
+                });
+            }
+        }
+        for p in &mut self.breath {
+            p.age += dt;
+            // The air takes its speed, and then it only rises.
+            p.goes *= (-2.7 * dt).exp();
+            p.goes += vec2(stir(p.age * 2.0, p.seed) * 0.3, -0.06) * dt;
+            p.at += p.goes * dt;
+            p.wide += dt * 0.2 / (0.7 + p.age);
+        }
+        self.breath.retain(|p| p.age < p.lasts);
+    }
+
+    /// The hand, its glow and the smoke in the view `one`: `still` in `rest`
+    /// as any item, or `hand` (so many high) lifted.
+    pub(crate) fn draw(
+        &mut self,
+        painter: &Painter,
+        one: Rect,
+        now: f64,
+        (still, rest): (&TextureHandle, Rect),
+        hand: impl FnOnce(usize) -> Option<TextureHandle>,
+    ) {
+        let high = one.height();
+        let middle = one.center();
+        let tip = rest.min + rest.size() * TIP;
+        self.step(now, (rest.height() / high, (tip - middle) / high));
+        let held = self.held((rest.height() / high, (tip - middle) / high), now);
+        let to = |v: Vec2| middle + v * high;
+        if self.lifted() {
+            if let Some(hand) = hand((SIZE * high) as usize) {
+                painter.add(held.mesh(hand.id(), to));
+            }
+        } else {
+            let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            painter.image(still.id(), rest, all, Color32::WHITE);
+        }
+        let ember = to(held.place(TIP));
+        let across = held.size * high * 0.021;
+        let flicker = 1.0 + 0.12 * stir(now as f32 * 6.0, 3.0);
+        let glow = self.glow * flicker;
+        // Its light on the fingers, a halo, the ember, and the white of it.
+        for (wide, [r, g, b], from) in [
+            (16.0, [20.0, 6.0, 1.0], 0.3),
+            (4.0, [56.0, 15.0, 2.0], 0.2),
+            (1.5, [235.0, 66.0, 8.0], 0.0),
+            (0.8, [120.0, 72.0, 20.0], 0.5),
+        ] {
+            let k = ((glow - from) / (1.0 - from)).clamp(0.0, 1.2);
+            let c = [r, g, b].map(|v: f32| (v * k).min(255.0) as u8);
+            painter.add(shine(ember, across * wide, c));
+        }
+        let smoke = self.smoke.get_or_insert_with(|| {
+            painter
+                .ctx()
+                .load_texture("smoke", puff_picture(), egui::TextureOptions::LINEAR)
+        });
+        painter.add(thread(&self.thread, to, high));
+        painter.add(breath(&self.breath, smoke.id(), to, high));
+    }
+}
+
+/// How the picture is held.
+struct Held {
+    size: f32,
+    tipped: f32,
+    turned: f32,
+    tip: Vec2,
+}
+
+impl Held {
+    /// Where the place `uv` of the picture is, from its filter.
+    fn from_filter(&self, uv: Vec2) -> Vec2 {
+        let v = (uv - FILTER) * self.size;
+        let (s, c) = self.turned.sin_cos();
+        let v = vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+        // Tipped: what is under the filter comes nearer, what is over it goes.
+        let near = EYES / (EYES - v.y * self.tipped.sin());
+        vec2(v.x, v.y * self.tipped.cos()) * near
+    }
+
+    fn place(&self, uv: Vec2) -> Vec2 {
+        self.tip + self.from_filter(uv) - self.from_filter(TIP)
+    }
+
+    fn mesh(&self, hand: egui::TextureId, to: impl Fn(Vec2) -> Pos2) -> Mesh {
+        const N: u32 = 12;
+        let mut m = Mesh::with_texture(hand);
+        for y in 0..=N {
+            for x in 0..=N {
+                let uv = vec2(x as f32, y as f32) / N as f32;
+                m.vertices.push(egui::epaint::Vertex {
+                    pos: to(self.place(uv)),
+                    uv: uv.to_pos2(),
+                    color: Color32::WHITE,
+                });
+                if x < N && y < N {
+                    let i = y * (N + 1) + x;
+                    m.add_triangle(i, i + 1, i + N + 1);
+                    m.add_triangle(i + 1, i + N + 2, i + N + 1);
+                }
+            }
+        }
+        m
+    }
+}
+
+/// Light added to what is there, brightest in the middle.
+fn shine(at: Pos2, wide: f32, [r, g, b]: [u8; 3]) -> Mesh {
+    const ROUND: u32 = 24;
+    const RINGS: [(f32, f32); 4] = [(0.25, 0.72), (0.5, 0.3), (0.75, 0.08), (1.0, 0.0)];
+    let light = |k: f32| {
+        let c = [r, g, b].map(|v| (f32::from(v) * k) as u8);
+        Color32::from_rgba_premultiplied(c[0], c[1], c[2], 0)
+    };
+    let mut m = Mesh::default();
+    m.colored_vertex(at, light(1.0));
+    for (ring, (far, k)) in (0u32..).zip(RINGS) {
+        for i in 0..ROUND {
+            let (s, c) = (i as f32 / ROUND as f32 * std::f32::consts::TAU).sin_cos();
+            m.colored_vertex(at + vec2(c, s) * far * wide, light(k));
+            let (a, b) = (1 + ring * ROUND + i, 1 + ring * ROUND + (i + 1) % ROUND);
+            match ring {
+                0 => m.add_triangle(0, a, b),
+                _ => {
+                    m.add_triangle(a - ROUND, a, b);
+                    m.add_triangle(a - ROUND, b, b - ROUND);
+                }
+            }
+        }
+    }
+    m
+}
+
+fn grey(alpha: f32) -> Color32 {
+    let a = alpha.clamp(0.0, 1.0);
+    Color32::from_rgba_unmultiplied(214, 218, 224, (a * 255.0) as u8)
+}
+
+/// A ribbon through the puffs, its edges soft.
+fn thread(puffs: &VecDeque<Puff>, to: impl Fn(Vec2) -> Pos2, high: f32) -> Mesh {
+    let mut m = Mesh::default();
+    for (i, p) in puffs.iter().enumerate() {
+        let (a, b) = (
+            &puffs[i.saturating_sub(1)],
+            &puffs[(i + 1).min(puffs.len() - 1)],
+        );
+        let along = (b.at - a.at).normalized();
+        let aside = match along == Vec2::ZERO {
+            true => vec2(1.0, 0.0),
+            false => along.rot90(),
+        };
+        let wide = p.wide * high;
+        // Thinner the wider it is, and gone at the end.
+        let share = p.age / p.lasts;
+        // (So much smoke for so much time: thin where the hand went fast.)
+        let drawn = (0.0045 / (b.at - a.at).length().max(1e-4)).min(1.0);
+        let alpha = 0.42 * (0.004 / (p.wide + 0.002)).min(1.0).sqrt() * (1.0 - share) * drawn;
+        let at = to(p.at);
+        let n = m.vertices.len() as u32;
+        for (k, shade) in [(-1.0, 0.0), (-0.3, alpha), (0.3, alpha), (1.0, 0.0)] {
+            m.colored_vertex(at + aside * wide * k, grey(shade));
+        }
+        for k in (0..3).filter(|_| i > 0) {
+            m.add_triangle(n + k - 4, n + k - 3, n + k);
+            m.add_triangle(n + k - 3, n + k + 1, n + k);
+        }
+    }
+    m
+}
+
+fn breath(puffs: &[Puff], smoke: egui::TextureId, to: impl Fn(Vec2) -> Pos2, high: f32) -> Mesh {
+    let mut m = Mesh::with_texture(smoke);
+    for p in puffs {
+        let share = p.age / p.lasts;
+        let alpha = 0.13 * (p.age * 9.0).min(1.0) * (1.0 - share).powf(1.4);
+        let (s, c) = (p.seed + p.age * 0.35 * (p.seed - 25.0).signum()).sin_cos();
+        let (at, wide) = (to(p.at), p.wide * high);
+        let n = m.vertices.len() as u32;
+        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            m.vertices.push(egui::epaint::Vertex {
+                pos: at + vec2(x * c - y * s, x * s + y * c) * wide,
+                uv: pos2(x * 0.5 + 0.5, y * 0.5 + 0.5),
+                color: grey(alpha),
+            });
+        }
+        m.add_triangle(n, n + 1, n + 2);
+        m.add_triangle(n, n + 2, n + 3);
+    }
+    m
+}
+
+/// A cloud: rough in the middle, nothing at the edge.
+fn puff_picture() -> egui::ColorImage {
+    const N: usize = 96;
+    let at = |x: i32, y: i32, of: i32| {
+        chance((x.rem_euclid(of) + y.rem_euclid(of) * 57 + of * 7919) as u32)
+    };
+    let noise = |x: f32, y: f32, of: i32| {
+        let (x, y) = (x * of as f32, y * of as f32);
+        let (i, j) = (x.floor() as i32, y.floor() as i32);
+        let (u, v) = (eased(x.fract()), eased(y.fract()));
+        let row = |j| mix(at(i, j, of), at(i + 1, j, of), u);
+        mix(row(j), row(j + 1), v)
+    };
+    let texel = |n: usize| {
+        let (x, y) = ((n % N) as f32 / N as f32, (n / N) as f32 / N as f32);
+        let far = vec2(x - 0.5, y - 0.5).length() * 2.0;
+        let rough = noise(x, y, 4) * 0.5 + noise(x, y, 9) * 0.3 + noise(x, y, 19) * 0.2;
+        let body =
+            (1.0 - far + (rough - 0.5) * 0.8).clamp(0.0, 1.0) * (1.0 - far).clamp(0.0, 1.0).sqrt();
+        Color32::from_white_alpha((eased(body * 1.3) * 255.0) as u8)
+    };
+    egui::ColorImage::new([N, N], (0..N * N).map(texel).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REST: (f32, Vec2) = (1.0 / 3.0, vec2(0.6, 0.2));
+
+    /// Seconds of sixty frames each.
+    fn goes_on(s: &mut Smoking, clock: &mut f64, seconds: f64) {
+        for _ in 0..(seconds * 60.0) as usize {
+            *clock += 1.0 / 60.0;
+            s.step(*clock, REST);
+        }
+    }
+
+    #[test]
+    fn held_it_comes_up_to_the_middle_glows_and_goes_down_again() {
+        let (mut s, mut clock) = (Smoking::default(), 5.0);
+        goes_on(&mut s, &mut clock, 1.0);
+        assert!(!s.lifted() && s.glow < 0.2 && !s.thread.is_empty());
+        // At rest it is where the HUD has it.
+        assert!((s.held(REST, clock).place(TIP) - REST.1).length() < 1e-4);
+        s.wants = true;
+        goes_on(&mut s, &mut clock, 2.0);
+        let tip = s.held(REST, clock).place(TIP);
+        assert!(tip.length() < 0.01, "{tip:?}");
+        assert!(s.glow > 0.9 && s.breath.is_empty() && s.aims() == 0.0);
+        s.wants = false;
+        goes_on(&mut s, &mut clock, 0.8);
+        assert!(!s.breath.is_empty(), "breathed out");
+        goes_on(&mut s, &mut clock, 6.0);
+        assert!(!s.lifted() && s.breath.is_empty() && s.glow < 0.25);
+    }
+
+    #[test]
+    fn a_click_is_a_whole_drag() {
+        let (mut s, mut clock) = (Smoking::default(), 5.0);
+        s.wants = true;
+        goes_on(&mut s, &mut clock, 0.1);
+        s.wants = false;
+        let (mut most, mut glow) = (0.0f32, 0.0f32);
+        for _ in 0..240 {
+            goes_on(&mut s, &mut clock, 1.1 / 60.0);
+            (most, glow) = (most.max(s.up), glow.max(s.glow));
+        }
+        assert!(most == 1.0 && glow > 0.8, "{most} {glow}");
+        assert!(!s.lifted());
+    }
+
+    #[test]
+    fn who_breathed_in_all_they_could_breathes_out_while_it_stays_up() {
+        let (mut s, mut clock) = (Smoking::default(), 5.0);
+        s.wants = true;
+        goes_on(&mut s, &mut clock, f64::from(RISES + LONGEST) + 0.8);
+        assert!(s.up == 1.0 && !s.breath.is_empty() && s.glow < 0.6);
+    }
+
+    /// Whatever the bottom of the photograph cuts off is never in the view.
+    #[test]
+    fn the_wrist_is_never_seen_cut_off() {
+        let mut s = Smoking::default();
+        for n in 0..=100 {
+            s.up = n as f32 / 100.0;
+            // (As the HUD draws it: on the view's lower edge, 20 px from the right.)
+            let size = 1.0 / 3.0;
+            let rest = vec2(0.87 - size * (1.0 - TIP.x), 0.5 - size * (1.0 - TIP.y));
+            let h = s.held((size, rest), 0.0);
+            for x in [0.33, 0.6, 0.96] {
+                let low = h.place(vec2(x, 1.0)).y;
+                assert!(low > 0.499, "{n}: {x} ends at {low}");
+            }
+        }
+    }
+}

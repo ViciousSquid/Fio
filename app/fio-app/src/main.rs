@@ -226,6 +226,7 @@ mod settings_ui;
 #[cfg(test)]
 mod settings_ui_tests;
 mod sheet2d;
+mod smoking;
 mod curtain;
 mod splash;
 mod split_screen;
@@ -368,6 +369,8 @@ pub(crate) struct App {
     mouse: (f64, f64),
     /// A shot to queue with the next ticks.
     shot: bool,
+    /// The fire button is down.
+    attacks: bool,
     /// A weapon slot key (1-5) to queue with the next ticks.
     slot: Option<u8>,
     /// The keys the map gives its game, pressed and held.
@@ -878,6 +881,9 @@ impl App {
             Some(has) => self.play_hud.show_watched(has),
             None => self.play_hud.read(&self.ed.world, s),
         }
+        let p = &s.players[s.seat()];
+        let busy = p.gui.focus.is_some() || p.gui.holds_player() || p.hands.held.is_some();
+        self.play_hud.smoking.wants = self.attacks && run && !busy && !self.play_hud.state.dead;
         self.play_hud.images.read(s, &self.root);
         self.take_options();
         self.gui_over.read(self.session.as_mut(), &self.ed.world);
@@ -2180,6 +2186,7 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) => {
                 // Released on any focus loss; Play takes it back on return.
                 self.keys.clear();
+                self.attacks = false;
                 self.game_input.let_go();
                 if self.looking() {
                     self.stop_look();
@@ -2197,7 +2204,7 @@ impl ApplicationHandler for App {
                 state: ElementState::Released,
                 button: winit::event::MouseButton::Left,
                 ..
-            } => self.gui_play.held = false,
+            } => (self.gui_play.held, self.attacks) = (false, false),
             // Play's fire button (Python's `mousePressEvent` in play): kept
             // for the next frame, where `PlaySession::click` judges it
             // against the session as its latest tick left it (Python's view
@@ -2217,7 +2224,7 @@ impl ApplicationHandler for App {
                         || self.gui_play.points()
                         || self.watching.dying())
                 {
-                    self.shot = true;
+                    (self.shot, self.attacks) = (true, true);
                     self.gui_play.held = self.pointing;
                 }
                 window.request_redraw();
@@ -2625,6 +2632,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         sim_ticks: 0,
         mouse: (0.0, 0.0),
         shot: false,
+        attacks: false,
         slot: None,
         game_input: Default::default(),
         last_views: Vec::new(),
@@ -3312,6 +3320,7 @@ fn main() {
         sim_ticks: 0,
         mouse: (0.0, 0.0),
         shot: false,
+        attacks: false,
         slot: None,
         game_input: Default::default(),
         last_views: Vec::new(),
