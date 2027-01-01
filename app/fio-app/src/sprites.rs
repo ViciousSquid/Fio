@@ -747,8 +747,8 @@ struct Living {
     size: [f32; 2],
 }
 
-/// How many bodies lie about of those who have come back to life: one more,
-/// and the oldest goes.
+/// How many bodies lie about of those who have come back to life, unless the
+/// settings say fewer (`Knob::Bodies`): one more, and the oldest goes.
 pub const BODIES: usize = 250;
 /// How far a body may lie above or in what carries it.
 const CARRIES: f64 = 24.0;
@@ -842,7 +842,7 @@ pub struct Sprites {
     /// Those who lie dead, as they are drawn. Whoever comes back to life
     /// elsewhere leaves this behind, in `remains`.
     lying: std::collections::BTreeMap<u32, SpriteInstance>,
-    /// The bodies left behind, the oldest first: at most [`BODIES`].
+    /// The bodies left behind, the oldest first: at most `most`.
     remains: std::collections::VecDeque<SpriteInstance>,
     /// How many of the oldest have gone since, round and round: so each keeps
     /// its place among what is loose.
@@ -852,6 +852,8 @@ pub struct Sprites {
     loose_bodies: usize,
     /// None are left behind (Settings > Corpses remain, off).
     no_bodies: bool,
+    /// How many are, at most (None: [`BODIES`]).
+    most: Option<usize>,
     /// Who lies dead in one of these is not drawn and leaves no body
     /// (`PlaySession::pits`).
     pub pits: Vec<fio_sim::swallow::Pit>,
@@ -1876,9 +1878,10 @@ impl Sprites {
         if self.no_bodies || self.in_a_pit(&body) {
             return;
         }
-        if self.remains.len() >= BODIES {
+        let most = self.most.unwrap_or(BODIES);
+        if self.remains.len() >= most {
             self.remains.pop_front();
-            self.gone = (self.gone + 1) % BODIES;
+            self.gone = (self.gone + 1) % most;
         }
         self.remains.push_back(body);
     }
@@ -1909,6 +1912,16 @@ impl Sprites {
         self.no_bodies = !on;
         if !on {
             self.remains.clear();
+            self.gone = 0;
+        }
+    }
+
+    /// No more than `most` (not 0) lie about from now on: of those that do,
+    /// the oldest go at once.
+    pub fn most_bodies(&mut self, most: usize) {
+        if self.most.replace(most) != Some(most) {
+            let over = self.remains.len().saturating_sub(most);
+            self.remains.drain(..over);
             self.gone = 0;
         }
     }
@@ -3241,6 +3254,29 @@ mod tests {
         assert_eq!(s.remains.len(), 1);
         s.forget_bodies();
         assert_eq!(s.remains.len() + s.lying.len(), 0);
+    }
+
+    /// Low quality has 100: the oldest go at once, and one more is one less.
+    #[test]
+    fn fewer_bodies_stay_where_the_settings_say_so() {
+        let mut s = Sprites::default();
+        let at = |n: usize| SpriteInstance {
+            pos: [n as f32, 0.0, 0.0],
+            ..bytemuck::Zeroable::zeroed()
+        };
+        let first = |s: &Sprites| (s.remains.len(), s.remains[0].pos[0]);
+        (0..260).for_each(|n| s.leave(at(n)));
+        assert_eq!(first(&s), (BODIES, 10.0));
+        s.most_bodies(100);
+        assert_eq!(first(&s), (100, 160.0));
+        (260..290).for_each(|n| s.leave(at(n)));
+        assert_eq!(first(&s), (100, 190.0));
+        s.put_loose([]);
+        assert_eq!(s.loose.len(), 100);
+        // More again: none come back, and there is room.
+        s.most_bodies(BODIES);
+        (290..500).for_each(|n| s.leave(at(n)));
+        assert_eq!(first(&s), (BODIES, 250.0));
     }
 
     /// What is loaded before Play: a monster, and one still to be spawned.

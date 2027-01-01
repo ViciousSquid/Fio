@@ -21,7 +21,7 @@
 //! output from a display colour to scene light (`hdr.classic_source`).
 
 use fio_app::drawn::Draw as _;
-use fio_app::effects::{DecalInstance, FireInstance};
+use fio_app::effects::{DecalInstance, FireInstance, DECAL_IMAGE};
 use fio_app::graphics::Knob;
 use fio_app::trails::{TrailRow, TRAIL_FLOATS};
 use fio_sim::effect_render::{
@@ -104,7 +104,8 @@ struct Pipes {
 #[derive(Clone, Copy, PartialEq)]
 struct Drawn {
     haze: bool,
-    decals: bool,
+    /// (Blood is always drawn.)
+    scorches: bool,
     /// Of each emitter's particles, how many.
     particles: u32,
 }
@@ -600,7 +601,7 @@ impl Effects {
         Effects {
             drawn: Drawn {
                 haze: true,
-                decals: true,
+                scorches: true,
                 particles: PARTICLES_PER_EMITTER,
             },
             device: wgpu::Device::clone(d),
@@ -663,7 +664,7 @@ impl ScenePass for Effects {
         let g = &s.scene.graphics;
         let drawn = Drawn {
             haze: g.on(Knob::HeatHaze),
-            decals: g.on(Knob::Decals),
+            scorches: g.on(Knob::Decals),
             particles: (PARTICLES_PER_EMITTER as f32 * g.get(Knob::Particles) / 100.0) as u32,
         };
         let mut moved = false;
@@ -686,7 +687,14 @@ impl ScenePass for Effects {
         } else {
             &[]
         };
-        let decals = if drawn.decals { &fx.decals[..] } else { &[] };
+        let blood: Vec<DecalInstance>;
+        let decals = if drawn.scorches {
+            &fx.decals[..]
+        } else {
+            let is_blood = |d: &&DecalInstance| d.params[2] != DECAL_IMAGE;
+            blood = fx.decals.iter().filter(is_blood).copied().collect();
+            &blood[..]
+        };
         // The images, once each.
         if !self.sheet_set {
             if let Some(img) = &fx.sheet {
@@ -696,7 +704,7 @@ impl ScenePass for Effects {
                 s.uploaded += img.rgba.len();
             }
         }
-        if !self.scorch_set && drawn.decals {
+        if !self.scorch_set && drawn.scorches {
             if let Some(img) = &fx.scorch_image {
                 self.scorch = upload(s.device, s.queue, img.size, &[&img.rgba], true, false);
                 self.scorch_set = true;
@@ -705,7 +713,7 @@ impl ScenePass for Effects {
             }
         }
         // (The drops in the air wear it too.)
-        if !self.blood_set && (drawn.decals || !fx.drops.is_empty()) {
+        if !self.blood_set {
             if let Some(images) = &fx.blood_images {
                 let a: Vec<&[u8]> = images.albedo.iter().map(Vec::as_slice).collect();
                 let n: Vec<&[u8]> = images.normal.iter().map(Vec::as_slice).collect();
@@ -859,9 +867,7 @@ impl ScenePass for Effects {
         // Only what reads the frame uses the uniform and group 3.
         let mut r = Reads::default();
         self.reads(&mut r, &view.sides);
-        // (Blood in the air has none under it while the decals are off.)
-        let drops = !self.drawn.decals && self.drops.count > 0;
-        if r == Reads::default() && !drops {
+        if r == Reads::default() {
             return;
         }
         // The uniform: the clock, the projection's scale and planes, the

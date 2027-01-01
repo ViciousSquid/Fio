@@ -701,12 +701,18 @@ rows! {
     }
     Decals {
         place: Place::Distance,
-        label: "Decals",
+        label: "Scorch marks",
         key: "decals",
-        choices: &[to("True", "All", 1.0), to("False", "The map's own", 0.0)],
         auto: [0.0, 1.0, 1.0, 1.0],
-        shaders: &["decal_fs", "blood_spec_fs"],
-        tip: "Scorch marks and blood. The signs, posters and stains a map places are always drawn.",
+        tip: "What an explosion leaves on a wall. Blood, and the signs, posters and stains a map places, are always drawn.",
+    }
+    Bodies {
+        place: Place::Distance,
+        label: "Bodies that stay",
+        key: "bodies",
+        choices: &[to("250", "250", 250.0), to("100", "100", 100.0)],
+        auto: [100.0, 250.0, 250.0, 250.0],
+        tip: "How many dead lie about at most in a match: one more, and the oldest goes. Settings > Play Modes > Corpses remain switches them off.",
     }
     PlayerShadows {
         place: Place::Shadows,

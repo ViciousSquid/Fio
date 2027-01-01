@@ -266,7 +266,7 @@ fn every_level_draws() {
 }
 
 /// A sign painted on a wall is there at every level of quality, and with the
-/// row of scorch marks and blood at its least (owner, 2027-01-01).
+/// row of scorch marks at its least (owner, 2027-01-01).
 #[test]
 fn a_maps_signs_are_seen_at_every_level() {
     let root = crate::console_tests::temp_root("signs-root");
@@ -292,4 +292,127 @@ fn a_maps_signs_are_seen_at_every_level() {
         assert!(red(80) > 60 && red(10).abs() < 30, "{level:?}");
     }
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// Blood lies on the wall at every level of quality; what an explosion
+/// leaves does not at Low (owner, 2027-01-01: "low should not leave out
+/// blood").
+#[test]
+fn blood_is_seen_at_every_level() {
+    use fio_sim::combat::{BloodDecal, BloodKind};
+    use fio_sim::explosions::Scorch;
+    let root = fio_sim::assets::default_project_root();
+    let doc = r#"{"version":5,"brushes":[{"id":"w","name":"w","pos":[0,0,-110],"size":[400,400,16]},
+            {"id":"f","name":"f","pos":[0,-400,0],"size":[900,16,900]}],
+        "things":[{"type":"playerstart","pos":[0,-350,0],"properties":{"type":"playerstart","id":"s","name":"s"}},
+          {"type":"light","pos":[0,20,60],"properties":{"type":"light","id":"l","name":"l","radius":900.0,"intensity":2.0}}]}"#;
+    let Some(mut a) = app("blood", doc, &root, [0.0; 3]) else {
+        return;
+    };
+    let cam = a.cam;
+    a.toggle_play();
+    assert!(a.playing(), "{}", a.ui.status);
+    for level in LEVELS {
+        a.choose_quality(Some(level));
+        // The left and the right half: how unlike the bare wall they are.
+        let mut with = |marks: bool| {
+            let s = a.session.as_mut().unwrap();
+            let born = s.clock;
+            s.gunfire.blood.clear();
+            s.gunfire.blood_version += 1;
+            s.explosions.scorches.clear();
+            if marks {
+                s.gunfire.blood.push(BloodDecal {
+                    centre: [-50.0, 0.0, -102.0],
+                    forward: [0.0, 0.0, -1.0],
+                    width: 80.0,
+                    depth: 48.0,
+                    height: 80.0,
+                    roll: 0.0,
+                    variant: 4,
+                    kind: BloodKind::Wall,
+                    mirrored: false,
+                    born,
+                    on: None,
+                });
+                s.explosions.scorches.push(Scorch {
+                    centre: [50.0, 0.0, -102.0],
+                    forward: [0.0, 0.0, -1.0],
+                    width: 80.0,
+                    depth: 48.0,
+                    image: "scorch.png",
+                    born,
+                    roll: 0.0,
+                });
+            }
+            draw(&mut a, cam)
+        };
+        let (bare, marked) = (with(false), with(true));
+        let changed = |right: bool| {
+            let half = (0..bare.len()).filter(|i| (i % 160 >= 80) == right);
+            half.filter(|&i| (0..3).any(|c| bare[i][c].abs_diff(marked[i][c]) > 25))
+                .count()
+        };
+        let (blood, scorch) = (changed(false), changed(true));
+        println!("{level:?}: blood changes {blood} pixels, the scorch mark {scorch}");
+        assert!(blood > 150, "{level:?}: {blood}");
+        assert_eq!(scorch > 150, level != Quality::Low, "{level:?}: {scorch}");
+    }
+}
+
+/// A flyer's spit is seen at every level of quality, in the air and where it
+/// hit (owner, 2027-01-01).
+#[test]
+fn spit_is_seen_at_every_level() {
+    use fio_sim::combat::{BloodDecal, BloodKind};
+    let root = fio_sim::assets::default_project_root();
+    let doc = r#"{"version":5,"brushes":[{"id":"w","name":"w","pos":[0,0,-110],"size":[400,400,16]},
+            {"id":"f","name":"f","pos":[0,-400,0],"size":[900,16,900]}],
+        "things":[{"type":"playerstart","pos":[0,-350,0],"properties":{"type":"playerstart","id":"s","name":"s"}},
+          {"type":"light","pos":[0,20,60],"properties":{"type":"light","id":"l","name":"l","radius":900.0,"intensity":2.0}}]}"#;
+    let Some(mut a) = app("spit", doc, &root, [0.0; 3]) else {
+        return;
+    };
+    let cam = a.cam;
+    a.toggle_play();
+    assert!(a.playing(), "{}", a.ui.status);
+    for level in LEVELS {
+        a.choose_quality(Some(level));
+        let mut with = |flies: bool, lies: bool| {
+            let s = a.session.as_mut().unwrap();
+            let born = s.clock;
+            s.monsters.combat.projectiles.clear();
+            s.gunfire.spit.clear();
+            s.gunfire.blood_version += 1;
+            if flies {
+                let (at, still) = ([0.0, 0.0, -80.0], [0.0; 3]);
+                // (A monster's: the player's own are not shown near by.)
+                s.monsters.combat.projectiles.add(at, still, 99, 0.0, 5.0);
+            }
+            if lies {
+                s.gunfire.spit.push(BloodDecal {
+                    centre: [0.0, 0.0, -102.0],
+                    forward: [0.0, 0.0, -1.0],
+                    width: 100.0,
+                    depth: 48.0,
+                    height: 100.0,
+                    roll: 0.0,
+                    variant: 1,
+                    kind: BloodKind::Wall,
+                    mirrored: false,
+                    born,
+                    on: None,
+                });
+            }
+            draw(&mut a, cam)
+        };
+        let bare = with(false, false);
+        let changed = |p: &[[u8; 4]]| {
+            let differs = |i: &usize| (0..3).any(|c| bare[*i][c].abs_diff(p[*i][c]) > 40);
+            (0..bare.len()).filter(differs).count()
+        };
+        let (ball, splat) = (changed(&with(true, false)), changed(&with(false, true)));
+        println!("{level:?}: the ball changes {ball} pixels, the splat {splat}");
+        assert!(ball > 60 && splat > 250, "{level:?}: {ball} {splat}");
+    }
 }

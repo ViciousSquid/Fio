@@ -672,7 +672,7 @@ fn play_modes_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     b.check(r.row(CHECK_H), "Settings", "corpses_remain")
         .on_hover_text(
             "Whoever comes back to life in a match leaves their body where it fell. \
-             500 stay at most, then the oldest goes. Example: after ten minutes \
+             250 stay at most (100 at Low quality), then the oldest goes. Example: after ten minutes \
              you see where the fighting was. Choosing Verhoeven switches it on.",
         );
 

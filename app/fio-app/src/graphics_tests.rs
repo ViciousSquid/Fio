@@ -436,15 +436,25 @@ fn a_feature_that_is_off_has_no_pipeline_made_ahead() {
     }
 }
 
-/// The signs of a map are part of it: no level and no row leaves them out
-/// (owner, 2027-01-01: "must not be hidden at the lowest quality").
+/// The signs of a map and the blood of Play are never left out, and at Low
+/// 100 bodies lie about, not 250 (owner, 2027-01-01).
 #[test]
-fn a_maps_own_decals_are_never_left_out() {
+fn signs_and_blood_are_never_left_out() {
     let low = Graphics::at(Quality::Low);
-    assert!(!low.on(Knob::Decals) && low.leaves_out("blood_spec_fs"));
-    for s in ["stain_fs", "emissive_fs", "wet_fs"] {
+    assert!(!low.on(Knob::Decals));
+    for s in [
+        "decal_fs",
+        "blood_spec_fs",
+        "stain_fs",
+        "emissive_fs",
+        "wet_fs",
+    ] {
         assert!(!low.leaves_out(s), "{s}");
     }
+    assert_eq!(
+        LEVELS.map(|q| Graphics::at(q).get(Knob::Bodies)),
+        [100.0, 250.0, 250.0, 250.0]
+    );
 }
 
 #[test]

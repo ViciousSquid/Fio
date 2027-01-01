@@ -91,7 +91,8 @@ window, the file, Reset, Detect, `--bench-rows` and the tests take it from there
 | Screens drawn from | `gui_draw_distance` | 256 | 1024 | 1024 | 2048 |  | row | a baked picture a screen |
 | Lights at once | `lights_at_once` | 32 | 512 | 512 | 512 |  | row; the nearest first; the card's own limit | a pixel pays only for lamps whose cell it is in |
 | Grass | `grass` | Off | The near half | All | All |  | row; the terrain's own | blades; a view that never rests |
-| Decals | `decals` | The map's own | All | All | All |  | row, for scorch marks and blood; what a map places is always drawn | their pixels |
+| Scorch marks | `decals` | Off | On | On | On |  | row; blood and what a map places are always drawn | their pixels |
+| Bodies that stay | `bodies` | 100 | 250 | 250 | 250 |  | row; none with Corpses remain off | a sprite each |
 | **Water, mirrors and reflections** | | | | | | | | |
 | Water quality | `water_detail` | Low | Medium | High | High |  | row; console `waterquality`; brush `water_high_quality` | a copy of the picture; a march a pixel |
 | Reflections | `reflections` | Low | Medium | High | Very High | yes | row | steps a shiny pixel |

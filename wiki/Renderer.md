@@ -6,7 +6,7 @@
 
 | Level | For | What you get |
 | :--- | :--- | :--- |
-| **Low** | Intel HD and UHD graphics, small boards, no graphics card | As little as there is: half the pixels each way, simple lighting, hard shadows from the nearest lamp alone. No blood or scorch marks, particles, fog brushes, mirrors or clouds. The signs a map has are always drawn |
+| **Low** | Intel HD and UHD graphics, small boards, no graphics card | As little as there is: half the pixels each way, simple lighting, hard shadows from the nearest lamp alone. No scorch marks, particles, fog brushes, mirrors or clouds. Blood and the signs of a map are always drawn. 100 dead bodies lie about at most, 250 at the other levels |
 | **Medium** | Built-in graphics | Full lighting at three quarters of the pixels each way, most effects, some of them coarser |
 | **High** | Most computers | The whole picture, as maps are made to be seen |
 | **Ultra** | Fast cards | Finer than High. Fio never chooses it by itself |
@@ -25,7 +25,7 @@ Monsters and whatever can be picked up are drawn at every level.
 
 Every graphics setting has a slider. Further to the right is always more work for the computer.
 
-- A slider you move is yours, and stays at every level of quality. Example: Low with **Decals** at **All**.
+- A slider you move is yours, and stays at every level of quality. Example: Low with **Scorch marks** switched on.
 - A double click on a slider gives it back to the level.
 - **Detect** sets everything to what suits your computer.
 - **Reset** gives every slider back and leaves the level alone.
