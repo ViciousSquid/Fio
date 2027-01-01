@@ -436,6 +436,17 @@ fn a_feature_that_is_off_has_no_pipeline_made_ahead() {
     }
 }
 
+/// The signs of a map are part of it: no level and no row leaves them out
+/// (owner, 2027-01-01: "must not be hidden at the lowest quality").
+#[test]
+fn a_maps_own_decals_are_never_left_out() {
+    let low = Graphics::at(Quality::Low);
+    assert!(!low.on(Knob::Decals) && low.leaves_out("blood_spec_fs"));
+    for s in ["stain_fs", "emissive_fs", "wet_fs"] {
+        assert!(!low.leaves_out(s), "{s}");
+    }
+}
+
 #[test]
 fn the_render_scale_stays_within_what_a_card_takes() {
     let at = |v: f32, size| {

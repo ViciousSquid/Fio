@@ -703,9 +703,10 @@ rows! {
         place: Place::Distance,
         label: "Decals",
         key: "decals",
+        choices: &[to("True", "All", 1.0), to("False", "The map's own", 0.0)],
         auto: [0.0, 1.0, 1.0, 1.0],
-        shaders: &["decal_fs", "blood_spec_fs", "stain_fs", "emissive_fs", "wet_fs"],
-        tip: "Posters, stains and wet patches a map places, scorch marks and blood.",
+        shaders: &["decal_fs", "blood_spec_fs"],
+        tip: "Scorch marks and blood. The signs, posters and stains a map places are always drawn.",
     }
     PlayerShadows {
         place: Place::Shadows,

@@ -264,3 +264,32 @@ fn every_level_draws() {
         before = Some(picture);
     }
 }
+
+/// A sign painted on a wall is there at every level of quality, and with the
+/// row of scorch marks and blood at its least (owner, 2027-01-01).
+#[test]
+fn a_maps_signs_are_seen_at_every_level() {
+    let root = crate::console_tests::temp_root("signs-root");
+    let dir = root.join("assets/textures/decals");
+    std::fs::create_dir_all(&dir).unwrap();
+    let red = image::RgbaImage::from_pixel(64, 64, image::Rgba([250, 10, 10, 255]));
+    red.save(dir.join("sign.png")).unwrap();
+    let doc = r#"{"version":5,"brushes":[{"id":"w","name":"w","pos":[0,0,-110],"size":[400,400,16]}],
+        "things":[{"type":"decal","pos":[0,0,-102],"properties":{"type":"decal","id":"sign","name":"sign",
+            "texture":"decals/sign.png","width":64.0,"height":64.0,"depth":16.0,"yaw":90.0}},
+          {"type":"light","pos":[0,20,60],"properties":{"type":"light","id":"l","name":"l","radius":900.0,"intensity":2.0}}]}"#;
+    let Some(mut a) = app("signs", doc, &root, [0.0; 3]) else {
+        return;
+    };
+    let cam = a.cam;
+    for level in LEVELS {
+        a.choose_quality(Some(level));
+        a.scene.graphics.set(Knob::Decals, 0.0);
+        let p = draw(&mut a, cam);
+        // The middle is red, the wall beside it is not.
+        let red = |x: usize| i32::from(p[50 * 160 + x][0]) - i32::from(p[50 * 160 + x][1]);
+        println!("{level:?}: {} on the sign, {} beside it", red(80), red(10));
+        assert!(red(80) > 60 && red(10).abs() < 30, "{level:?}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}

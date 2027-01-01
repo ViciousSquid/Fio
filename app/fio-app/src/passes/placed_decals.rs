@@ -7,6 +7,8 @@
 //! wet patches: the surface darker, reflecting what is on screen. They draw
 //! first at [`Stage::Effects`], so the copy is taken in between.
 //!
+//! They are drawn at every level of quality: signs are part of a map.
+//!
 //! Every value a pixel's neighbours read (the surface's facing, the image's
 //! mip level) is worked out before the first `discard`, as in `decal.frag`.
 
@@ -33,8 +35,6 @@ pub struct PlacedDecals {
     rows: wgpu::Buffer,
     counts: [u32; 3],
     seen: u64,
-    /// They were left out (`Knob::Decals`): the rows are to be sent again.
-    away: bool,
     /// How far the wet patches reflect (`decalfade`; 0: `reflections off`).
     fade: f32,
 }
@@ -178,7 +178,6 @@ impl PlacedDecals {
             }),
             counts: [0; 3],
             seen: 0,
-            away: false,
             fade: 0.0,
         }
     }
@@ -201,12 +200,6 @@ impl ScenePass for PlacedDecals {
     fn sync(&mut self, s: &mut Sync<'_>) {
         let g = &s.scene.graphics;
         let mirrors = !s.scene.no_reflections && g.on(Knob::ScreenReflections);
-        if !g.on(Knob::Decals) {
-            // (Their pictures go too; back on, all is sent again.)
-            (self.counts, self.images) = ([0; 3], None);
-            (self.seen, self.away) = (u64::MAX, true);
-            return;
-        }
         let p = &mut s.scene.placed;
         self.fade = if !mirrors {
             0.0
@@ -218,9 +211,6 @@ impl ScenePass for PlacedDecals {
             self.counts = p.counts;
             // Those written since; all into a new buffer.
             let mut changed = p.take_changed();
-            if std::mem::take(&mut self.away) {
-                changed = 0..p.rows.len();
-            }
             let size = std::mem::size_of::<fio_app::placed_decals::Row>();
             let bytes: &[u8] = bytemuck::cast_slice(&p.rows);
             if bytes.len() as u64 > self.rows.size() {
