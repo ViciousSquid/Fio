@@ -558582,7 +558582,7 @@
        0.0
       ],
       "d": 0.75,
-      "texture": "lab/space_wide.webp"
+      "texture": "lab/earth_wide.webp"
      },
      {
       "uv_u": [
@@ -561597,7 +561597,7 @@
        0.0
       ],
       "d": 0.75,
-      "texture": "lab/space_long.webp"
+      "texture": "lab/earth_long.webp"
      },
      {
       "uv_u": [
@@ -564557,7 +564557,7 @@
        1.0
       ],
       "d": 0.75,
-      "texture": "lab/space_long.webp"
+      "texture": "lab/earth_long.webp"
      },
      {
       "uv_u": [
@@ -946452,7 +946452,7 @@
        0.0
       ],
       "d": 126.48000000000002,
-      "texture": "lab/space_wide.webp",
+      "texture": "lab/earth_wide.webp",
       "uv_scale": [
        1.0,
        1.0
@@ -946470,7 +946470,7 @@
        0.0
       ],
       "d": 126.48000000000002,
-      "texture": "lab/space_wide.webp",
+      "texture": "lab/earth_wide.webp",
       "uv_scale": [
        1.0,
        1.0
@@ -946488,7 +946488,7 @@
        0.0
       ],
       "d": 0.25,
-      "texture": "lab/space_wide.webp",
+      "texture": "lab/earth_wide.webp",
       "uv_scale": [
        1.0,
        1.0
@@ -946506,7 +946506,7 @@
        0.0
       ],
       "d": 0.25,
-      "texture": "lab/space_wide.webp",
+      "texture": "lab/earth_wide.webp",
       "uv_scale": [
        1.0,
        1.0
@@ -946524,7 +946524,7 @@
        1.0
       ],
       "d": 126.48000000000002,
-      "texture": "lab/space_wide.webp",
+      "texture": "lab/earth_wide.webp",
       "uv_scale": [
        1.0,
        1.0
@@ -946542,7 +946542,7 @@
        -1.0
       ],
       "d": 126.48000000000002,
-      "texture": "lab/space_wide.webp",
+      "texture": "lab/earth_wide.webp",
       "uv_scale": [
        1.0,
        1.0
