@@ -1028,7 +1028,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["music"], "[file] [times] - Play: music of assets/music over and over, everywhere, as loud as the Music volume times so much; without a file it comes to its end. \"Track 01 Intro.ogg\" and \"Track 01 Ending.ogg\" beside it are heard once, first and last   (example: music \"Track 01.ogg\" 0.4)"),
         (&["sound"], "<file> [place] - Play: play a sound of assets/sounds or assets/music once, there or everywhere"),
         (&["pause"], "[on|off] - Play: open or close the pause menu; no argument switches it"),
-        (&["quitgame"], "- Play: ask the player whether to quit the game, as the pause menu's Quit does; Yes stops Play, and never closes Fio"),
+        (&["quitgame"], "- Play: ask the player whether to quit the game, as the pause menu's Quit does; Yes stops Play, and closes Fio only where it was started for the game alone"),
         (&["each"], "<type or tag colour> <command> - Run a command on every one: each monster setprop team 2"),
     ]),
     (Some("Visibility & Tint"), None, &[

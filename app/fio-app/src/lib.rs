@@ -11,6 +11,7 @@ pub mod asset_import;
 pub mod asset_index;
 pub mod asset_loader;
 pub mod asset_thumbs;
+pub mod associate;
 pub mod atmosphere;
 pub mod autosave;
 pub mod aux_lights;

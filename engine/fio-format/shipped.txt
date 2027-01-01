@@ -42,6 +42,9 @@ ef59084b assets/curves.png
 d732c5be assets/decal_button.png
 8f39eb1b assets/editor/keys/key.png
 559a3fb9 assets/eye.png
+0c489316 assets/fiopak.icns
+171b5c02 assets/fiopak.ico
+b7ff9f1d assets/fiopak.png
 00000000 assets/fonts/.gitkeep
 1185d442 assets/fonts/HornetDisplay-Regular.ttf
 7cebbb45 assets/fonts/LCDAT&TPhoneTimeDate.ttf
@@ -82,6 +85,7 @@ fecd69ab assets/gui/terminal_mail.fiogui
 008b2386 assets/hollow.png
 37f4e2f7 assets/icon.icns
 1f317d40 assets/icon.ico
+372a5d74 assets/icon.png
 3f967dda assets/lock.png
 c02b1044 assets/logo.png
 4008881a assets/models/1970s/Cube_Lounge_Chair_70s_Cream.mtl

@@ -1213,6 +1213,9 @@ impl App {
         if self.playing() {
             self.toggle_play();
         }
+        if self.kiosk.alone {
+            return self.proceed(menus::Pending::Exit);
+        }
         self.guard_unsaved(menus::Pending::Exit);
     }
 

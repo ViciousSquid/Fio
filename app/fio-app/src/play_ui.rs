@@ -224,7 +224,10 @@ impl App {
             // `exit_kiosk_mode`'s question, on the menu itself (Back, or
             // Esc, is its No).
             PageKind::Quit => Page::new(
-                "Quit game and return to editor?",
+                match self.kiosk.alone {
+                    true => "Quit game?",
+                    false => "Quit game and return to editor?",
+                },
                 vec![Item::act("Quit Game", Act::QuitGame)],
             ),
         }
@@ -287,7 +290,8 @@ impl App {
 
     /// `quitgame` (Rust only): Quit as a game's own menu has it. It only
     /// ever asks, with the pause menu's question, whose Yes stops Play and
-    /// leaves kiosk mode; Fio stays open. A game's question begins on Back,
+    /// leaves kiosk mode; Fio stays open, unless it was started for the game
+    /// alone. A game's question begins on Back,
     /// comes in no one's way, and after a No not again for a while.
     pub(crate) fn cmd_quit_game(&mut self, from_map: bool) {
         if !self.require_play("quitgame") {

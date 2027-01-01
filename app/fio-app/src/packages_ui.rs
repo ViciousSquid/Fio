@@ -19,6 +19,7 @@ use fio_format::package_export::{self, Exported, Hooks, OwnGame, Progress};
 use fio_format::package_session::PackageSession;
 use fio_json::{Map, Value};
 
+use crate::kiosk::Way;
 use crate::loading::{Source, Then};
 use crate::qt::ShowDialog;
 use crate::App;
@@ -265,11 +266,18 @@ impl App {
     /// `[Kiosk] launch_in_editor`.
     pub(crate) fn start_package(&mut self) {
         let Some(name) = self.package.as_ref().map(|p| file_name(&p.path)) else { return };
-        if self.packages_open_in_editor() || self.window.is_none() {
+        let way = self.kiosk.way.take();
+        let edit = match way {
+            Some(Way::Play) => false,
+            Some(Way::Edit) => true,
+            Some(Way::AsSet) | None => self.packages_open_in_editor(),
+        };
+        if edit || self.window.is_none() {
             self.say(ToastLevel::Success, format!("Loaded package: {name}"));
         } else {
             self.enter_kiosk();
             self.curtain_down();
+            self.kiosk.alone = way.is_some();
         }
         self.tell_package_code();
     }

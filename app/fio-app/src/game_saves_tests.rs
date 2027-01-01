@@ -283,6 +283,31 @@ fn quitgame_asks_and_yes_stops_play() {
     }
 }
 
+/// Started for the game alone, Fio ends with it; not once F1 went to the
+/// editor.
+#[test]
+fn a_game_alone_takes_fio_with_it() {
+    for editor in [false, true] {
+        let mut a = app(if editor { "alone-f1" } else { "alone" }, true);
+        a.enter_kiosk();
+        a.kiosk.alone = true;
+        a.settle_kiosk();
+        assert!(a.kiosk.alone && a.playing());
+        if editor {
+            a.exit_kiosk();
+            a.settle_kiosk();
+        }
+        a.ask_quit_game();
+        let asks = a.pause.as_ref().unwrap().page().title.clone();
+        assert_eq!(asks == QUESTION, editor, "{asks}");
+        assert_eq!(a.pause.as_ref().unwrap().item().act, Some(Act::QuitGame));
+        a.pause_key(KeyCode::Enter, false);
+        a.settle_kiosk();
+        assert!(!a.playing() && a.ui.quit != editor);
+        assert!(matches!(a.ui.dialog, crate::ui::Dialog::None), "nothing to save");
+    }
+}
+
 #[test]
 fn a_game_cannot_nag_to_quit_or_quit_by_itself() {
     let mut a = app("nag", true);

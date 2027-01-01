@@ -202,7 +202,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `music` | | `[file] [0 to 1]` | Plays music of `assets/music` over and over, everywhere, until it is another. `music "Track 01.ogg" 0.4` is heard at 40 % of the Music volume. Without a file the music comes to its end. If `Track 01 Intro.ogg` and `Track 01 Ending.ogg` lie beside it, the intro is heard once at first and the ending once at last. Save games do not keep it. |
 | `sound` | | `<file> [place]` | Plays a sound once, as a Speaker would, with no Speaker: at the place, heard up to 512 units away, or everywhere. The file is one in `assets/sounds` (`hit.mp3`) or `assets/music` (`music/theme.ogg`); put it in quotes if its name has blanks. `{options.announcer}` in its name is `male` or `female`, as the player has it in Settings. For a loop, or a sound to be stopped again, use a [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker). A `.fiopak` takes the sounds its commands name. |
 | `pause` | | `[on\|off]` | Opens or closes the pause menu, as **Esc** does. The world stands still behind it, so no timer or wire can close it again. |
-| `quitgame` | | none | Asks the player whether to quit the game, with the question the pause menu's Quit asks. Yes stops Play and leaves kiosk mode; it never closes Fio. After a No a map or a game cannot ask again for 10 seconds. |
+| `quitgame` | | none | Asks the player whether to quit the game, with the question the pause menu's Quit asks. Yes stops Play and leaves kiosk mode; Fio closes only if it was started for the game alone (**Start Multiplayer**, or a double-clicked `.fiopak`). After a No a map or a game cannot ask again for 10 seconds. |
 | `each` | | `<type or tag> <command>` | See [each](#each). |
 
 ### give and hurt

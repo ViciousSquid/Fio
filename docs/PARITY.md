@@ -1089,6 +1089,18 @@ it by where the players are, all of them counted, and a cutscene's camera; while
   for Small and Large is not there.
 * A cutscene takes the whole view in split screen.
 * While a corner or an edge is dragged in the 2D views, its mark follows it.
+* **The launcher** (`fio-app/src/launcher.rs`; Rust only; owner, 2027-01-01):
+  Fio started with no arguments asks what for, every time: "Start Editor", or
+  under "More options" "Start Multiplayer" (`packages/Multiplayer.fiopak`).
+  Nothing is loaded before it is answered. A package played from it, or named
+  on the command line, is the game alone: Fio ends when it is left
+  (`kiosk.rs`, `alone`), unless F1 went to the editor first.
+* **`.fiopak` files are Fio's** (`fio-app/src/associate.rs`; Rust only;
+  owner, 2027-01-01): a built Fio tells Windows (`HKCU`, no installer) and
+  Linux (the person's own `mime` and `applications` folders) at each start
+  what they do not know yet; on a Mac the bundle's `Info.plist` does. The
+  extension is not taken from a program that has it. `--edit <file>` opens a
+  package in the editor whatever Settings says.
 * **The cigarette is smoked** (`fio-app/src/smoking.rs`; owner, 2027-01-01): the fire button held with item slot 4's own picture in hand
   (`custom1HUD.png`, no shooting) brings the hand up to the mouth, and the smoke comes out as it goes down. Two cut-out photographs laid on
   the same cigarette, the one giving way to the other (`assets/sprites/smoking_*.png`). The HUD's alone: no tick knows of it. An item with

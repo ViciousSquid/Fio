@@ -11,7 +11,7 @@ use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
-use winit::window::{Window, WindowId, WindowLevel};
+use winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 
 /// The bar (`BAR_HEIGHT` is 10; thinner by the owner), and the line of text beneath the bar.
 const BAR: u32 = 4;
@@ -21,16 +21,18 @@ const TEXT: u32 = 22;
 /// so, and the thread that draws it has the loading to do.
 const BEAT: Duration = Duration::from_millis(66);
 
-struct Picture {
-    size: [u32; 2],
+pub(crate) struct Picture {
+    pub(crate) size: [u32; 2],
     rgba: Vec<u8>,
-    font: Option<FontVec>,
+    pub(crate) font: Option<FontVec>,
+    /// The launcher's buttons' (`launcher.rs`).
+    pub(crate) bold: Option<FontVec>,
     /// The picture's own rows as the window shows them, at the size they were
     /// made for: made once, for only the bar and its text ever change.
     shown: ([u32; 2], Vec<u32>),
 }
 
-type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
+pub(crate) type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
 
 pub struct Splash {
     window: Rc<Window>,
@@ -118,6 +120,26 @@ fn stage_of(text: &str) -> &str {
     text[..end.unwrap_or(text.len())].trim_end()
 }
 
+/// A window of `size` in the middle of the screen.
+pub(crate) fn centred(
+    el: &ActiveEventLoop,
+    attrs: WindowAttributes,
+    size: LogicalSize<u32>,
+) -> WindowAttributes {
+    let attrs = attrs.with_inner_size(size);
+    let screen = el
+        .primary_monitor()
+        .or_else(|| el.available_monitors().next());
+    let Some(m) = screen else { return attrs };
+    let size = size.to_physical::<i32>(m.scale_factor());
+    let (at, all) = (m.position(), m.size());
+    let mid = |at: i32, all: u32, size: i32| at + (all as i32 - size) / 2;
+    attrs.with_position(PhysicalPosition::new(
+        mid(at.x, all.width, size.width),
+        mid(at.y, all.height, size.height),
+    ))
+}
+
 /// Opens the window, and is done once it has been drawn.
 struct Opening {
     picture: Option<Picture>,
@@ -129,24 +151,12 @@ impl Opening {
     fn open(&mut self, el: &ActiveEventLoop) -> Option<Splash> {
         let picture = self.picture.take()?;
         let size = LogicalSize::new(picture.size[0], picture.size[1] + BAR + TEXT);
-        let mut attrs = Window::default_attributes()
+        let attrs = Window::default_attributes()
             .with_title("Fio")
             .with_decorations(false)
             .with_resizable(false)
-            .with_window_level(WindowLevel::AlwaysOnTop)
-            .with_inner_size(size);
-        let screen = el
-            .primary_monitor()
-            .or_else(|| el.available_monitors().next());
-        if let Some(m) = screen {
-            let size = size.to_physical::<i32>(m.scale_factor());
-            let (at, all) = (m.position(), m.size());
-            let mid = |at: i32, all: u32, size: i32| at + (all as i32 - size) / 2;
-            attrs = attrs.with_position(PhysicalPosition::new(
-                mid(at.x, all.width, size.width),
-                mid(at.y, all.height, size.height),
-            ));
-        }
+            .with_window_level(WindowLevel::AlwaysOnTop);
+        let attrs = centred(el, attrs, size);
         let window = Rc::new(el.create_window(attrs).ok()?);
         let context = softbuffer::Context::new(window.clone()).ok()?;
         let surface = Surface::new(&context, window.clone()).ok()?;
@@ -255,13 +265,13 @@ fn pack(c: [u8; 3]) -> u32 {
     u32::from_be_bytes([0, c[0], c[1], c[2]])
 }
 
-fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+pub(crate) fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
     [0, 1, 2].map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
 }
 
 type Scaled<'a> = ab_glyph::PxScaleFont<&'a FontVec>;
 
-fn width(font: &Scaled<'_>, text: &str) -> f32 {
+pub(crate) fn width(font: &Scaled<'_>, text: &str) -> f32 {
     text.chars()
         .map(|c| font.h_advance(font.glyph_id(c)))
         .sum::<f32>()
@@ -289,18 +299,35 @@ fn write(out: &mut [u32], size: [u32; 2], font: &Scaled<'_>, text: &str, base: f
 }
 
 impl Picture {
-    fn load(root: &std::path::Path) -> Option<Picture> {
+    pub(crate) fn load(root: &std::path::Path) -> Option<Picture> {
         let mut assets = fio_sim::assets::Assets::new(root);
         let image = fio_sim::pictures::load(&assets.bytes("assets/splash.png")?)
             .ok()?
             .to_rgba8();
         let font = assets.bytes("assets/fonts/editor/FioUI-Regular.ttf");
+        let bold = assets.bytes("assets/fonts/editor/FioUI-Semibold.ttf");
         Some(Picture {
+            bold: bold.and_then(|b| FontVec::try_from_vec(b).ok()),
             size: [image.width(), image.height()],
             rgba: image.into_raw(),
             font: font.and_then(|b| FontVec::try_from_vec(b).ok()),
             shown: Default::default(),
         })
+    }
+
+    /// Its colour at a place (its own pixels), between the nearest four, on
+    /// `ground`.
+    pub(crate) fn smooth(&self, x: f32, y: f32, ground: [u8; 3]) -> [u8; 3] {
+        let (x, y) = ((x - 0.5).max(0.0), (y - 0.5).max(0.0));
+        let at = |x: u32, y: u32| {
+            let (x, y) = (x.min(self.size[0] - 1), y.min(self.size[1] - 1));
+            let j = 4 * (y * self.size[0] + x) as usize;
+            let c = &self.rgba[j..j + 4];
+            mix(ground, [c[0], c[1], c[2]], f32::from(c[3]) / 255.0)
+        };
+        let (i, j) = (x as u32, y as u32);
+        let row = |j: u32| mix(at(i, j), at(i + 1, j), x.fract());
+        mix(row(j), row(j + 1), y.fract())
     }
 
     /// `text` alone, its lines broken between words to fit.
@@ -401,6 +428,7 @@ mod tests {
             size: [100, 20],
             rgba: vec![255; 100 * 20 * 4],
             font: None,
+            bold: None,
             shown: Default::default(),
         };
         let size = [200, 92];

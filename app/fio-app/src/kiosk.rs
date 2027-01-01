@@ -24,6 +24,19 @@ pub(crate) struct Kiosk {
     before: Option<Before>,
     /// `--kiosk`: go into it once there is a window.
     pub at_start: bool,
+    /// How the package Fio was started with is opened, until it is.
+    pub way: Option<Way>,
+    /// Fio was started for the game alone: it ends with it.
+    pub alone: bool,
+}
+
+/// How a package Fio is started with is opened.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Way {
+    /// Played, or in the editor, as Settings has it.
+    AsSet,
+    Play,
+    Edit,
 }
 
 struct Before {
@@ -141,6 +154,16 @@ impl App {
     pub(crate) fn settle_kiosk(&mut self) {
         if self.kiosk.on && !self.playing() {
             self.exit_kiosk();
+        }
+        if !self.kiosk.alone || self.loading.is_some() {
+            return;
+        }
+        if self.playing() {
+            // (F1: they want the editor after all.)
+            self.kiosk.alone = self.kiosk.on;
+        } else {
+            // (Nothing to save: they were never in the editor.)
+            self.proceed(crate::ui::Pending::Exit);
         }
     }
 

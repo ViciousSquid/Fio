@@ -6,6 +6,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 ## NEW
 
 - **You can smoke the cigarette.** Hold attack with it in hand: it comes up to your mouth, the end glows while you breathe in, and the smoke comes out when you let go. A click is one short drag. It is only for show: it hurts nobody, and nobody sees or hears it. Example: type `give !player custom1` in the console and press 4
+- **Fio asks what you want to do.** Start it and a small window offers **Start Editor**; **More options** adds **Start Multiplayer**, which plays full screen without the editor, and closes Fio when you quit. A map or package you open with Fio goes straight in
+- **Double-click a `.fiopak` to play it**, on Windows, macOS and Linux. Right-click it for **Edit in Fio** (Windows), or **Open With** (Linux). On Windows and Linux, start Fio once first. Packages have their own icon. If another program already opens `.fiopak` files, Fio leaves that alone
 - **New map: DM_Space.** Open it and press **Play** for a match against bots. Deathmatch on two decks of a space station where plants are grown: a farm hall under high windows, small laboratories behind glass, and the Earth outside. Tall rooms for flyers
 - **A camera flight through each DM and CTF map**, in `cutscenes/`. Example: open DM_Space, give a LogicCamera the cutscene `cutscenes/DM_Space_showcase.json` set to **Start when Play Mode begins**, and press Play
 - **You no longer catch on corners.** Where two walls are cut to meet at a corner, or a railing ends at a wall, you and the bots could be held while sliding along. Now you go past

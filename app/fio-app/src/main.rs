@@ -145,6 +145,7 @@ mod items_ui;
 mod key_hud;
 mod kiosk;
 mod later;
+mod launcher;
 mod lens_gfx;
 mod level_change;
 #[cfg(test)]
@@ -432,7 +433,7 @@ pub(crate) struct App {
     pub(crate) curtain: Option<curtain::Curtain>,
     /// A game package named on the command line: played once there is a
     /// window to play it in.
-    package_at_start: Option<PathBuf>,
+    package_at_start: Option<(PathBuf, kiosk::Way)>,
     /// The game package played, if any.
     pub(crate) package: Option<std::sync::Arc<fio_format::package_session::PackageSession>>,
     /// The game's own code (`game_code_ui.rs`).
@@ -2048,7 +2049,8 @@ impl ApplicationHandler for App {
         if std::mem::take(&mut self.kiosk.at_start) {
             self.enter_kiosk();
         }
-        if let Some(path) = self.package_at_start.take() {
+        if let Some((path, way)) = self.package_at_start.take() {
+            self.kiosk.way = Some(way);
             self.open_asked(path);
         }
     }
@@ -2742,6 +2744,8 @@ fn main() {
         }
         None => {}
     }
+    // (Finder adds a `-psn_…` of its own.)
+    let alone = asked.iter().all(|a| a.starts_with("-psn_"));
     let mut args = asked.into_iter();
     let mut seeding = None;
     let mut max_frames = None;
@@ -2780,6 +2784,7 @@ fn main() {
     let mut camera: Option<Vec<f32>> = None;
     let mut dt_export: Option<PathBuf> = None;
     let mut asked_for: Option<PathBuf> = None;
+    let mut way = kiosk::Way::AsSet;
     let mut map_given = false;
     let mut play_ticks = 0u64;
     let rss_start = bench_suite::mem_mb().0;
@@ -2982,6 +2987,9 @@ fn main() {
                         .expect("--blood-demo=0..3"),
                 )
             }
+            // A game package for the editor, not to be played (its "Edit in
+            // Fio", `associate.rs`).
+            "--edit" => way = kiosk::Way::Edit,
             // A file: a map double-clicked, or dropped on the program.
             other if !other.starts_with('-') => asked_for = Some(PathBuf::from(other)),
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
@@ -3011,6 +3019,24 @@ fn main() {
         || audit_seconds.is_some()
         || dt_export.is_some();
     let mut el = (!scripted).then(|| EventLoop::new().expect("event loop"));
+    if el.is_some() {
+        fio_app::platform::listen();
+        if fio_app::user_paths::is_packaged() {
+            fio_app::associate::tell(&root);
+        }
+    }
+    // Started by itself, Fio asks what for.
+    let game = root.join("packages/Multiplayer.fiopak");
+    if let Some(el) = el.as_mut().filter(|_| alone && game.exists()) {
+        match launcher::ask(el, &root) {
+            Some(launcher::Choice::Multiplayer) => {
+                (asked_for, way) = (Some(game), kiosk::Way::Play);
+            }
+            Some(launcher::Choice::File(path)) => asked_for = Some(path),
+            Some(launcher::Choice::Nothing) => return,
+            Some(launcher::Choice::Editor) | None => {}
+        }
+    }
     let mut splash = el.as_mut().and_then(|el| splash::Splash::open(el, &root));
     let mut stage = |percent, what: &str| {
         if let Some(s) = splash.as_mut() {
@@ -3252,7 +3278,6 @@ fn main() {
     stage(75, "Starting the renderer");
     if let Some(el) = &el {
         el.set_control_flow(ControlFlow::Wait);
-        fio_app::platform::listen();
     }
     // The Python editor's bundled font, at its [Display] font_size.
     qt::install_fonts(&egui_ctx, &root, settings.font_size);
@@ -3520,7 +3545,7 @@ fn main() {
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("fiopak"))
         {
-            app.package_at_start = Some(path);
+            app.package_at_start = Some((path, way));
         } else {
             app.open_asked(path);
         }

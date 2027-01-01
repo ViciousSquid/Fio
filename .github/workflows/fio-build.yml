@@ -191,6 +191,7 @@ jobs:
             target/x86_64-apple-darwin/release/fio-app
           for item in $FIO_DATA; do cp -R "$item" "$app/Resources/"; done
           cp assets/icon.icns "$app/Resources/icon.icns"
+          cp assets/fiopak.icns "$app/Resources/fiopak.icns"
           cat > "$app/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -208,10 +209,25 @@ jobs:
             <key>NSHighResolutionCapable</key><true/>
             <key>CFBundleDocumentTypes</key>
             <array><dict>
-              <key>CFBundleTypeName</key><string>Fio map or game package</string>
+              <key>CFBundleTypeName</key><string>Fio game package</string>
+              <key>CFBundleTypeRole</key><string>Editor</string>
+              <key>LSHandlerRank</key><string>Owner</string>
+              <key>CFBundleTypeIconFile</key><string>fiopak</string>
+              <key>LSItemContentTypes</key><array><string>com.fio.fiopak</string></array>
+            </dict><dict>
+              <key>CFBundleTypeName</key><string>Fio map</string>
               <key>CFBundleTypeRole</key><string>Editor</string>
               <key>LSHandlerRank</key><string>Alternate</string>
-              <key>CFBundleTypeExtensions</key><array><string>json</string><string>fiopak</string></array>
+              <key>CFBundleTypeExtensions</key><array><string>json</string></array>
+            </dict></array>
+            <key>UTExportedTypeDeclarations</key>
+            <array><dict>
+              <key>UTTypeIdentifier</key><string>com.fio.fiopak</string>
+              <key>UTTypeDescription</key><string>Fio game package</string>
+              <key>UTTypeIconFile</key><string>fiopak</string>
+              <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+              <key>UTTypeTagSpecification</key>
+              <dict><key>public.filename-extension</key><array><string>fiopak</string></array></dict>
             </dict></array>
           </dict>
           </plist>
