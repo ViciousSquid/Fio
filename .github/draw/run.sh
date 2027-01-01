@@ -11,6 +11,7 @@ swiftc -O "$J/encode.swift" -o "$RUNNER_TEMP/encode" && python3 "$J/maps.py" || 
 echo "ready after $SECONDS s"; df -h . | tail -1
 load() { echo "$(date -u +%T) $1 $(sysctl -n vm.swapusage | tr -s ' ') | $(top -l 2 -n 0 -s 1 | grep -E '^(CPU usage|PhysMem)' | tail -2 | tr '\n' ' ')"; }
 load before; ( while sleep 25; do load during; done ) & watch=$!
-ls -d "$J"/r/*/ | sed 's,/$,,' | xargs -P 2 -n 1 taskpolicy -c utility bash "$J/one.sh"    # two at a time of four threads each, after the apps of whoever uses the Mac: two cores stay free
+side=2; grep -q 3840x2160 "$J"/r/*/args && side=1
+ls -d "$J"/r/*/ | sed 's,/$,,' | xargs -P $side -n 1 taskpolicy -c utility bash "$J/one.sh"    # two at a time (4K: one) of four threads each, after the apps of whoever uses the Mac: two cores stay free
 kill $watch; sleep 5; load after
 rm -f "$OUTDIR"/*.sb-* "$RUNNER_TEMP/encode"; ls -la "$OUTDIR"
