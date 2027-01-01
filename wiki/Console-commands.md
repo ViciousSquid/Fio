@@ -162,7 +162,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `screenshot` | | none | *New in 4.0.* Saves what the view shows as a JPEG, without the console over it. The console prints the full path as a link that opens the picture. User-only. |
 | `monsterdebug` | | `[on\|off]` | Opens or closes the Monster Debug window: overview, inspector, perception, combat and patrol. **F7** in Play. User-only. |
 | `botbrains` | | | Opens or closes [Bot Brains](https://github.com/ViciousSquid/Fio/wiki/Bots#look-inside-bot-brains): what a game's bots have learned. User-only. |
-| `botdebug` | | `[on\|off]` | Opens or closes the bots' window. Bots do not run in 4.0 yet. User-only. |
+| `botdebug` | | `[on\|off]` | Opens or closes [Bot Debug](https://github.com/ViciousSquid/Fio/wiki/Bots#bot-debug): the decisions of every bot, and of every Monster in a map without bots. User-only. |
 | `message` | | `"text"` | Play only. Shows a transient message on the first play-view message line. |
 | `message2` | | `"text"` | Play only. The same on the second line. |
 | `message3` | | `"text"` | Play only. The same on the third line, drawn in the Rushford font. |
@@ -282,7 +282,6 @@ Flag.OnCollected   → Cmd.RunCommand   (parameter: "sound flag.wav Base")
 | `firing <who> <times>` | `firing !player 2` | How fast they shoot: 0.05 to 8, `1` as usual. A weapon that has no wait between shots, like the pistol, shoots twice for each click at `2` |
 | `trail <who> [on\|off]` | `trail Goblin` | The waves in the air that flying monsters leave behind them, for somebody who walks too |
 | `above <who> [picture]` | `above !player assets/sprites/health.png` | A picture over their head. Without a picture: nothing |
-
 | `glow <who> [red green blue]` | `glow !player 255 31 26` | They give off light in that colour, 0 to 255 each. Without a colour: no more. A pickup shines too, if you give it the property `glow` with three such numbers; its light is out while it is away |
 | `arrive <who> [red green blue]` | `arrive Goblin 255 125 8` | The spawn effect: for 2.3 seconds rings of light, fire and stones rise round them from the floor and light up what is near, while they fade in. Without a colour it is white. `x y z` works as well, for the light and fire alone. A Player Start plays it by itself |
 | `overlay <who> [red green blue]` | `overlay !player 255 72 20` | Something in that colour writhes round the edges of their screen, and the middle stays clear. It comes in 1 second. Without a colour it goes in 2. Give it to a monster, and whoever spectates it sees it |
@@ -387,7 +386,10 @@ How the fog band is worked out: an un-pinned start is 60% of the view distance a
 | `hitboxes` | | `[on\|off\|toggle]` | Play only. Outlines every shootable monster's actual hit sphere (what player shots and melee test) in pink. |
 | `reflections` | | `[on\|off\|toggle]` | Turns every screen-space reflection (water, wet [decals](https://github.com/ViciousSquid/Fio/wiki/Decals), *in 4.0* also every shiny surface in full lighting) on or off. On, they still fade with distance. Works in the editor and in Play. |
 | `playershadows` | | `[on\|off\|toggle]` | *New in 4.0.* Players and monsters throw their own shape as a shadow, away from each lamp near them. The 12 nearest to you throw one, up to 1,800 units away; the others throw none. Off by default. Works in the editor and in Play, and is saved: `playershadows = True` under `[Renderer]` in `settings.ini`. Example: `playershadows` switches it. |
+| `antialiasing` | `aa` | `[0\|1\|2\|4\|8\|default]` | *New in 4.0.* Smooth edges: `0` none, `1` an edge filter, `2`, `4` or `8` that many samples a pixel. `default` goes by the [quality](https://github.com/ViciousSquid/Fio/wiki/Renderer). Saved as `[Renderer] antialiasing`. |
+| `radiosity` | | `[1\|0]` | *New in 4.0.* Full lighting, under a sky: daylight bounces off what it falls on and lights what is beside it. Off as Fio starts, unless the map has it on. |
 | `decalfade` | | `[distance]` | How far from the camera wet decals reflect: fully to two thirds of the distance, fading to none at it. `0` turns decal reflections off. Default 1536. No argument prints the current value. |
+| `achievements` | | `[clear]` | *New in 4.0.* Lists the achievements the player has in this map or game ([Goals](https://github.com/ViciousSquid/Fio/wiki/Goals-and-Receptacles)). `clear` forgets them, so that each can be given again. |
 | `missing` | | `[clear]` | Lists every file asked for this session and not found: kind, path, what wanted it and how often. `missing clear` forgets them, so each is reported again. See [Missing Files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files). |
 
 ## Portals
@@ -406,7 +408,7 @@ All portal commands address a [Portal](https://github.com/ViciousSquid/Fio/wiki/
 
 ## Commands of 3.6 that are gone
 
-`addbot`, `removebot`, `fraglimit`, `dflaglight` and `spectate` belonged to the [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) of Fio 3.6.
+`addbot`, `removebot`, `fraglimit` and `dflaglight` belonged to the [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) of Fio 3.6. In [Multiplayer](https://github.com/ViciousSquid/Fio/wiki/Multiplayer) you add and remove bots from the menu over a match. `spectate` is another command now, [see above](#game-commands).
 
 ## Names that are not commands
 
@@ -414,7 +416,7 @@ All portal commands address a [Portal](https://github.com/ViciousSquid/Fio/wiki/
 
 ## Extending and testing
 
-* The list of commands is `ACCEPTED`, and the words of `help` are `HELP_SECTIONS`, both in `fio-rs/crates/fio-app/src/console.rs`. What map logic must not run goes in `USER_ONLY`.
+* The list of commands is `ACCEPTED`, and the words of `help` are `HELP_SECTIONS`, both in `app/fio-app/src/console.rs`. What map logic must not run goes in `USER_ONLY`.
 * The commands themselves are in `console_cmds.rs`, `console_each.rs` (the game commands), `console_io.rs`, `console_view.rs`, `console_tools.rs` and `savegame_ui.rs` in the same folder.
 * A test fails when a command is missing from `help` or from this page.
 * Tests: `console_tests.rs`, `console_ui_tests.rs`, and those in `console.rs`.

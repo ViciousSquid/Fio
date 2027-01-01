@@ -4,7 +4,7 @@
 
 How the bots of **Multiplayer** think, and what they learn. A bot is an ordinary [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) on an ordinary [navigation mesh](https://github.com/ViciousSquid/Fio/wiki/Navigation). The game's own code only tells it where to go. The code is in `sdk/examples/multiplayer/src`, and you may use it in your own game.
 
-**To see what they have learned:** type `botbrains` in the console. [More below](#look-inside-bot-brains)
+**To see what they have learned:** type `botbrains` in the console ([below](#look-inside-bot-brains)). **To see what they are doing now:** **Debug > Bot Debug** ([below](#bot-debug)).
 
 ## Who does what
 
@@ -33,6 +33,7 @@ Only what it could see or hear itself. It is never told where you are.
 | **A flag, or who has it** | One of its team sees it. That one tells the rest |
 
 - **You can hide in shadows.** What counts is the light where you are, and a shot gives you away for a moment. Your own monsters can do the same: [Monster Behaviours](https://github.com/ViciousSquid/Fio/wiki/Monster-Behaviours).
+- **You can hide behind smoke.** Thin smoke they see through, thick smoke they do not: they go and look where they saw you last. No arena has the [cigarette](https://github.com/ViciousSquid/Fio/wiki/Items#the-cigarette) that makes it yet.
 - **Walls stop the sound of steps and shots.** A fight behind a wall is not heard.
 - **It remembers where it last saw you**, for 10 seconds, and goes there to look. If you have left, it has lost you.
 - **It does not know what you took.** Farther off than it can hear you take it, it finds the place empty, or sees you take it.
@@ -92,6 +93,12 @@ Everything else gets a score. It does what has the highest one.
 
 The match goes on without you. While you are dead, the bots fight, fetch and guard as ever, and your camera follows the one that killed you. A bot stands still only for a moment: to look round at the end of its way, or to wait for a lift, a door or a pickup that is nearly back.
 
+### It jumps
+
+As high as you, and always on the run: in a fight, to be harder to hit; now and then on its way; and to get free when it is stuck. It looks first, so it does not jump under a low ceiling or off into a pit. The better the bot, the more it jumps in a fight. It is the Monster setting **Jumps** ([Monster Behaviours](https://github.com/ViciousSquid/Fio/wiki/Monster-Behaviours)), and your own monsters can have it.
+
+**Rocket jumps:** a normal bot takes 4 of 10 chances to jump up to a ledge with a rocket at its feet, a hard one 8 of 10, an easy one none.
+
 ### It does not walk on rails
 
 The navigation's route is something to stay near. Now and then a bot goes a stretch of its own, and comes back to the route when it is lost or stuck. A bot that is new to an arena wanders more. With the flag it keeps to the route. This is the Monster setting **Strays from its route**.
@@ -138,7 +145,7 @@ Everybody is a flying monster and begins with only the mouth. The bots think as 
 
 ## What they learn from playing
 
-A bot begins knowing nothing. Each has knowledge of its own: what one learns, the others do not know.
+Each has knowledge of its own: what one learns, the others do not know. They come with an hour or so of practice, from matches they played against each other before Fio was shipped. From then on they learn from playing with you. (`practised no` in the game's `match.txt` has them begin knowing nothing.)
 
 It is kept as **items in the bot's inventory**. So your wires can use it as they use any item: `CheckItem` asks for it, `GiveItem` teaches it, `TakeItem` makes the bot forget.
 
@@ -244,9 +251,15 @@ It shows any game whose memory has this form:
 
 `about` is what each number is called and means. A game's code hands this to Fio with `remember` (see `sdk/README.md`).
 
-### Where it is kept, and how to have them forget
+## Bot Debug
 
-In Fio's folder `persistence`, where [LogicStates that are persistent](https://github.com/ViciousSquid/Fio/wiki/LogicState) are kept too: in `game-Multiplayer-...`, the file `b0750000-0000-4000-8000-000000000001.json`. To have them forget everything, delete that file while the game is not being played. What an earlier Fio kept in the saves moves there by itself. Loading an older saved game takes nothing away.
+**Debug > Bot Debug**, or `botdebug` in the console, opens a window beside the 3D view that watches every bot while you play: what it has decided, whom it is after, its health, its route and its weapon. Click one for all there is to know about it. **Recent decision changes** lists its last forty.
+
+**F7** in Play opens Monster Debug, the same for what Fio's Monster AI does: aims, sees, walks. Its **Sight lines** are drawn in the view.
+
+## Where their memory is kept, and how to have them forget
+
+What they have learned is in Fio's folder `persistence`, where [LogicStates that are persistent](https://github.com/ViciousSquid/Fio/wiki/LogicState) are kept too: in `game-Multiplayer-...`, the file `b0750000-0000-4000-8000-000000000001.json`. To have them forget everything, delete that file while the game is not being played. What an earlier Fio kept in the saves moves there by itself. Loading an older saved game takes nothing away.
 
 The file stays small. It holds totals, not a list of what happened, so a thousand hours of play take no more room than a day. A bot remembers grudges against 16 names at most, and the bots' part of the file is never longer than 128 KB: past that (some twenty arenas) they forget the arena they have played least.
 

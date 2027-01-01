@@ -1,5 +1,5 @@
-# Fio 4.0
-> _In development_
+# Fio 4.0.1.0
+> _January 2027_
 
 Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and plays them the same way. It needs no Python, and draws through Vulkan, Metal or Direct3D 12 instead of OpenGL.
 
@@ -9,7 +9,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Fio asks what you want to do.** Start it and a small window offers **Start Editor**; **More options** adds **Start Multiplayer**, which plays full screen without the editor, and closes Fio when you quit. A map or package you open with Fio goes straight in
 - **Double-click a `.fiopak` to play it**, on Windows, macOS and Linux. Right-click it for **Edit in Fio** (Windows), or **Open With** (Linux). On Windows and Linux, start Fio once first. Packages have their own icon. If another program already opens `.fiopak` files, Fio leaves that alone
 - **New map: DM_Space.** Open it and press **Play** for a match against bots. Deathmatch on two decks of a space station where plants are grown: a farm hall under high windows, small laboratories behind glass, and the Earth outside. Tall rooms for flyers
-- **A camera flight through each DM and CTF map**, in `cutscenes/`. Example: open DM_Space, give a LogicCamera the cutscene `cutscenes/DM_Space_showcase.json` set to **Start when Play Mode begins**, and press Play
+- **A camera flight through each DM and CTF map**, in `cutscenes/`. Example: open DM_Space, give a LogicCamera the cutscene `cutscenes/DM_Space_showcase.json`, connect the Player Start's `OnPlayerSpawn` to the camera's `Start`, and press Play
 - **You no longer catch on corners.** Where two walls are cut to meet at a corner, or a railing ends at a wall, you and the bots could be held while sliding along. Now you go past
 - **Bots are never stronger or faster than you.** In Multiplayer every bot does the same damage as you with the same weapon, and runs at your speed, on Easy, Normal and Hard alike. Hard bots did 40 % more damage and ran faster. Skill is now only how well they aim, react and think
 - **Bots jump.** In Multiplayer they jump as high as you, and always on the run: in a fight, now and then on their way, and to get free when they are stuck. They look first: never under a low ceiling, nor off into a pit. For your own monsters: the new Monster setting **Jumps**. Example: 40. Off (0) by default
@@ -17,6 +17,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Bots with the flag keep moving.** In Capture the Flag a bot that is home with your flag, while its own is gone, goes about near its base. It stood on the spot
 - **Barrels no longer hang in the wall.** A barrel, or anything else heavy, pushed into a slanting wall built of low pieces was lifted up through it and stayed there. It comes out again where it went in
 - **Whoever joins says who they are.** Before Fio connects you with a friend's game, it asks for your name and your character
+- **Sections.** A part of a map that comes and goes as one. Draw a box brush round it, then **View > Visibility > Sections > New from Selection**. Example: a cellar that is only there while somebody is in it. [Sections](https://github.com/ViciousSquid/Fio/wiki/Sections)
 - **Pickups ready to use.** Right-click empty space in a 2D view > **Pickup**: Pistol, Shotgun, Rocket launcher, Shot ammo, Rocket ammo, Sml Health, Lrg Health. Each is there to be walked over, and comes back. In every map, with or without Multiplayer
 - **Monsters that can be fooled.** Five new settings on a Monster, tab **AI**, under **Behaviours**, all off to begin with. **Fooled by the dark**: players can hide in shadows. **Remembers**: it cannot see through walls, and looks where it last saw or heard you. **Flees when weak**: it runs for health or cover, and comes back. **Hunts**: it searches the places you may have gone to. **Skill**: 0 easy to 100 hard. Example: a guard with the first two walks past you in an unlit corner. [Monster Behaviours](https://github.com/ViciousSquid/Fio/wiki/Monster-Behaviours)
 - **You can hide from bots in the dark** in Multiplayer. A shot gives you away
@@ -155,7 +156,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Aim a camera by hand.** Hold Shift and drag an arrow out of a LogicCamera, in a 2D view or the 3D view: it looks along the arrow. Its eye button shows in the 3D view what it sees.
 - **Heat maps.** Tick **Heat map** on a navigation mesh and Fio learns the busy ways of a map while it is played, by monsters and players. Busy links turn yellow, then red. [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState)
 - **Game code.** A game can bring code of its own in its `.fiopak`. Fio runs it in a sandbox: it can't read your files, use the internet or run other programs. [Game Code](https://github.com/ViciousSquid/Fio/wiki/Game-Code)
-- **Networking.** Tools > Networking connects up to 8 machines by a friend code, an address or your own network. Playing one match together over it is still to come. [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking)
+- **Networking.** Tools > Networking connects up to 8 machines by a friend code, an address or your own network. Then you play the same match. [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking)
 - **BigWorld** is the name of the entity in the right-click menu of a 2D view, where it is the first.
 - **Asset Browser:** the pack `theme_1970s` is unticked until you tick it.
 - **Asset Browser, Maps tab:** a button above the list switches between your maps and your game packages: **Switch to package view** and **Switch to map view**.
@@ -165,8 +166,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Monsters wait for a lift at its door.** On a scouted map they no longer wait behind the shaft's wall, and one that is put somewhere else on its way to a lift looks for its way from there. A lift's trigger brush must have **Monsters** ticked and reach up to a monster's middle, 96 units above the floor. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
 - **Blood that looks like blood**: wet, dark where it is deep, with fine edges and spatter. It is the same amount in the same places as before, without the fountains.
 - **The dead sink into their remains**, instead of changing from one picture to the next at once.
-- **Multiplayer**, the first official extension, comes with Fio: Deathmatch, Team Deathmatch and Capture the Flag against bots, in five arenas, with a menu. The bots know only what they see and hear. Each learns for itself, as a player does: its way about, where the pickups are, where it wins, to aim, and who has it coming. They remember it the next time. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots) It takes the place of 3.6's Deathmatch plugin. **To play it:** double click **Multiplayer.fiopak** in the Asset Browser's **Packages** list, or choose it in **Tools > Play Game Package...**. The game is in Fio's `packages` folder, its sources in `sdk/examples/multiplayer`.
-- **Your own maps in Multiplayer.** The menu's **ALL MAPS** slider goes on from the arenas to every map in your maps folders. Example: slide to the end for the last of your own. The map needs a Player Start; its own monsters take no part, and with only one Player Start the bots find more places to come in.
+- **Multiplayer**, the first official extension, comes with Fio: Deathmatch, Team Deathmatch and Capture the Flag against bots, in six arenas, with a menu. The bots know only what they see and hear. Each learns for itself, as a player does: its way about, where the pickups are, where it wins, to aim, and who has it coming. They remember it the next time. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots) It takes the place of 3.6's Deathmatch plugin. **To play it:** double click **Multiplayer.fiopak** in the Asset Browser's **Packages** list, or choose it in **Tools > Play Game Package...**. The game is in Fio's `packages` folder, its sources in `sdk/examples/multiplayer`.
+- **Your own maps in Multiplayer.** The menu's **ARENA** list goes on from the arenas to every map in your maps folders. The map needs a Player Start; its own monsters take no part, and with only one Player Start the bots find more places to come in.
 - **Multiplayer has no Save Game and Load Game.** A match is played, not kept: the pause menu leaves both out while Multiplayer is played
 - **Characters.** A map or its game can say who the players are: the marine or the hazmat suit in any colour, the brute, or a flying monster in any colour that really flies. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#characters)
 - **Haste**, a power-up in Multiplayer: for 10 seconds you walk, fly and shoot twice as fast, leave a trail, and carry the seconds left above your head and its icon on your HUD. Its place counts down from 60 until it is back. The bots know what it is worth. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#haste)
@@ -178,7 +179,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Bots on foot and in the air in one match**: **BOTS ARE: MIXED** in Multiplayer's menu.
 - **Spectate through a player's eyes.** Left click shows what a player sees, with their health, weapon and ammunition on the HUD; left click again: the next. Right click follows one from behind: turn the camera about them with the mouse, and five seconds after it goes back behind by itself. Space flies free. Flying free, Space goes up, C goes down and W goes where you look. Whoever you follow is seen from the side the camera is on. Through a flyer's eyes there is a HUD as through anybody's. The HUD of a flyer shows the weapon it has taken up, as everybody's does. The controls show for a few seconds and fade.
 - **Everybody runs in Multiplayer.** Players run, and walk with Shift held; bots run too (they walked), and walk only now and then, with nobody about. Haste is twice a run. In every game Shift is now heard on a Mac also where the system tells of it only as a modifier.
-- **All arenas are in Multiplayer's menu at once**, DM Retro and CTF Tunnel first: they were hidden behind a slider.
+- **All arenas are in Multiplayer's menu at once**, in a list with a picture of each.
 - **Rockets blast as barrels do**: 300 units far (it was 160) and with half as much push again. Example: one that lands beside somebody throws them.
 - Console: `spectate` and `always_run`.
 - Fio is grey for less than two seconds as it opens (it was six).
@@ -210,7 +211,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Dice.** LogicDice rolls dice, random numbers and odds for a map, and shows them tumbling: over the game, in the console, in a window or on a GUI. [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice)
 - **A sun that moves costs less.** Its shadows are drawn again once in six frames at most, however fast the day goes. A light that **Follows the sun** has its shadows drawn a few at a time, and in split screen in a very large map neither player's sun shadows are drawn again while the sun stands still.
 - **One sun, not two.** A light that **Follows the sun** is the sun for simple lighting. In full lighting it is now off while the map's own sun shines: both were added together before. If a map looks too dark or too bright after this, change the **Intensity** of the sun in the Player Start's **HD Sky**.
-- **A sun in simple lighting.** The Player Start's HD Sky has a new row, **Sun in simple lighting**: above 0, simple lighting has the map's sun with its shadows, in place of the big light that stood in for it, and draws faster than with that light. It is off unless you set it. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#sun-in-classic)
+- **A sun in simple lighting.** The Player Start's HD Sky has a new row, **Sun in simple lighting**: above 0, simple lighting has the map's sun with its shadows, in place of the big light that stood in for it, and draws faster than with that light. It is off unless you set it. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#sun-in-simple-lighting)
 - **The sun's shadows cost much less in a furnished map**, in full lighting too: small and distant things are drawn into them with simpler shapes. In the 1970s office that is 4 million triangles instead of 30.
 - **Bars** in the GUI Editor, for health or progress. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#bars)
 - **The death screen** can have your own words, or be turned off for one of your own. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#the-death-screen)
@@ -272,7 +273,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Your character** is one of them, chosen in Settings > Appearance, for each player. It replaces the glasses. Marine wears no backpack as a player; as a monster he does. [Settings Window](https://github.com/ViciousSquid/Fio/wiki/Settings-Window)
 - **Loading:** the splash, and the panel shown while a map opens, say what is being loaded. A map's pictures and models are ready before it can be played. Turn that off in Settings > Editor > Cache to open very large maps at once.
 - **Hollow** is on a brush's right-click menu too.
-- **Tinted textures.** A brush's colour tints its textures. [Brushes](https://github.com/ViciousSquid/Fio/wiki/Basic-concept--Brushes)
+- **Tinted textures.** A brush's colour tints its textures. [Brushes](https://github.com/ViciousSquid/Fio/wiki/Basic-concept:--Brushes)
 - **Every object has a UUID of its own, for good.** Nothing can change one, two objects can never share one, and a hand-written map with other text there is given real ones as it opens, its connections, visgroups and Logic Graph following.
 - **I/O goes by UUID everywhere.** Two relays or two gates that share a name no longer disturb each other, a cut brush's pieces stay in its visgroup, a LogicState made by a LogicSpawner works, and generated levels have real UUIDs. On big maps, firing at a group and spawning are far quicker.
 - **Colours** are picked the same way everywhere: a wide button of the colour, which opens the picker.
@@ -293,7 +294,6 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NOT IN 4.0 YET
 
-- Deathmatch's matches, bots and LAN play
 - Plugins of your own
 - The Android player, which is still 3.6's
 
@@ -1296,7 +1296,7 @@ Breaking changes and upgrade notes
 ### v2.2.0.1908
 
 * UI fixes and performance enhancements
-* **NEW:** [`BigWorld`](https://github.com/ViciousSquid/Fio/tree/2.2.0.1908_Latest/plugins/bigworld) Plugin for massive worlds; streams only the area around the player.
+* **NEW:** [`BigWorld`](https://github.com/ViciousSquid/Fio/tree/v2.2.0.1908/plugins/bigworld) Plugin for massive worlds; streams only the area around the player.
 
 ---
 
@@ -1317,7 +1317,7 @@ Breaking changes and upgrade notes
 ### v2.1.0.0 | MILESTONE 6
 
 * **NEW:** **Plugin** API v1.3 provides primitives and extension points ([Documented here](https://github.com/ViciousSquid/Fio/wiki/Plugin-API)) 
-* **NEW:** [`Tidy`](https://github.com/ViciousSquid/Fio/tree/2.2.0.1908_Latest/plugins/tidy) Plugin for building "put everything away" games
+* **NEW:** [`Tidy`](https://github.com/ViciousSquid/Fio/tree/v2.2.0.1908/plugins/tidy) Plugin for building "put everything away" games
 * **FIXED:** Improved package map discovery and ensured plugin metadata is not treated as playable maps.
 * ****I/O System:****
   * **FIXED:** Added missing inputs/outputs in IO manager
@@ -1329,7 +1329,7 @@ Breaking changes and upgrade notes
 
 ### v2.0.1.0
 
-* **NEW:** [Fio Player for Android](https://github.com/ViciousSquid/Fio/tree/2.2.0.1908_Latest/player) - (under development)
+* **NEW:** [Fio Player for Android](https://github.com/ViciousSquid/Fio/tree/v2.2.0.1908/player) - (under development)
 * No changes to `editor` or `engine`
 
 ---

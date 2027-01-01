@@ -6,11 +6,11 @@ Fio's map logic is an **Input/Output (I/O) event system**: an entity fires a nam
 
 | | |
 | :--- | :--- |
-| Inputs and outputs of each type | `fio-rs/crates/fio-logic/src/registry.rs` |
-| Input handlers | `handlers.rs` in `fio-logic/src`; `io_world_inputs.rs` in `fio-sim/src` |
-| Dispatcher | `manager.rs` in `fio-logic/src` |
-| Groups as targets | `groups.rs` in `fio-logic/src` |
-| Triggers, timers | `triggers.rs`, `timing.rs` in `fio-logic/src` |
+| Inputs and outputs of each type | `engine/fio-logic/src/registry.rs` |
+| Input handlers | `handlers.rs` in `engine/fio-logic/src`; `io_world_inputs.rs` in `engine/fio-sim/src` |
+| Dispatcher | `manager.rs` in `engine/fio-logic/src` |
+| Groups as targets | `groups.rs` in `engine/fio-logic/src` |
+| Triggers, timers | `triggers.rs`, `timing.rs` in `engine/fio-logic/src` |
 
 ## Authoring connections
 
@@ -142,6 +142,7 @@ A trigger is a brush with `is_trigger: true` (Property editor → *Is Trigger*).
 | `trigger_deletes` (**Deletes what falls in**) | `false` | bool | Physics objects that move inside are deleted until Stop, and the dead leave no body there. *New in 4.0* |
 | `trigger_save` | `none` | `none`, `quicksave`, `quickload` | Queues that console command on activation |
 | `disabled` | `false` | bool | A disabled trigger is not polled |
+| `show_aabb_bounds` (**Show AABB**) | `false` | bool | Draws the trigger's box in the editor |
 
 Behaviour:
 
@@ -253,6 +254,21 @@ See also [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-M
 | `OnFullyClosed` | — | Progress returns to the start position; also when a PathNode chain ends |
 | `OnPathNodeReached` | node name | The mover arrives at a PathNode |
 
+### `section` (brush)
+
+*New in 4.0.* A box round a part of the map that comes and goes as one: see [Sections](https://github.com/ViciousSquid/Fio/wiki/Sections).
+
+| Input | Effect |
+| :--- | :--- |
+| `TurnOff` | Hides and switches off everything in it |
+| `TurnOn` | Brings it all back, as it was |
+| `Toggle` | The other of the two |
+
+| Output | Fired when |
+| :--- | :--- |
+| `OnTurnedOn` | The section is turned on |
+| `OnTurnedOff` | The section is turned off |
+
 ### `brush` (plain brush)
 
 | Input | Parameter | Effect |
@@ -282,7 +298,7 @@ No outputs, and none of the generic inputs: anything else sent to it is ignored 
 | :--- | :--- | :--- | :--- |
 | `light` | `TurnOn`, `TurnOff`, `Toggle`, `SetBrightness` (float 0–10), `SetColor` (`R G B`), `EnableShadows`, `DisableShadows`, `ToggleShadows`, `FadeIn` (seconds), `FadeOut` (seconds), `Hide`, `Show`, `ToggleVisibility`, `StartPath` (travel along its path nodes, or carry on from where it paused), `StopPath` (pause on its path), `TogglePath` | `OnPathNodeReached` (payload: node name), `OnPathEnd`, `OnTurnedOn`, `OnTurnedOff`, `OnShadowsEnabled`, `OnShadowsDisabled` | [Light](https://github.com/ViciousSquid/Fio/wiki/Light) |
 | `speaker` | `PlaySound`, `StopSound`, `Toggle`, `SetVolume` (float 0–1), `Hide`, `Show`, `ToggleVisibility` | `OnSoundStarted`, `OnSoundFinished` | [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker) |
-| `prop` (and `prop_physics`) | `Enable`, `Disable`, `Collect`, `Respawn`, `SetValue` (int), `Drop`, `Wake`, `Hide`, `Show`, `ToggleVisibility`, `Explode` (if Explosive), `Damage` (int amount; blank = 10; an Explosive prop explodes once it has taken its Health), `StartRotate`, `StopRotate`, `ToggleRotate`, `ReverseRotate`, `SetRotateSpeed` (degrees a second, for this Play) | `OnCarried`, `OnDropped`, `OnRest`, `OnCollected`, `OnRespawn`, `OnBurn`, `OnExplode`, `OnRotateStarted`, `OnRotateStopped` | [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop), [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) |
+| `prop` (and `prop_physics`) | `Enable`, `Disable`, `Collect`, `Respawn`, `SetValue` (int), `Drop`, `Wake`, `Hide`, `Show`, `ToggleVisibility`, `Explode` (if Explosive), `Damage` (int amount; blank = 10; an Explosive prop explodes once it has taken its Health), `StartRotate`, `StopRotate`, `ToggleRotate`, `ReverseRotate`, `SetRotateSpeed` (degrees a second, for this Play) | `OnCarried`, `OnDropped`, `OnRest`, `OnCollected`, `OnRespawn`, `OnBurn`, `OnExplode`, `OnRotateStarted`, `OnRotateStopped`, `OnRotateBeat`, `OnPutAway` | [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop), [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) |
 | `playerstart` | — | `OnPlayerSpawn`, `OnPlayerDeath` (`{value}`: who did it), `OnKeyDown`, `OnKeyUp` (payload: the key's name), and `OnKey_<name>` for each of its [game keys](https://github.com/ViciousSquid/Fio/wiki/Player-Start#game-keys) | [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start) |
 | `levelchanger` | `Trigger`, `ChangeLevel` (optional map name) | `OnUse` | [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) |
 | `monster` | `Enable`, `Disable`, `Kill`, `SetTarget` (entity name; blank = player), `Wake`, `Sleep`, `SetHealth` (int), `GiveHealth` (int), `GiveAmmo` (int), `GiveItem`, `TakeItem`, `CheckItem` (an item's name, or `name count`), `Respawn` (optional int health), `Hide`, `Show`, `ToggleVisibility` | `OnDeath`, `OnDamaged` (`{value}`: who did it), `OnSeePlayer`, `OnLostPlayer`, `OnAttack`, `OnRespawn`, `OnPickup` (payload: the health or ammo it has now, or the item's name), `OnLowAmmo`, `OnOutOfAmmo`, `OnItemGiven`, `OnItemTaken`, `OnHasItem`, `OnItemMissing` (payload: the item's name) | [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) |

@@ -197,7 +197,7 @@ World.OnTrue         → BossDoor.Open                 (fire once)
 
 ## Source
 
-`fio-rs/crates/fio-logic/src/store.rs` (the stores) and `values.rs` (types, comparison, arithmetic).
+`engine/fio-logic/src/store.rs` (the stores) and `values.rs` (types, comparison, arithmetic).
 
 ## See also
 

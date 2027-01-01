@@ -1,11 +1,13 @@
 > Applies to Fio 4.0.
 
-# View Filters and VisGroups
+# Visibility
+## View Filters and VisGroups
 
-View filters decide what the editor's views show while editing. There are three independent mechanisms:
+View filters decide what the editor's views show while editing. There are four independent mechanisms:
 
 - **Filter groups** ("auto visgroups") — every brush and entity belongs to exactly one kind (world brushes, triggers, lights, …) and each kind can be shown or hidden.
 - **User visgroups** — named sets of brushes and entities, by stable id, each shown or hidden. A visgroup has its own UUID and can also be the target of an I/O connection.
+- **[Sections](https://github.com/ViciousSquid/Fio/wiki/Sections)** (*new in 4.0*) — parts of the map that come and go as one in Play; here they can be hidden while you work.
 - **The cordon** — a box; while it is on, only what reaches into it is shown.
 
 They hide objects from the 3D view, the 2D views, picking and connection lines. They never change the map's objects and they never apply in Play: Play always shows the world as it is. They are separate from the per-object `hidden` and `lock` flags, which are authored map state (see [Per-object hidden and lock flags](#per-object-hidden-and-lock-flags)).
@@ -13,7 +15,7 @@ They hide objects from the 3D view, the 2D views, picking and connection lines. 
 ## Using it
 
 - **Filter menu** (menu bar): one checkable entry per kind of object, ticked while it shows, then *Show All*.
-- **Visgroups & Cordon window**: the eye button on the toolbar, or *View → Visgroups / Cordon* (checkable; both follow the window's visibility).
+- **Visibility window**: the eye button on the toolbar, or *View → Visibility*.
 - **Scene hierarchy**: right-click objects → *Visgroup* → *New Visgroup from Selection...*, add to / remove from an existing visgroup, or *Manage Visgroups...*.
 
 ### Filter groups
@@ -45,9 +47,9 @@ In menu order:
 
 Filter-group state is session state: it is not written to the map or to `settings.ini`, and loading a map does not reset it.
 
-### The Visgroups & Cordon window
+### The Visibility window
 
-A window with four tabs: **User**, **Groups**, **Auto** and **Cordon**. The padlock button keeps it on top of everything; that choice is stored as `[Visgroups] always_on_top` in `settings.ini`.
+A window with five tabs: **User**, **Groups**, **Auto**, **Sections** and **Cordon**. The padlock button keeps it on top of everything; that choice is stored as `[Visgroups] always_on_top` in `settings.ini`.
 
 **User tab** — a list of visgroups with a checkbox (shown/hidden) and the number of members that still exist in the map.
 
@@ -72,6 +74,8 @@ Double-click a name to rename it; untick a visgroup to hide its members. An obje
 Double-click a group's name to rename it; double-click a member to select it.
 
 **Auto tab** — the same twenty filters as the Filter menu, as a checklist, plus *Show All*.
+
+**Sections tab** — the map's [sections](https://github.com/ViciousSquid/Fio/wiki/Sections), each with a tick and how much belongs to it. The tick shows or hides it in the editor only: nothing is saved, and every section is shown when a map is opened. The buttons are on the [Sections](https://github.com/ViciousSquid/Fio/wiki/Sections#the-sections-tab) page.
 
 **Cordon tab** — *Cordon on: show only what is inside the box*, Min/Max X, Y, Z (whole units, step 16, range ±1 000 000) and *Set from Selection*, which fits the box round the selected objects (brush bounds, entity positions) and turns the cordon on. The default box is −512..512 on every axis. Corners are reordered so min ≤ max.
 
@@ -148,9 +152,11 @@ The same menu's **Tag** submenu marks objects with a colour (None, Red, Orange, 
 | HD preview | Checkable; draws the editor's 3D view with full lighting, as Play is. Enabled only with it ([Renderer](https://github.com/ViciousSquid/Fio/wiki/Renderer)) |
 | Asset Browser, *Thumbnail Size* | Asset browser visibility and thumbnail size (Medium, Small, Smallest) |
 | Surface Inspector (T) | Show or hide the [Surface Inspector](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing) |
-| Visgroups / Cordon | Checkable; shows or hides the Visgroups & Cordon window |
+| Visibility | Shows or hides the Visibility window |
 | Connection Links | Checkable; I/O connection links in the editor views (`F12`) |
-| Show whole world | Always ticked: the 4.0 editor keeps every cell of a [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) map loaded |
+| Quality | The level of [quality](https://github.com/ViciousSquid/Fio/wiki/Renderer): Automatic, Low, Medium, High or Ultra |
+| Display | How brushes are drawn: Wireframe, Solid Lit, Textured or Overlay |
+| Camera | The view in Play: First person, Third person or Overhead. **Editor > Streaming** is for a [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) map: On loads the cells round the camera, Off the whole world |
 | Save Layout / Restore Layout / Reset Layout | Dock layout (Save Layout is `Ctrl+Shift+S`); see [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus) |
 | Opaque Triggers | Checkable; draws trigger and gravity volumes filled, not just their edges, in the 3D view |
 
@@ -167,4 +173,4 @@ See [Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands
 
 ## Source
 
-`filters.rs` (the filters, visgroups and cordon) and `visgroups_ui.rs` (the window) in `fio-rs/crates/fio-app/src`.
+`filters.rs` (the filters, visgroups and cordon) and `visgroups_ui.rs` (the window) in `app/fio-app/src`.

@@ -1,3 +1,5 @@
+> Applies to Fio 4.0.
+
 # Networking
 
 *New in 4.0.* Fio can connect up to 8 machines, over the Internet or on your own network, and they play one match together: bots, monsters, props and all are the same for everybody. Open it with **Tools > Networking**; a game can open it from its own menu.
@@ -8,8 +10,8 @@ You both need the same version of Fio, and the same `packages/Multiplayer.fiopak
 
 **The one who hosts:**
 
-1. Open `packages/Multiplayer.fiopak` and press **Play**, so that its menu is there.
-2. **START**. Put **GAME** on **LOCAL**, leave **PLAYERS HERE** at 1, and choose mode, arena and bots.
+1. Start Fio, then **More options > Start Multiplayer**. (Or double-click `packages/Multiplayer.fiopak`.)
+2. **START**. Put **GAME** on **LOCAL**, leave **PLAYERS HERE** at 1 (2 is split screen), and choose mode, arena and bots.
 3. **CHOOSE YOUR FIGHTER**. Fio asks **Use the network?**: press **Allow**. The Networking window opens, and says **Hosting**.
 4. Wait until your friend is in the list under **Connected machines**. Then press **Continue**.
 5. Choose your fighter, and press **PLAY**.
@@ -18,7 +20,7 @@ Your name is in the Networking window under **Host a game**: open it with **Tool
 
 **The one who joins:**
 
-1. **Tools > Networking**. You need not open Multiplayer first.
+1. Start Multiplayer too, and press **JOIN** in its menu. In the editor it is **Tools > Networking**: you need not open Multiplayer first.
 2. The game is under **Games on this network** after a few seconds. Click it.
 3. Fio asks who you are: type **Your name**, choose **Your character**, and press **Join the game**. It remembers both for the next time.
 4. That is all. The host's game opens by itself, and you read **Waiting for the host** until the match begins.
@@ -52,6 +54,10 @@ Choose **Local**. The game shows by itself under **Games on this network**, and 
 ## Who is connected
 
 The list shows each machine's name, address and ping. The host can press **Remove** to send one away. **Stop hosting** ends it for all. **Continue** closes the window and keeps the connection.
+
+## A map of your own, or DM_Space
+
+All can play any map the host has. Example: the host opens `DM_Space` in the editor, hosts from **Tools > Networking**, and presses **Play**. Everybody who is in plays it with them, bots and all. They need the map's file too: `DM_Space` comes with Fio, so they have it.
 
 ## The same map for all
 

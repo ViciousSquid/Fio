@@ -8,7 +8,7 @@ An **entity** ("thing") is a placed object with a position and properties: `{"ty
 
 The 2D views' right-click menu is context sensitive:
 
-* **On empty space** it lists what can be made there. First **Pickup**, with **Pistol**, **Shotgun**, **Rocket launcher**, **Shot ammo**, **Rocket ammo**, **Sml Health** and **Lrg Health**: each is a prop_physics that is ready to be walked over and taken, and comes back after it was (weapons in 8 seconds, the rest in 20; untick **Respawn** in its properties for one that is gone for good). They are Fio's own, and the same in every map. In the Top view it is placed over the floor below the 3D view's camera, so on a map with several floors fly to the right one first. A map that is played in a game package has that game's own menu under it: Multiplayer's is **Multiplayer**, with **Orange Flag**, **Green Flag**, **Orange spawn** and **Green spawn**. Then the entities: **Light**, **Effect**, **PlayerStart**, **Prop**, **Prop Physics**, **Monster**, **Speaker**, **Spawner**, **WorldChanger**, **Reflection Probe**, **Shaker**; the **Logic Entities** submenu (**LogicRelay**, **LogicTimer**, **LogicGate**, **LogicCommand**, **State Store**); **Nodes** (**_Camera**, **PathNode**); **Portal** (**Portal (single)**, **Portal Pair (linked)**).
+* **On empty space** it lists what can be made there. First **Pickup**, with **Pistol**, **Shotgun**, **Rocket launcher**, **Shot ammo**, **Rocket ammo**, **Sml Health** and **Lrg Health**: each is a prop_physics that is ready to be walked over and taken, and comes back after it was (weapons in 8 seconds, the rest in 20; untick **Respawn** in its properties for one that is gone for good). They are Fio's own, and the same in every map. In the Top view it is placed over the floor below the 3D view's camera, so on a map with several floors fly to the right one first. A map that is played in a game package has that game's own menu under it: Multiplayer's is **Multiplayer**, with **Orange Flag**, **Green Flag**, **Orange spawn** and **Green spawn**. Then the entities: **BigWorld**, **Light**, **Effect**, **PlayerStart**, **Prop**, **Prop Physics**, **Monster**, **Speaker**, **Spawner**, **WorldChanger**, **Reflection Probe**, **Shaker**, **Goal**, **Receptacle**; the **Logic Entities** submenu (**LogicRelay**, **LogicTimer**, **LogicGate**, **LogicCommand**, **LogicDice**, **LogicSwap**, **State Store**); **Nodes** (**_Camera**, **PathNode**); **Portal** (**Portal (single)**, **Portal Pair (linked)**).
 * **On a selected brush, a curve or a selected entity** it lists what that object can do and become. A box brush has **Hollow**, as on the strip over the 3D view. A brush and a Prop get a **Convert To:** submenu: **Light Volume**, **Terrain** and **Prop Physics** for the brush under the cursor, **Gravity Volume** for the selected brushes, and **Prop Physics** / **Prop** for Props.
 
 Two entities are not on that menu: a **Light Volume** is made from a brush (**Convert To → Light Volume**), and a **Decal** is placed with the Decal tool (the Asset Browser's **DECAL** button). A model from the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser) is placed as a Prop.
@@ -24,6 +24,9 @@ Grouped as the editor groups them.
 | [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop) | `prop` | Gameplay | Model or sprite scenery that collides. |
 | [prop_physics](https://github.com/ViciousSquid/Fio/wiki/Prop) | `prop_physics` | Gameplay | A Prop the physics simulates; the only kind that can be carried, collected or explode. Replaces the old [Pickup](https://github.com/ViciousSquid/Fio/wiki/Pickup). |
 | [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) | `levelchanger` | Gameplay | Takes the player to another map. |
+| [Goal](https://github.com/ViciousSquid/Fio/wiki/Goals-and-Receptacles) | `goal` | Gameplay | *New in 4.0.* Counts how much of something the player has done. May give an achievement. |
+| [Receptacle](https://github.com/ViciousSquid/Fio/wiki/Goals-and-Receptacles) | `receptacle` | Gameplay | *New in 4.0.* A shelf or bin that Props are put into. |
+| [Big World Settings](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) | `bigworld` | Big World | Only what is near the player is live, for very large maps. One a map. |
 | [Light](https://github.com/ViciousSquid/Fio/wiki/Light) | `light` | Environment | Point light, optionally shadow-casting, with an optional projected image (cookie) and path. |
 | [Light Volume](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies) | `light_volume` | Environment | A light that lights exactly a box, from a source anywhere. |
 | [Effect](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) | `effect` | Environment | FIRE, ORB, EXPLOSION, CUSTOM or PARTICLES effect with its own light and an optional particle emitter. Explodes on `Explode`. |
@@ -106,15 +109,15 @@ A plain brush accepts `Enable`, `Disable`, `Toggle`, `Kill`, `Hide`, `Show`, `To
 
 **Fog has two settings for how thick it is.** Density (`fog_density`) goes by the brush's size, so the same number is thinner in a bigger brush. **Opaque Distance** (`fog_distance`) is in units and the same in every brush: that far into the fog nothing can be seen. Above 0 it goes before Density. 0, as every fog brush starts: Density counts. Example: 700 in a corridor where the far door is to be hidden.
 
-## Plugin entities
+## Entities of 3.6's plugins
 
-These belong to 3.6's shipped plugins. In 4.0 Big World and Tidy are built in and work in Play. Deathmatch's entities can be placed, edited and wired, but do nothing in Play yet.
+4.0 has no plugins. What the plugins of 3.6 brought:
 
-| Entity | Plugin |
+| Entity in a 3.6 map | In 4.0 |
 | --- | --- |
-| `DeathmatchSettings`, `DeathmatchSpawn`, `DeathmatchNode`, `DeathmatchFlag`, `DeathmatchBot` | [Deathmatch](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) |
-| `BigWorldSettings` | [BigWorld](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) |
-| `TidyReceptacle`, `TidyGoal` | [Tidy](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin) |
+| `BigWorldSettings` | [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin), built in |
+| `TidyReceptacle`, `TidyGoal` | Become a [Receptacle and a Goal](https://github.com/ViciousSquid/Fio/wiki/Goals-and-Receptacles) as the map is opened |
+| `DeathmatchSettings`, `DeathmatchSpawn`, `DeathmatchNode`, `DeathmatchFlag`, `DeathmatchBot` | Kept and saved as they were, and do nothing. [Multiplayer](https://github.com/ViciousSquid/Fio/wiki/Multiplayer) needs none of them |
 
 ## Common inputs
 

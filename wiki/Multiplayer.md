@@ -2,26 +2,62 @@
 
 # Multiplayer
 
-Fio's first official extension: five kinds of match on six arenas, or on maps of your own, with up to 12 bots. This page has how to play and all the rules, with the numbers.
+Fio's first official extension: five kinds of match on eight arenas, or on maps of your own, with up to 12 bots, with friends, or both. This page has how to play and all the rules, with the numbers.
 
-**To play it:** start Fio, then **More options** > **Start Multiplayer**. Or double-click `packages/Multiplayer.fiopak`, in its folder or in the Asset Browser. **START**, choose the match, choose your character.
+| | |
+| :--- | :--- |
+| [Multiplayer Maps](https://github.com/ViciousSquid/Fio/wiki/Multiplayer-Maps) | What each map is like to play, with pictures and tips |
+| [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots) | How they think, and what they learn |
+| [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking) | Playing with friends, step by step |
+| [Split‐Screen](https://github.com/ViciousSquid/Fio/wiki/Split%E2%80%90Screen) | Two at one computer |
 
-**To play a map of your own:** open it in the editor and press **Play**. That is all, when its name begins with `DM_` (Deathmatch) or `CTF_` (Capture the Flag): the match begins at once, with 7 bots. For any other map, or another kind of match, set **Play with** on its [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#play-with). A map without flags is played as Team Deathmatch instead of Capture the Flag.
+## Start
 
-**To play with a friend on the same Wi-Fi:** the host presses **START** and puts **GAME** on **LOCAL**; the friend opens **Tools > Networking** and clicks the game under **Games on this network**. Then the host begins a match, with bots if you like. Step by step, and what to do when it does not show up: [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking#a-match-with-a-friend-on-the-same-wi-fi). Two can also play at one computer (**F9**).
+**To play it:** start Fio, then **More options > Start Multiplayer**. It fills the screen, and Fio closes when you leave. Or double-click `packages/Multiplayer.fiopak`, in its folder or in the Asset Browser.
+
+**START**, choose the match, **NEXT**, choose your character, **PLAY**. In a hurry: the **PLAY** under the arena's picture begins at once.
+
+**To play a map of your own:** open it in the editor and press **Play**. That is all, when its name begins with `DM_` (Deathmatch) or `CTF_` (Capture the Flag): the match begins at once, with 7 bots. So it is with the maps that come with Fio. Example: open `DM_Space` and press **Play**. For any other map, or another kind of match, set **Play with** on its [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#play-with). See [An arena of your own](#an-arena-of-your-own).
+
+**To play with a friend on the same Wi-Fi:** the host presses **START** and puts **GAME** on **LOCAL**; the friend presses **JOIN** and clicks the game under **Games on this network**. Then the host begins a match, with bots if you like. Step by step, over the Internet too, and what to do when it does not show up: [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking#a-match-with-a-friend-on-the-same-wi-fi).
+
+**To play two at one computer:** put **GAME** on **LOCAL** and **PLAYERS HERE** on **2, SPLIT SCREEN**. Or press **F9** in a match. The second player has the arrow keys or a gamepad: [Split‐Screen](https://github.com/ViciousSquid/Fio/wiki/Split%E2%80%90Screen).
+
+## The match page
+
+| Row | What to choose |
+| :--- | :--- |
+| **GAME** | **Single Player**, **Local** or **Internet** |
+| **PLAYERS HERE** | 1, or 2 in split screen. Only with **Local** |
+| **ARENA** | A list with a picture of each. An arena brings the number of bots that suits it; the mode stays as you have it |
+| **MODE** | One of the five [below](#how-it-begins-and-ends) |
+| **YOUR TEAM** | **Orange** or **Avocado**. Only with teams |
+| **FRIENDLY FIRE** | Whether you can hurt your friends. Only with teams |
+| **BOTS** | 0 to 12 |
+| **BOTS ARE** | **Mixed**: half of them fly. Or all **On foot** |
+| **BOT SKILL** | **Easy**, **Normal** or **Hard** |
+| **SCORE TO WIN** | How many frags or captures, or no limit |
+| **TIME LIMIT** | How long, or no limit |
+
+**SPECTATE** beside **NEXT** shows you the match from the air, without you in it.
 
 ## Arenas
 
 | Arena | Made for | Bots | |
 | :--- | :--- | :--- | :--- |
-| **DM Retro** | Deathmatch | 7 | An office tower of 1976, two floors |
-| **DM Fan** | Deathmatch | 7 | A building site over a bottomless pit, before a giant fan |
-| **CTF Tunnel** | Capture the Flag | 7 | A boring machine broke into a cave |
-| **CTF Hexagon** | Capture the Flag | 7 | Three routes, most of them through a crystal cave |
+| [**DM Space**](https://github.com/ViciousSquid/Fio/wiki/Multiplayer-Maps#dm-space) | Deathmatch | 7 | Two decks of a space station where plants are grown |
+| [**DM Overgrown**](https://github.com/ViciousSquid/Fio/wiki/Multiplayer-Maps#dm-overgrown) | Deathmatch | 7 | An old canal works that the plants have taken back |
+| [**DM Retro**](https://github.com/ViciousSquid/Fio/wiki/Multiplayer-Maps#dm-retro) | Deathmatch | 7 | An office tower of 1976, two floors |
+| [**DM Fan**](https://github.com/ViciousSquid/Fio/wiki/Multiplayer-Maps#dm-fan) | Deathmatch | 7 | A building site over a bottomless pit, before a giant fan |
+| [**CTF Hexagon**](https://github.com/ViciousSquid/Fio/wiki/Multiplayer-Maps#ctf-hexagon) | Capture the Flag | 10 | Three routes, most of them through a crystal cave |
+| [**CTF Tunnel**](https://github.com/ViciousSquid/Fio/wiki/Multiplayer-Maps#ctf-tunnel) | Capture the Flag | 7 | A boring machine broke into a cave |
 | **Crossfire** | Capture the Flag | 5 | Small, a flag at each end |
 | **CTF Fortress** | Flying Capture the Flag | 7 | Two nests in orbit round a black hole, a flag in each, and a ring planet that turns between them |
 
-CTF Fortress is for Flying CTF alone: it is in the list when that is the **MODE**. Its ring turns once in 30 seconds and takes the health, ammo and rocket launcher on it round. What falls out of the bottom of the sky is caught: a flag is home again at once, a body is gone. Every other arena can be played in every mode. The number is how many bots suit it.
+- The number is how many bots suit it.
+- **DM Space** and **DM Overgrown** come with Fio as maps: open them in the editor and press **Play**. In the menu's list they stand with your own maps, marked **From your maps folder**. The others are in the package.
+- **CTF Fortress** is for Flying CTF alone: it is in the list when that is the **MODE**. Its ring turns once in 30 seconds and takes the health, ammo and rocket launcher on it round. What falls out of the bottom of the sky is caught: a flag is home again at once, a body is gone.
+- Every other arena can be played in every mode. A map without flags is played as Team Deathmatch instead of Capture the Flag.
 
 ## Keys
 
@@ -49,6 +85,21 @@ Over a network **R** and **M** are the host's, and nobody spectates.
 
 Through somebody's eyes you see the HUD they have. When you die, the camera goes round your killer with your mouse.
 
+## Characters
+
+| | With teams | Colour |
+| :--- | :--- | :--- |
+| **Marine** | Yes | Yours, or the team's |
+| **Brute** | No | As he is |
+| **Hazmat** | Yes | Yours, or the team's |
+| **Flyer** | Yes | Yours, or the team's |
+| **Angel** | Yes | Yours, or the team's |
+
+- The colours are charcoal, white, red, orange, yellow, green, blue and purple. With teams everybody wears their team's.
+- The **Flyer** and the **Angel** [fly](#on-foot-or-flying). An Angel is wider and lower than a Flyer, and plays by the same rules. About one in twelve flying bots is an Angel.
+- A man is 73 wide and 110 tall, a Flyer 160 by 160: easier to hit, harder to reach.
+- Change yours during a match: **Escape > Multiplayer > SETTINGS > Character**.
+
 ## The match
 
 | | As it comes | You can choose |
@@ -57,7 +108,7 @@ Through somebody's eyes you see the HUD they have. When you die, the camera goes
 | Length | 15 minutes | 2, 5, 10, 15 or 30 minutes, or no limit |
 | Score to win, Deathmatch and Team Deathmatch | No limit | 5, 10, 15, 30, 50, or no limit |
 | Score to win, Capture the Flag | 10 captures | 1, 3, 5, 10, 15, or no limit |
-| Bots | 4 | 0 to 8 |
+| Bots | 4, or what suits the arena you choose | 0 to 12 |
 | Bots are | Mixed: half on foot, half flying | Mixed, or all on foot |
 | The announcer counts | 4 seconds | |
 | Between two matches | 12 seconds | |
@@ -84,7 +135,7 @@ Settings. In a match for teams they also call out the flags, the points and the 
 
 - **Killing an enemy:** 1 up.
 - **Killing yourself**, or dying with nobody to blame: 1 down.
-- **Killing a friend:** 1 down. Friends cannot hurt each other unless `friendly_fire` is `yes`.
+- **Killing a friend:** 1 down. Friends cannot hurt each other unless **FRIENDLY FIRE** is on.
 - **Level at the end:** it is a draw.
 
 ## Health, dying and coming back
@@ -125,7 +176,7 @@ You are a flyer when you choose a flying character, or play one of the two flyin
 | Pickup | Gives | Back after |
 | :--- | :--- | :--- |
 | **Med health** | 50 health, up to 100. What is too much for you is lost. Left lying while you have 100 or more | 20 seconds |
-| **Sml health** | 5 health, up to 120. No arena has any yet | 20 seconds |
+| **Sml health** | 5 health, up to 120. DM Space has a row of seven, CTF Hexagon has nine | 20 seconds |
 | **Shells** | 8 | 20 seconds |
 | **Rockets** | 3 | 20 seconds |
 | **Shotgun** | The shotgun and 8 shells | 8 seconds |
@@ -133,13 +184,15 @@ You are a flyer when you choose a flying character, or play one of the two flyin
 | **Haste** | See below | 60 seconds |
 | **Rage** | See below | 90 seconds |
 
+CTF Tunnel's two pickups high under the roof take 60 seconds.
+
 There is a number over the place of whatever was taken: the seconds until it is back.
 
 **Whoever takes something can be heard**, up to 768 units away, through walls too. A weapon sounds different from the rest, and so does Haste. Bots listen for it as you can. What comes back is heard as well.
 
 ## Haste
 
-- **In most arenas there is one.** It lasts **10 seconds**, and ends when you die.
+- **All the arenas on the [maps page](https://github.com/ViciousSquid/Fio/wiki/Multiplayer-Maps) but DM Fan have one.** It lasts **10 seconds**, and ends when you die.
 - **Twice as fast:** running, flying and every attack, the bite too.
 - **Everybody can see it:** a trail behind you and the seconds left above your head. Its icon is on your HUD. Those near you hear you take it.
 
@@ -147,7 +200,7 @@ Example: with Haste the shotgun and the rocket launcher take 0.2 seconds from sh
 
 ## Rage
 
-A red power-up that shines red. DM Fan has two of them and DM Retro one. Its place counts down from 90.
+A red power-up that shines red. DM Fan has two of them, DM Space and DM Retro one each. Its place counts down from 90.
 
 - **It lasts 8 seconds**, and ends when you die. You can have it together with Haste.
 - **Three times the damage** to others, with every weapon and the bite. Your own rockets hurt you as much as ever.
@@ -155,6 +208,12 @@ A red power-up that shines red. DM Fan has two of them and DM Retro one. Its pla
 - **Whoever you give more damage than they have health left is blown to pieces.** No body is left, and the view shakes.
 
 Example: with Rage a pistol shot takes 51, so two of them kill somebody with full health.
+
+## Smoke
+
+Somebody with a [cigarette](https://github.com/ViciousSquid/Fio/wiki/Items#the-cigarette) can make a smoke screen: hold attack, let go, and do it again on the same spot until the cloud is thick. Through thin smoke everybody can see. Through thick smoke nobody can, and the bots cannot either: they lose sight of you and go to look where you were. It clears in about a minute.
+
+**No arena has a cigarette in it yet.** To try it, type `give !player custom1` in the console, and press **4**. Or put one in an arena of your own: a Prop, **Collect as** the item `custom1`.
 
 ## Blown to pieces
 
@@ -169,8 +228,9 @@ It happens without Rage too, as in Quake: a hit that leaves somebody at **40 bel
 
 ## What else can hurt you
 
-- **Explosive barrels** are always red, and only they are. They burst after 20 damage and do up to 70 to everybody within 300 units. One sets off the next. In Multiplayer's arenas they are back after 30 seconds.
-- **The spikes in CTF Tunnel** do 15.
+- **Explosive barrels** are always red, and only they are. They burst after 20 damage and do up to 70 to everybody within 300 units. One sets off the next. In Multiplayer's arenas they are back after 30 seconds. DM Overgrown and CTF Hexagon have none.
+- **The spikes on CTF Tunnel's roof** do 15.
+- **The pit in DM Fan** has no bottom. Whoever falls in is dead.
 - **Heavy things** that are thrown at you.
 
 ## The bots
@@ -190,6 +250,25 @@ Bots play by the same rules: the same health, weapons, damage, bite, pickups and
 - **They fight on where nobody is near**, on a map with a **BigWorld** entity too, whether you play alone or with others.
 
 More about how they think and learn: [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots).
+
+## An arena of your own
+
+1. **Build it**, and give it a primary Player Start. Save it as `DM_Something` or `CTF_Something`.
+2. **Press Play.** The match begins with 7 bots. Everything else here makes it better.
+3. **Places to come back at.** Put in as many Player Starts as you like, 8 or more are good. With fewer than 6, the game finds places of its own. For teams set **Team** on them, or use **Multiplayer › Orange spawn** and **Green spawn** in the right-click menu of a 2D view.
+4. **Pickups.** Right-click empty space, **Pickup ›**. For the power-ups, a collectible Prop called `Haste` or `Rage`, **Collect as** **Event only**, which comes back after 60 or 90 seconds.
+5. **Flags.** Right-click, **Multiplayer › Orange Flag** and **Green Flag**. Without both, the map has no Capture the Flag.
+6. **Ways for the bots.** **Tools > Navigation**: one mesh for walkers and one for flyers ([Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)). An arena that is open to the sky needs a lid of clip brushes, or the flyers leave. More tips: [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#to-make-them-good-in-an-arena-of-your-own).
+7. **A view for the end.** A [LogicCamera](https://github.com/ViciousSquid/Fio/wiki/Camera) with **Show to spectators** and **Show when it ends** ticked: whoever watches begins there, and it is behind the scores when the match is over.
+8. **A picture** for the menu: `maps/DM_Something.png`, 1600 by 900.
+
+- **Play with** on the primary Player Start sets the kind of match and the number of bots. **Play without Multiplayer**, beside **Play** (Shift+F5), plays just the map.
+- **Some things only for the flags:** two LogicRelays called `Flags on` and `Flags off`. One of them is set off as each match begins. Example: `Flags on` shows a fence.
+- In the menu your map is in the **ARENA** list, when it is in your `maps` folder.
+- To roll an arena instead of building one: the **Multiplayer** tab of **Tools > Procedural Map Generator** ([Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)).
+- From the console: `map DM_Something with kit` begins a match on it.
+
+Everything about it, and how to change the game itself: [the Multiplayer example](https://github.com/ViciousSquid/Fio/blob/4.0-RUST-REWRITE/sdk/examples/multiplayer/README.md).
 
 ## Change the rules
 

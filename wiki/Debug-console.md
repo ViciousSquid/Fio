@@ -105,4 +105,4 @@ The console keeps the last 1000 messages. A filter applies to them all, and the 
 
 ## Source
 
-In `fio-rs/crates/fio-app/src`: `console.rs` (messages, categories, the command list and help), `console_ui.rs` (the tab and Play's command line), `console_text.rs` (colours, links and cards), and `console_cmds.rs`, `console_io.rs`, `console_view.rs` and `console_tools.rs` (the commands).
+In `app/fio-app/src`: `console.rs` (messages, categories, the command list and help), `console_ui.rs` (the tab and Play's command line), `console_text.rs` (colours, links and cards), and `console_cmds.rs`, `console_io.rs`, `console_view.rs` and `console_tools.rs` (the commands).

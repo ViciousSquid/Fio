@@ -311,7 +311,7 @@ Shakes the screen when its `Shake` input arrives, from any connection (a trigger
 
 ## Developer notes
 
-* **Inputs and outputs** are declared in `fio-rs/crates/fio-logic/src/registry.rs`; what each input does is in `handlers.rs` beside it, with `timing.rs` for timers and `store.rs` for LogicState.
+* **Inputs and outputs** are declared in `engine/fio-logic/src/registry.rs`; what each input does is in `handlers.rs` beside it, with `timing.rs` for timers and `store.rs` for LogicState.
 * Enabled state for relays, gates, spawners and commands is the shared `disabled` flag.
 * Session-only state: gate signals, timer countdowns, the camera sequence.
 

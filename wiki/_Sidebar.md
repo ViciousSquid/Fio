@@ -10,6 +10,16 @@
 
 </details>
 
+<details open><summary><b>Multiplayer</b></summary>
+
+- [Multiplayer](https://github.com/ViciousSquid/Fio/wiki/Multiplayer)
+- [Multiplayer Maps](https://github.com/ViciousSquid/Fio/wiki/Multiplayer-Maps)
+- [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots)
+- [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking)
+- [Split‐Screen](https://github.com/ViciousSquid/Fio/wiki/Split%E2%80%90Screen)
+
+</details>
+
 <details><summary><b>Editor</b></summary>
 
 - **Panels and windows**
@@ -22,6 +32,7 @@
 - **Building the world**
   - [Curves](https://github.com/ViciousSquid/Fio/wiki/Curves)
   - [Brush Groups](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups)
+  - [Sections](https://github.com/ViciousSquid/Fio/wiki/Sections)
   - [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
   - [Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk)
   - [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures)
@@ -64,11 +75,9 @@
   - [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
   - [Monster Behaviours](https://github.com/ViciousSquid/Fio/wiki/Monster-Behaviours)
   - [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
-  - [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
-  - [Multiplayer](https://github.com/ViciousSquid/Fio/wiki/Multiplayer)
-  - [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots)
   - [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes)
   - [Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)
+  - [Goals and Receptacles](https://github.com/ViciousSquid/Fio/wiki/Goals-and-Receptacles)
   - [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop)
   - [Items](https://github.com/ViciousSquid/Fio/wiki/Items)
   - [Pickup](https://github.com/ViciousSquid/Fio/wiki/Pickup)
@@ -93,8 +102,6 @@
 - [Spatial Grid](https://github.com/ViciousSquid/Fio/wiki/Spatial-Grid)
 - [Stable UUIDs](https://github.com/ViciousSquid/Fio/wiki/Stable-UUIDs)
 - [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games)
-- [Split‐Screen](https://github.com/ViciousSquid/Fio/wiki/Split%E2%80%90Screen)
-- [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking)
 
 </details>
 
@@ -104,6 +111,7 @@
   - [Renderer and Quality](https://github.com/ViciousSquid/Fio/wiki/Renderer)
   - [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight)
   - [Material Maps](https://github.com/ViciousSquid/Fio/wiki/Material-Maps)
+  - [HD_High](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)
   - [Kiosk Mode](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation)
 - **How it works**
   - [Technical overview](https://github.com/ViciousSquid/Fio/wiki/Renderer-Technical-overview)
@@ -124,7 +132,7 @@
 
 </details>
 
-<details><summary><b>Plugins and the player</b></summary>
+<details><summary><b>Plugins and Android (3.6)</b></summary>
 
 - [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API)
 - [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin)

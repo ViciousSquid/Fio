@@ -12,7 +12,7 @@ The map is the program here, as everywhere in Fio: there are no GUI files and no
 | :--- | :--- |
 | Stored in the map | `gui_faces` on the brush, or in a Prop's `properties`: one layout per face or screen |
 | Open it | Property editor → **General** → **Edit GUI...**, or **Tools → GUI Editor** |
-| Code | `gui.rs`, `gui_runtime.rs`, `gui_edit.rs` in `fio-rs/crates/fio-sim/src`; `gui_editor_ui.rs`, `gui_screens.rs` in `fio-app/src` |
+| Code | `gui.rs`, `gui_runtime.rs`, `gui_edit.rs` in `engine/fio-sim/src`; `gui_editor_ui.rs`, `gui_screens.rs` in `app/fio-app/src` |
 
 **On a model.** A Prop whose OBJ model has a flat `tools/gui` material is a GUI screen too. Its Property page has a **GUI Screen** row with **Edit GUI...**, and it takes the same inputs and fires the same outputs as a brush.
 
@@ -47,7 +47,7 @@ The GUI Editor is a window of its own. There is one per face: opening a face who
 | Page list | The page being viewed (see [Pages](#pages)) |
 | **Page** | Add, rename or delete a page |
 | **Preview** | Hover and press as the player will. The status line says which outputs a press fires. A button that goes to a page shows that page; this changes only what the editor shows, not the page the map starts on |
-| **GUI** | **Copy GUI** and **Paste GUI**: carry this GUI to another face (see [One GUI, many screens](#one-gui-many-screens)) |
+| **GUI** | **New GUI** starts again with an empty one. **Copy GUI** and **Paste GUI** carry this GUI to another face (see [One GUI, many screens](#one-gui-many-screens)). **Save GUI As...** and **Load GUI...** keep GUIs as files (see [Ready-made GUIs](#ready-made-guis)) |
 | Panel button (right) | Shows or hides the right-hand column. Dragging the divider does the same |
 
 ### Canvas
@@ -155,6 +155,29 @@ Two more stores are built in:
 | `blink` | The element flashes on and off | Times per second |
 
 Scrolling `@arrow_up` arrows with **Visible if** `lift.busy == true` make a lift's "moving" indicator.
+
+## Ready-made GUIs
+
+**GUI > Load GUI...** puts a finished screen on the face, with a picture of each to choose by. Fio comes with these, in `assets/gui`:
+
+| For | Files |
+| :--- | :--- |
+| Doors and codes | `door_control`, `keypad`, `keypad_retro`, `lock_screen`, `confirm` |
+| Lifts and switches | `lift_tablet`, `call_button`, `light_switch`, `counter` |
+| Terminals | `menu`, `terminal_mail`, `terminal_notes`, `crt_status` |
+| Signs | `info_sign`, `warning_sign` |
+
+**GUI > Save GUI As...** saves your own there, as a `.fiogui` file: a GUI without its connections. Change its [parameters](#one-gui-many-screens) (`title`, `text`) for each face.
+
+### Keypads
+
+A keypad is a GUI whose buttons have an **Action**: `type` adds the button's **Value** to what has been typed, `clear` empties it, and `enter` compares it with the code.
+
+1. Load `keypad` or `keypad_retro`.
+2. In the screen settings' **Parameters**, set `code=0451`. `mask=yes` shows stars instead of digits. `correct_message` and `wrong_message` are what it says.
+3. Wire `OnCodeCorrect` to the door's `Open`, and `OnCodeWrong` to a Speaker, say.
+
+`SetGuiParam` with `code=1979` changes the code in Play.
 
 ## Characters
 
