@@ -1116,3 +1116,56 @@ fn a_splinter_stops_nobody_who_does_not_touch_it() {
         assert!(p.pos.z.abs() < 0.01, "{away}: pushed to {}", p.pos.z);
     }
 }
+
+/// A wall along the way's side that ends at `tip` in a sharp edge, cut to meet
+/// another at a corner: its flat side looks back along the way, its end goes
+/// back at 45 degrees.
+fn cut_wall(tip: f64) -> Map {
+    let plane = |n: [f64; 3], d: f64| {
+        let mut m = Map::new();
+        m.insert("n", Value::Array(n.map(Value::Float).to_vec()));
+        m.insert("d", Value::Float(d));
+        Value::Object(m)
+    };
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let sides = [
+        plane([-1.0, 0.0, 0.0], 8.0),
+        plane([1.0, 0.0, 0.0], 8.0),
+        plane([half, 0.0, half], half * (100.0 - 8.0)),
+        plane([0.0, 0.0, -1.0], 100.0),
+        plane([0.0, 1.0, 0.0], 60.0),
+        plane([0.0, -1.0, 0.0], 60.0),
+    ];
+    let mut shape = Map::new();
+    shape.insert("planes", Value::Array(sides.to_vec()));
+    let mut b = box_brush(
+        "cut wall",
+        [300.0, 60.0, tip - 100.0],
+        [16.0, 120.0, 200.0],
+        &[],
+    );
+    b.insert("geometry", Value::Object(shape));
+    assert!(fio_geometry::build_collision_mesh(&mut b, &Solve).is_some());
+    b
+}
+
+/// DM_Space, 2027-01-01: who slid along a wall was held where the wall
+/// beside it ended in a cut corner, though that only just touched them.
+#[test]
+fn a_cut_end_of_a_wall_does_not_hold_who_slides_past_it() {
+    // (The edge is level with the player's side, 25 from their middle.)
+    let wall = box_brush("along", [300.0, 60.0, 33.0], [1000.0, 120.0, 16.0], &[]);
+    let q = Q2::new(vec![q2_floor(0.0), cut_wall(-25.0), wall]);
+    let mut p = q.standing(0.0);
+    for _ in 0..180 {
+        q.frames(&mut p, 1, mv(0.0, 1.0));
+    }
+    assert!(p.pos.x > 500.0, "stopped at {}", p.pos.x);
+    // And one that is in the way still stops them.
+    let q = Q2::new(vec![q2_floor(0.0), cut_wall(0.0)]);
+    let mut p = q.standing(0.0);
+    for _ in 0..30 {
+        q.frames(&mut p, 1, mv(0.0, 1.0));
+    }
+    assert!(p.pos.x < 292.0, "went into it: {}", p.pos.x);
+}

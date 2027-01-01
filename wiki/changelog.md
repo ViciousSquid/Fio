@@ -5,6 +5,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **You no longer catch on corners.** Where two walls are cut to meet at a corner, or a railing ends at a wall, you and the bots could be held while sliding along. Now you go past
 - **Whoever joins says who they are.** Before Fio connects you with a friend's game, it asks for your name and your character
 - **Pickups ready to use.** Right-click empty space in a 2D view > **Pickup**: Pistol, Shotgun, Rocket launcher, Shot ammo, Rocket ammo, Sml Health, Lrg Health. Each is there to be walked over, and comes back. In every map, with or without Multiplayer
 - **Monsters that can be fooled.** Five new settings on a Monster, tab **AI**, under **Behaviours**, all off to begin with. **Fooled by the dark**: players can hide in shadows. **Remembers**: it cannot see through walls, and looks where it last saw or heard you. **Flees when weak**: it runs for health or cover, and comes back. **Hunts**: it searches the places you may have gone to. **Skill**: 0 easy to 100 hard. Example: a guard with the first two walks past you in an unlit corner. [Monster Behaviours](https://github.com/ViciousSquid/Fio/wiki/Monster-Behaviours)

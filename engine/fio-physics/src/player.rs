@@ -1636,6 +1636,27 @@ impl Player {
             .is_some_and(|(mn, mx)| (0..3).any(|k| at[k] < mn[k] - reach || at[k] > mx[k] + reach))
     }
 
+    /// How far `at` is out past the shape's own box to the side, and which
+    /// way that is, where it is further than `than`, the farthest of its
+    /// planes. A shape that ends in an edge there, as two walls cut to meet
+    /// at a corner do, has no side that way: by its planes alone, who slides
+    /// along the one wall would run into the end of the other. (Rust only.)
+    #[inline]
+    fn past_edge(sh: &Shape, at: [f64; 3], than: f64) -> Option<(f64, [f64; 3])> {
+        let (mn, mx) = sh.bounds.as_ref()?;
+        let mut most = (than + 1e-6, None);
+        for k in [0, 2] {
+            for (gap, side) in [(mn[k] - at[k], -1.0), (at[k] - mx[k], 1.0)] {
+                if gap > most.0 {
+                    let mut n = [0.0; 3];
+                    n[k] = side;
+                    most = (gap, Some(n));
+                }
+            }
+        }
+        most.1.map(|n| (most.0, n))
+    }
+
     /// How deep the capsule, its middle at `at`, is in the shape, and the
     /// way out (in the world).
     fn touch(
@@ -1663,6 +1684,9 @@ impl Player {
                 if best.map_or(true, |b| sd > b.0) {
                     best = Some((sd, [p[0], p[1], p[2]]));
                 }
+            }
+            if let Some(b) = best {
+                best = Self::past_edge(sh, c, b.0).or(best);
             }
             if let Some((sd, n)) = best.filter(|_| !separated) {
                 let deep = radius - sd;
@@ -2001,6 +2025,9 @@ impl Player {
                             best_sd = sd;
                             best_n = Some([p[0], p[1], p[2]]);
                         }
+                    }
+                    if let Some((sd, n)) = Self::past_edge(sh, [cx, cy, cz], best_sd) {
+                        (best_sd, best_n) = (sd, Some(n));
                     }
                     let Some(mut n) = best_n.filter(|_| !separated) else {
                         continue;
