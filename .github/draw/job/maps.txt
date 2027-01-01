@@ -1,10 +1,8 @@
-DM_Space try
-DM_Station try
-DM_Fan try
-CTF_Tunnel try
-CTF_Hexagon try
-DM_Retro try
-DM_Overgrown try
-CTF_Blockout try
-DM_Blockout_A try
-DM_Blockout_B try
+DM_Space
+DM_Retro
+DM_Fan
+DM_Overgrown
+CTF_Tunnel
+CTF_Hexagon
+DM_Blockout_A
+DM_Blockout_B

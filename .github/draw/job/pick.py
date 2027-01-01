@@ -1,6 +1,9 @@
 "the stretch of a match in which the camera of a cutscene sees the most fighting: pick.py cutscene note solid.gz > seconds"
 import sys,json,gzip,math,struct
 C=json.load(open(sys.argv[1]))['camera']; raw=gzip.open(sys.argv[3]).read(); nx,ny,nz,x0,y0,z0,c=struct.unpack('<3i4f',raw[:28]); bits=raw[28:]
+def cam(t):
+    j=next((j for j in range(1,len(C)) if C[j]['time']>=t),len(C)-1); a,b=C[j-1],C[j]; f=min(1,max(0,(t-a['time'])/max(b['time']-a['time'],1e-6))); m=lambda x,y:x+(y-x)*f
+    return {'pos':[m(x,y) for x,y in zip(a['pos'],b['pos'])],'yaw':m(a['yaw'],b['yaw']),'pitch':m(a['pitch'],b['pitch'])}
 def solid(x,y,z):
     i,j,k=int((x-x0)//c),int((y-y0)//c),int((z-z0)//c)
     if not(0<=i<nx and 0<=j<ny and 0<=k<nz): return False
@@ -15,9 +18,9 @@ hurt={}
 for (t,a),(u,b) in zip(N,N[1:]):
     for k,v in b.items():
         if k in a and v[4]<a[k][4]: hurt[k]=hurt.get(k,[])+[u]
-step=N[1][0]-N[0][0]; long=C[-1]['time']; K=[C[min(len(C)-1,int(round(s/0.1)))] for s in [i*.4 for i in range(int(long/.4))]]
+step=N[1][0]-N[0][0]; long=C[-1]['time']; K=[cam(i*.4) for i in range(int(long/.4))]
 best=[]
-for b in range(8,int(N[-1][0]-long-2),2):
+for b in range(4,int(N[-1][0]-long-2),2):
     got=[]; fights=0; item=[0,0]
     for i,k in enumerate(K):
         t=b+i*.4; row=N[min(len(N)-1,int(round(t/step)))][1]; yaw,pit=math.radians(k['yaw']),math.radians(k['pitch']); f=(math.cos(yaw)*math.cos(pit),math.sin(pit),math.sin(yaw)*math.cos(pit)); s=0

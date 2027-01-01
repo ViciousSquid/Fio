@@ -55,32 +55,44 @@ sub('app/fio-app/src/no_window.rs','''    /// The whole run: every picture asked
         let num = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
         self.fly_begin()?;
         let last = keys.last().ok_or("no keys")?.0;
-        if let Ok(note) = std::env::var("FIO_FLY_NOTE") {
-            let mut out = std::io::BufWriter::new(std::fs::File::create(note).map_err(|e| e.to_string())?);
-            let whole = (num("FIO_FLY_LONG").unwrap_or(240.0) * 60.0) as u64;
-            for t in 0..whole {
-                self.play_frame(crate::TICK_DT);
-                self.sim_home();
-                if t % 12 != 0 {
+        // (Who watches stays in one place: the same match, filmed or not.)
+        let seat = at(0.0);
+        let sit = |a: &mut App| {
+            if let Some(s) = a.session.as_mut() {
+                s.players.body.pos = fio_math::Vec3::new(seat[0], seat[1], seat[2]);
+                s.players.body.velocity = Default::default();
+            }
+        };
+        let mut out = match std::env::var("FIO_FLY_NOTE") {
+            Ok(f) => Some(std::io::BufWriter::new(std::fs::File::create(f).map_err(|e| e.to_string())?)),
+            Err(_) => None,
+        };
+        let mut note = |a: &App, t: u64| {
+            let Some(out) = out.as_mut().filter(|_| t % 12 == 0) else { return };
+            let _ = write!(out, "{:.2}", t as f64 / 60.0);
+            let w = &a.ed.world.things;
+            for row in 0..w.props.len() {
+                let p = &w.props[row];
+                let s = |k: &str| p.get(k).and_then(fio_json::Value::as_str).unwrap_or("");
+                let hidden = p.get("hidden").is_some_and(fio_json::Value::truthy);
+                let q = w.pos[row];
+                if let n @ ("Rage" | "Rage 2" | "Haste") = s("name") {
+                    let _ = write!(out, " !{},{:.0},{:.0},{:.0},{}", n.replace(' ', "_"), q.x, q.y, q.z, u8::from(!hidden && !p.get("collect_collected").is_some_and(fio_json::Value::truthy)));
+                }
+                if s("type") != "Monster" && s("type") != "monster" || hidden {
                     continue;
                 }
-                let _ = write!(out, "{:.2}", t as f64 / 60.0);
-                let w = &self.ed.world.things;
-                for row in 0..w.props.len() {
-                    let p = &w.props[row];
-                    let s = |k: &str| p.get(k).and_then(fio_json::Value::as_str).unwrap_or("");
-                    if let n @ ("Rage" | "Rage 2" | "Haste") = s("name") {
-                        let q = w.pos[row];
-                        let _ = write!(out, " !{},{:.0},{:.0},{:.0},{}", n.replace(' ', "_"), q.x, q.y, q.z, u8::from(!p.get("hidden").is_some_and(fio_json::Value::truthy)));
-                    }
-                    if s("type") != "Monster" && s("type") != "monster" || p.get("hidden").is_some_and(fio_json::Value::truthy) {
-                        continue;
-                    }
-                    let dead = p.get("dead").is_some_and(fio_json::Value::truthy);
-                    let q = w.pos[row];
-                    let _ = write!(out, " {},{:.0},{:.0},{:.0},{},{:.0}", row, q.x, q.y, q.z, u8::from(dead), p.get("health").and_then(fio_json::Value::as_f64).unwrap_or(0.0));
-                }
-                let _ = writeln!(out);
+                let dead = p.get("dead").is_some_and(fio_json::Value::truthy);
+                let _ = write!(out, " {},{:.0},{:.0},{:.0},{},{:.0}", row, q.x, q.y, q.z, u8::from(dead), p.get("health").and_then(fio_json::Value::as_f64).unwrap_or(0.0));
+            }
+            let _ = writeln!(out);
+        };
+        if let Some(long) = num("FIO_FLY_LONG") {
+            for t in 0..(long * 60.0) as u64 {
+                sit(self);
+                self.play_frame(crate::TICK_DT);
+                self.sim_home();
+                note(self, t);
             }
             return Ok(());
         }
@@ -96,11 +108,7 @@ sub('app/fio-app/src/no_window.rs','''    /// The whole run: every picture asked
         while t < end {
             let time = t as f64 / 60.0 - begin;
             *FLY.lock().unwrap() = Some(at(time.max(from)));
-            if let Some(s) = self.session.as_mut() {
-                let c = at(time.max(from));
-                s.players.body.pos = fio_math::Vec3::new(c[0], c[1], c[2]);
-                s.players.body.velocity = Default::default();
-            }
+            sit(self);
             let seen = t >= first && (t - first) % every == 0;
             if seen || time >= from - warm && every == 1 || t + 3 > first && t < first {
                 self.frame_unseen(size)?;
@@ -113,6 +121,7 @@ sub('app/fio-app/src/no_window.rs','''    /// The whole run: every picture asked
                 let c = g.read_target(0).ok_or("no 3D view")?;
                 f.borrow_mut().write_all(&c.ppm()).map_err(|e| format!("--film: {e}"))?;
             }
+            note(self, t);
             t += 1;
         }
         Ok(())
