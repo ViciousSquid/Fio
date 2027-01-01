@@ -4,5 +4,3 @@ DM_Fan
 DM_Overgrown
 CTF_Tunnel
 CTF_Hexagon
-DM_Blockout_A
-DM_Blockout_B

@@ -286,13 +286,12 @@ const APART: [(&str, &str); 6] = [
     ("_SHOWCASE", "a cinematic, which a load ends"),
 ];
 /// One of the two saves falls in such a moment: the other is compared in full.
-const MOVING: [(&str, u64, &str); 3] = [
+const MOVING: [(&str, u64, &str); 2] = [
     (
-        "DM_Blockout_B",
+        "DM_Space",
         SAVE_AT,
         "the barrel the player has just bumped into: a restore stops it",
     ),
-    ("DM_Space", SAVE_AT, "the same barrel, in the same place"),
     (
         "Atrium",
         340,
