@@ -27,8 +27,7 @@ use crate::example_game_tests::{example, folder, package_with, play};
 use crate::files_tests::one_package;
 use crate::multiplayer_tests::rows;
 
-const ARENAS: &str =
-    "crossfire,DM_Retro,DM_Fan,CTF_Tunnel,CTF_Hexagon,CTF_Fortress,DM_Overgrown";
+const ARENAS: &str = "crossfire,DM_Retro,DM_Fan,CTF_Tunnel,CTF_Hexagon,CTF_Fortress,DM_Overgrown";
 
 fn mode_of(map: &str) -> &'static str {
     match map {
