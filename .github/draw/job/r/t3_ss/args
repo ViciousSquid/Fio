@@ -1,0 +1,14 @@
+FIO_STAGE=@DIR@/f11246_space.txt
+FIO_STAGE_OUT=@PIPE@
+FIO_STAGE_PLAIN=@DIR@/1e9111_space_plain.json
+FIO_STAGE_ONLY=2330,2360,2390,2420,2450,2480,2510,2540,2580
+FIO_STAGE_SIZE=1920x1080
+--no-window
+--view-shot
+/dev/null
+--map
+maps/76a28c_DM_Space.json
+--quality
+high
+--lighting
+full
