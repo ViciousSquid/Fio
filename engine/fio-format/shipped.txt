@@ -4108,7 +4108,7 @@ e2978521 assets/textures/lab/steel_brushed_m.webp
 b97b00b2 assets/textures/lab/sun_farm_window.png
 7c0d8eab assets/textures/lab/sun_hall.png
 9afddfa4 assets/textures/lab/sun_north_window.png
-63a53ae8 assets/textures/lab/sun_oculus.png
+9c5d6af3 assets/textures/lab/sun_oculus.png
 98ae5d46 assets/textures/lab/sun_slats.png
 74abfa67 assets/textures/lab/sun_strips.png
 daddbcc3 assets/textures/lab/sun_trench.png

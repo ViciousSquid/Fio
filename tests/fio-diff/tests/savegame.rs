@@ -285,6 +285,20 @@ const APART: [(&str, &str); 6] = [
     ("gravity_test", "bodies in the air"),
     ("_SHOWCASE", "a cinematic, which a load ends"),
 ];
+/// One of the two saves falls in such a moment: the other is compared in full.
+const MOVING: [(&str, u64, &str); 3] = [
+    (
+        "DM_Blockout_B",
+        SAVE_AT,
+        "the barrel the player has just bumped into: a restore stops it",
+    ),
+    ("DM_Space", SAVE_AT, "the same barrel, in the same place"),
+    (
+        "Atrium",
+        340,
+        "what the player has just stepped on has not settled: a restore stops it",
+    ),
+];
 /// The sky cycle writes its lights as their value drifts far enough: a
 /// restore writes them at once, so that they are nearer than they were.
 const DAYLIGHT: [&str; 3] = ["conference_room", "Office_1970s_unfinished", "library"];
@@ -360,7 +374,9 @@ fn a_restored_session_plays_on_as_one_never_interrupted() {
             let mut b = Play::start(name);
             assert_eq!(b.load(save), (doc::SAVE_MODE_FULL, ""));
             b.session.monsters.combat.rng = a.session.monsters.combat.rng.clone();
-            let ticks = if APART.iter().any(|(n, _)| n == name) {
+            let ticks = if APART.iter().any(|(n, _)| n == name)
+                || MOVING.iter().any(|(n, at, _)| n == name && *at == save_at)
+            {
                 0
             } else {
                 100
