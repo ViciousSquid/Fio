@@ -1,0 +1,13 @@
+FIO_FLY=x
+FIO_FLY_NOTE=@OUT@.note
+FIO_FLY_LONG=70
+--no-window
+--view-shot
+/dev/null
+--match
+--seed
+401
+--map
+maps/DM_Space_o3.json
+--view-size
+320x180
