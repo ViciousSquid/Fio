@@ -1,6 +1,0 @@
-DM_Space
-DM_Retro
-DM_Fan
-DM_Overgrown
-CTF_Tunnel
-CTF_Hexagon

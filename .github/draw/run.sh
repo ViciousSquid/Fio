@@ -1,34 +1,26 @@
-# The showcase films: on each map of maps.txt a match of bots, filmed along the camera of its cutscene. It goes again when they are made.
-out=$1; J=.github/draw/job; began=$(date +%s); left() { echo $(( 4200 - $(date +%s) + began )); }
-export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 HOME="$RUNNER_TEMP/home" FIO_NO_AUDIO=1
-python3 $J/patch.py . || exit 1
-cargo build --release -p fio-app > "$out/build.txt" 2>&1 || { grep -E "^error" -A12 "$out/build.txt" | head -80; exit 1; }
-rm -f "$out/build.txt"; app="$CARGO_TARGET_DIR/release/fio-app"; echo "built, $(left) s left"
-swiftc -O $J/encode.swift -o "$RUNNER_TEMP/encode" || exit 1
-python3 - <<'P'
-# seven bots are the usual number: here are twelve
-import json,glob
-for l in open('.github/draw/job/maps.txt'):
-    m=l.split()[0]; p=f'maps/{m}.json'; M=json.load(open(p))
-    for t in M['things']:
-        if t['type'].lower()=='playerstart': t['properties']['play_with']='Multiplayer; mode '+('flags' if m[:3]=='CTF' else 'free')+'; bots 12'
-    json.dump(M,open(p,'w'))
-P
-pipe="$RUNNER_TEMP/film.ppm"; q="--quality ultra --lighting full"
-while read -r m mode; do
-  export FIO_FLY="cutscenes/${m}_showcase.json"
-  a=$(date +%s); FIO_FLY_NOTE="$out/$m.note" FIO_FLY_LONG=280 "$app" --no-window --view-shot /dev/null --match --map "maps/$m.json" --view-size 320x180 < /dev/null > "$out/$m.log" 2>&1 || tail -5 "$out/$m.log"
-  FIO_FLY_AT=$(python3 $J/pick.py "$FIO_FLY" "$out/$m.note" "$J/$m.gz" 2>> "$out/$m.log"); export FIO_FLY_AT; echo "$m: from $FIO_FLY_AT s of the match; noted in $(( $(date +%s) - a )) s"
-  gzip -f "$out/$m.note"; [ -n "$FIO_FLY_AT" ] || continue
-  if [ "$mode" = try ]; then
-    rm -f "$pipe"; mkfifo "$pipe"; python3 $J/stills.py "$pipe" "$RUNNER_TEMP/st" & FIO_FLY_EVERY=60 "$app" --no-window --view-shot /dev/null --match --map "maps/$m.json" $q --view-size 960x540 --film "$pipe" < /dev/null >> "$out/$m.log" 2>&1; wait
-    mkdir -p "$out/$m"; sips -s format jpeg -s formatOptions 80 "$RUNNER_TEMP/st"/*.bmp --out "$out/$m" < /dev/null > /dev/null; rm -rf "$RUNNER_TEMP/st"
-    [ "$m" = "$(head -1 $J/maps.txt | cut -d' ' -f1)" ] || continue
-    export FIO_FLY_FROM=6 FIO_FLY_TO=10
-  fi
-  [ "$(left)" -gt 360 ] || { echo "$m: no time left"; continue; }
-  a=$(date +%s); rm -f "$pipe"; mkfifo "$pipe"; "$RUNNER_TEMP/encode" "$out/$m.mp4" 60 < "$pipe" &
-  "$app" --no-window --view-shot /dev/null --match --map "maps/$m.json" $q --view-size 3840x2160 --film "$pipe" < /dev/null >> "$out/$m.log" 2>&1 || tail -5 "$out/$m.log"; wait
-  echo "$m: filmed in $(( $(date +%s) - a )) s, $(left) s left"; unset FIO_FLY_FROM FIO_FLY_TO
-done < $J/maps.txt
-rm -f "$pipe" "$out"/*.sb-*; ls -la "$out"
+# Pictures: every line of cams.txt is `map name x,y,z,yaw,pitch`; the maps and what they need are in way.tar.xz. A film of each map that has a path_MAP.txt. Then speed.
+if [ -f .github/draw/job/job.sh ]; then exec bash .github/draw/job/job.sh "$1"; fi      # (another job than pictures)
+out=$1; export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+export HOME="$RUNNER_TEMP/home"
+cargo build --release -p fio-app > "$out/build_app.txt" 2>&1 || { grep -E "^error" -A12 "$out/build_app.txt" | head -80; exit 1; }
+app="$CARGO_TARGET_DIR/release/fio-app"
+tar -xJf .github/draw/way.tar.xz
+export FIO_NO_AUDIO=1
+maps=$(cut -d' ' -f1 .github/draw/cams.txt | sort -u)
+for m in $maps; do
+a=(); while read -r map name at; do [ "$map" = "$m" ] && a+=(--shot "$at=$out/$name.png"); done < .github/draw/cams.txt
+"$app" --no-window --play --map "maps/$m.json" --renderer Advanced --view-size 1920x1080 --frames 40 "${a[@]}" < /dev/null >> "$out/log.txt" 2>&1
+[ -f ".github/draw/path_$m.txt" ] || continue
+o="$out/film_$m"; mkdir -p "$o"; a=(); i=1000; while read -r at; do i=$((i+1)); a+=(--shot "$at=$o/f$i.png"); done < ".github/draw/path_$m.txt"
+"$app" --no-window --play --map "maps/$m.json" --seed 1234 --renderer Advanced --quality high --view-size 1280x720 --frames 3 "${a[@]}" < /dev/null >> "$out/log.txt" 2>&1
+sips -s format jpeg -s formatOptions 84 "$o"/*.png --out "$o" > /dev/null; rm -f "$o"/*.png; done
+# no film, no speed: pictures only
+if ls .github/draw/path_*.txt > /dev/null 2>&1; then
+now() { python3 -c 'import time;print(time.time())'; }
+for q in medium high; do for c in above=-453,478,-20,-33,-60 floor=0,6,-64,169,20 green=578,406,-257,175,-23; do for m in $maps; do
+a=$(now); "$app" --no-window --map maps/$m.json --play --seed 1234 --quality $q --view-size 1920x1080 --frames 60 --shot "${c#*=}=$out/t.png" < /dev/null > /dev/null 2>&1
+b=$(now); "$app" --no-window --map maps/$m.json --play --seed 1234 --quality $q --view-size 1920x1080 --frames 460 --shot "${c#*=}=$out/t.png" < /dev/null > /dev/null 2>&1; e=$(now)
+python3 -c "print('$q ${c%%=*} $m  %.2f ms a frame'%((($e-$b)-($b-$a))/400*1000))" >> "$out/play.txt"; done; done; done
+rm -f "$out/t.png"
+fi
+sips -s format jpeg -s formatOptions 92 "$out"/*.png --out "$out" > /dev/null; rm -f "$out"/*.png
