@@ -1995,6 +1995,10 @@ a7f3a869 assets/sprites/player.png
 5d117833 assets/sprites/rockets.png
 493ccf68 assets/sprites/shake.png
 656f6ec2 assets/sprites/sml_health.png
+a856000b assets/sprites/smoking_mouth.png
+ed1a2033 assets/sprites/smoking_mouth_ember.png
+b77d6bc2 assets/sprites/smoking_rest.png
+0dd1e64c assets/sprites/smoking_rest_ember.png
 ab182d51 assets/sprites/speaker.png
 0d642e2e assets/sprites/topdown/README.md
 3be516d0 assets/sprites/topdown/player1.png

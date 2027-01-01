@@ -669,21 +669,28 @@ impl Pictures {
 }
 
 impl Pictures {
-    /// `path`'s picture `high` or less, for one that is turned and moves.
+    /// `path`'s picture so much smaller, for one that is turned and moves;
+    /// `light` is added to what is under it, black being none.
     fn soft(
         &mut self,
         ctx: &egui::Context,
         root: &std::path::Path,
         path: &str,
-        high: usize,
+        smaller: f32,
+        light: bool,
     ) -> Option<TextureHandle> {
-        let [w, h] = self.size(root, path)?;
-        let high = high.clamp(1, h.max(1));
-        let key = (format!("{path} soft"), (w * high / h.max(1)).max(1), high);
+        let [w, h] = self
+            .size(root, path)?
+            .map(|n| ((n as f32 * smaller).round() as usize).max(1));
+        let key = (format!("{path} soft"), w, h);
         if let Some(t) = self.scaled.get(&key) {
             return Some(t.clone());
         }
-        let img = scale_smooth(self.source(root, path)?, key.1, key.2);
+        let mut img = scale_smooth(self.source(root, path)?, w, h);
+        if light {
+            let add = |p: &Color32| Color32::from_rgba_premultiplied(p.r(), p.g(), p.b(), 0);
+            img = ColorImage::new([w, h], img.pixels().iter().map(add).collect());
+        }
         let t = ctx.load_texture(format!("hud:{}", key.0), img, egui::TextureOptions::LINEAR);
         self.scaled.insert(key, t.clone());
         Some(t)
@@ -1334,7 +1341,7 @@ impl PlayHud {
                             };
                             let y = (h as i64 - sh) as f32 + (drop * sh as f64).round() as f32;
                             let size = vec2(sw as f32, sh as f32);
-                            let smokes = item.smokes() && drop <= 0.0;
+                            let smokes = item.smokes();
                             if smokes {
                                 let pictures = &mut self.pictures;
                                 self.smoking.draw(
@@ -1342,7 +1349,9 @@ impl PlayHud {
                                     rect,
                                     now,
                                     (&tex, Rect::from_min_size(o + vec2(x, y), size)),
-                                    |high| pictures.soft(&ctx, root, &item.hud_sprite, high),
+                                    |path, smaller, light| {
+                                        pictures.soft(&ctx, root, path, smaller, light)
+                                    },
                                 );
                             } else {
                                 draw_texture(&painter, &tex, o + vec2(x, y), size);

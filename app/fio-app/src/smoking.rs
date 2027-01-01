@@ -1,8 +1,9 @@
 //! Smoking (Rust only; owner, 2027-01-01): the cigarette does nothing as a
 //! weapon, so whoever holds the attack button with it in hand takes a drag.
-//! The hand comes up to the middle of the view and nearer the eyes, the
-//! filter tipped towards the mouth, which is under the view; the end glows
-//! for as long as one breathes in; then the hand goes down and the smoke
+//! The hand comes up to the mouth, which is under the view: one sees the
+//! finger that holds the cigarette, too near to be sharp, and the cigarette
+//! going away from it, its end in the middle. The end glows for as long as
+//! one breathes in; then the hand goes down and the smoke
 //! comes out. A cigarette burns all the while, too: a thread of smoke rises
 //! from it. All of it is the HUD's alone: nobody is hurt, seen or heard by it.
 //!
@@ -12,27 +13,53 @@ use std::collections::VecDeque;
 
 use egui::{pos2, vec2, Color32, Mesh, Painter, Pos2, Rect, TextureHandle, Vec2};
 
-/// The picture this is for, and where in it (from 0 to 1) the burning end and
-/// the end for the mouth are.
+/// The picture of the item this is for. The hand itself is two photographs,
+/// at rest and at the mouth, and what glows in each.
 pub(crate) const PICTURE: &str = "assets/sprites/custom1HUD.png";
-const TIP: Vec2 = vec2(0.311, 0.158);
-const FILTER: Vec2 = vec2(0.26, 0.568);
+const REST: Cut = Cut {
+    path: "assets/sprites/smoking_rest.png",
+    size: vec2(2000.0, 1720.0),
+    tip: vec2(574.0, 56.0),
+    grip: vec2(675.0, 445.0),
+    most: 0.24,
+};
+const REST_EMBER: Cut = Cut {
+    path: "assets/sprites/smoking_rest_ember.png",
+    size: vec2(300.0, 180.0),
+    tip: vec2(134.0, 56.0),
+    grip: vec2(235.0, 445.0),
+    most: 0.24,
+};
+const MOUTH: Cut = Cut {
+    path: "assets/sprites/smoking_mouth.png",
+    size: vec2(2500.0, 1260.0),
+    tip: vec2(570.0, 50.0),
+    grip: vec2(745.0, 610.0),
+    most: LONG[1],
+};
+const MOUTH_EMBER: Cut = Cut {
+    path: "assets/sprites/smoking_mouth_ember.png",
+    size: vec2(340.0, 220.0),
+    tip: vec2(150.0, 50.0),
+    grip: vec2(325.0, 610.0),
+    most: LONG[1],
+};
 /// Seconds the hand takes up and down.
 const RISES: f32 = 0.6;
 const LOWERS: f32 = 0.85;
 /// A click alone is a short drag; nobody's lungs take more than the long one.
 const SHORTEST: f32 = 0.7;
 const LONGEST: f32 = 3.5;
-/// Held up: how high the picture is, how far it is tipped and turned, in
-/// degrees, and where its burning end is.
-const SIZE: f32 = 0.82;
-const TIPPED: f32 = 38.0;
-const TURNED: f32 = 2.0;
-const HELD: Vec2 = vec2(0.0, 0.0);
-/// How far the eyes are from the picture, for what is nearer to be larger.
-const EYES: f32 = 1.5;
-/// The mouth.
-const MOUTH: Vec2 = vec2(0.02, 0.58);
+/// At rest and at the mouth: how long the cigarette is from its end to the
+/// fingers, and how far it leans, in degrees.
+const LONG: [f32; 2] = [0.165, 0.325];
+const LEANS: [f32; 2] = [14.5, 9.0];
+/// The end at rest: from the right of the view, and from its middle down.
+const ASIDE: Vec2 = vec2(0.265, -0.005);
+/// How far up the hand is as the one photograph gives way to the other.
+const TURNS: [f32; 2] = [0.47, 0.66];
+/// Where the breath comes from.
+const LIPS: Vec2 = vec2(0.03, 0.56);
 /// A clock that stood still, or was not looked at, so long goes on afresh.
 const GAP: f64 = 0.5;
 
@@ -116,28 +143,27 @@ impl Smoking {
         };
     }
 
-    /// The picture's place and how it is held, this far up; `rest` is where
-    /// it is otherwise: how high, and where its burning end is.
-    fn held(&self, rest: (f32, Vec2), now: f64) -> Held {
+    /// Where the cigarette is, this far up; `rest`: where its end is then.
+    fn held(&self, rest: Vec2, now: f64) -> Held {
         let t = eased(self.up);
-        let (size, tip) = rest;
         // The arm turns in the elbow: sideways first, and a little low.
-        let (x, y) = (eased(self.up * 1.15), eased(self.up * 1.05 - 0.05));
+        let x = eased(self.up * 1.12);
         let bow = (t * std::f32::consts::PI).sin() * 0.05;
-        // No hand is quite still.
-        let calm = 0.0025 * t;
+        // No hand is quite still, and one sees it the more the nearer it is.
         let time = now as f32;
-        let sway = vec2(stir(time * 0.7, 1.0), stir(time * 0.9, 2.0)) * calm;
+        let calm = mix(0.0015, 0.004, t);
+        let sway = vec2(stir(time * 0.5, 1.0), stir(time * 0.6, 2.0)) * calm;
+        let leans = mix(LEANS[0], LEANS[1], t) + stir(time * 0.45, 3.0) * 0.5;
+        let (s, c) = leans.to_radians().sin_cos();
+        let tip = vec2(mix(rest.x, 0.0, x), mix(rest.y, 0.0, t) + bow) + sway;
         Held {
-            size: mix(size, SIZE, t),
-            tipped: (TIPPED * t).to_radians(),
-            turned: (TURNED * t + 6.0 * (t * std::f32::consts::PI).sin()).to_radians(),
-            tip: vec2(mix(tip.x, HELD.x, x), mix(tip.y, HELD.y, y) + bow) + sway,
+            tip,
+            grip: tip + vec2(s, c) * mix(LONG[0], LONG[1], t),
         }
     }
 
     /// So much later. `rest` as [`Self::held`]'s.
-    fn step(&mut self, now: f64, rest: (f32, Vec2)) {
+    fn step(&mut self, now: f64, rest: Vec2) {
         let last = self.last.replace(now).unwrap_or(now);
         let dt = (now - last) as f32;
         if !(0.0..=GAP as f32).contains(&dt) {
@@ -164,13 +190,13 @@ impl Smoking {
         }
         let (glow, fast) = if breathes { (1.0, 3.5) } else { (0.16, 1.4) };
         self.glow += (glow - self.glow) * (1.0 - (-fast * dt).exp());
-        // Out it comes as the hand leaves the mouth.
-        if !self.drag && self.lungs > 0.0 && (self.up < 0.8 || stays) {
+        // Out it comes once the hand is out of its way.
+        if !self.drag && self.lungs > 0.0 && (self.up < 0.42 || stays) {
             self.out = 0.5 + self.lungs * 0.35;
             self.lungs = 0.0;
         }
         let h = self.held(rest, now);
-        let tip = h.place(TIP);
+        let tip = h.tip;
         // The thread.
         let was = self.tip.replace(tip).unwrap_or(tip);
         self.due[0] += dt * 90.0;
@@ -182,7 +208,7 @@ impl Smoking {
             self.thread.push_back(Puff {
                 at: tip + (was - tip) * back - vec2(0.0, 0.2 * ago),
                 goes: vec2(0.0, -0.2),
-                wide: 0.0022 * h.size / 0.33,
+                wide: 0.0022 * (h.grip - h.tip).length() / LONG[0],
                 age: ago,
                 lasts: 2.4,
                 seed: now as f32 - ago,
@@ -207,8 +233,8 @@ impl Smoking {
                 self.count += 1;
                 let r = [0, 1, 2, 3].map(|k| chance(self.count * 4 + k));
                 self.breath.push(Puff {
-                    at: MOUTH + vec2((r[0] - 0.5) * 0.03, 0.0),
-                    goes: vec2((r[1] - 0.5) * 0.34, -1.25 - r[2] * 0.75),
+                    at: LIPS + vec2((r[0] - 0.5) * 0.03, 0.0),
+                    goes: vec2((r[1] - 0.5) * 0.5, -1.25 - r[2] * 0.75),
                     wide: 0.022 + r[3] * 0.02,
                     age: 0.0,
                     lasts: 1.7 + r[0] * 1.1,
@@ -222,49 +248,68 @@ impl Smoking {
             p.goes *= (-2.7 * dt).exp();
             p.goes += vec2(stir(p.age * 2.0, p.seed) * 0.3, -0.06) * dt;
             p.at += p.goes * dt;
-            p.wide += dt * 0.2 / (0.7 + p.age);
+            p.wide += dt * 0.26 / (0.7 + p.age);
         }
         self.breath.retain(|p| p.age < p.lasts);
     }
 
-    /// The hand, its glow and the smoke in the view `one`: `still` in `rest`
-    /// as any item, or `hand` (so many high) lifted.
+    /// The hand, its glow and the smoke in the view `one`; `rest` is where
+    /// any item's picture (`still`) would be. `hand` gives a picture by its
+    /// path, so much smaller, and as light if it is an ember.
     pub(crate) fn draw(
         &mut self,
         painter: &Painter,
         one: Rect,
         now: f64,
         (still, rest): (&TextureHandle, Rect),
-        hand: impl FnOnce(usize) -> Option<TextureHandle>,
+        mut hand: impl FnMut(&str, f32, bool) -> Option<TextureHandle>,
     ) {
         let high = one.height();
         let middle = one.center();
-        let tip = rest.min + rest.size() * TIP;
-        self.step(now, (rest.height() / high, (tip - middle) / high));
-        let held = self.held((rest.height() / high, (tip - middle) / high), now);
+        // (Put away or taken out: it is under the view.)
+        let under = (rest.bottom() - one.bottom()).max(0.0) / high;
+        self.wants &= under <= 0.0;
+        let right = (rest.right() + 20.0 - middle.x) / high;
+        let tip = vec2(right - ASIDE.x, ASIDE.y + under * 1.7);
+        self.step(now, tip);
+        let held = self.held(tip, now);
         let to = |v: Vec2| middle + v * high;
-        if self.lifted() {
-            if let Some(hand) = hand((SIZE * high) as usize) {
-                painter.add(held.mesh(hand.id(), to));
-            }
-        } else {
+        let turned = eased((self.up - TURNS[0]) / (TURNS[1] - TURNS[0]));
+        let glow = self.glow * (1.0 + 0.1 * stir(now as f32 * 6.0, 3.0));
+        let mut seen = false;
+        // The far one stays whole under the near one until that hides it.
+        for (cut, ember, share) in [
+            (REST, REST_EMBER, if turned < 1.0 { 1.0 } else { 0.0 }),
+            (MOUTH, MOUTH_EMBER, turned),
+        ] {
+            let mut put = |cut: Cut, light: bool, share: f32| {
+                let smaller = (cut.most * high / (cut.grip - cut.tip).length()).min(1.0);
+                // (Both are read as it is taken out: none is missed halfway.)
+                let Some(t) = hand(cut.path, smaller, light) else {
+                    return false;
+                };
+                if share > 0.0 {
+                    painter.add(held.mesh(&cut, t.id(), share, to));
+                }
+                true
+            };
+            seen |= put(cut, false, share);
+            put(ember, true, share * glow.clamp(0.0, 1.0));
+        }
+        if !seen {
             let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             painter.image(still.id(), rest, all, Color32::WHITE);
         }
-        let ember = to(held.place(TIP));
-        let across = held.size * high * 0.021;
-        let flicker = 1.0 + 0.12 * stir(now as f32 * 6.0, 3.0);
-        let glow = self.glow * flicker;
-        // Its light on the fingers, a halo, the ember, and the white of it.
+        // Its light on the air and on the fingers.
+        let long = (held.grip - held.tip) * high;
+        let ember = to(held.tip) + long * 0.07;
         for (wide, [r, g, b], from) in [
-            (16.0, [20.0, 6.0, 1.0], 0.3),
-            (4.0, [56.0, 15.0, 2.0], 0.2),
-            (1.5, [235.0, 66.0, 8.0], 0.0),
-            (0.8, [120.0, 72.0, 20.0], 0.5),
+            (0.75, [34.0, 11.0, 2.0], 0.3),
+            (0.2, [64.0, 19.0, 3.0], 0.2),
         ] {
-            let k = ((glow - from) / (1.0 - from)).clamp(0.0, 1.2);
-            let c = [r, g, b].map(|v: f32| (v * k).min(255.0) as u8);
-            painter.add(shine(ember, across * wide, c));
+            let k = ((glow - from) / (1.0 - from)).clamp(0.0, 1.1);
+            let c = [r, g, b].map(|v: f32| (v * k) as u8);
+            painter.add(shine(ember, long.length() * wide, c));
         }
         let smoke = self.smoke.get_or_insert_with(|| {
             painter
@@ -276,47 +321,57 @@ impl Smoking {
     }
 }
 
-/// How the picture is held.
-struct Held {
-    size: f32,
-    tipped: f32,
-    turned: f32,
+/// A photograph cut out: its size, and where in it the burning end is and
+/// where the fingers have the cigarette. `most`: the longest it is drawn
+/// between the two.
+struct Cut {
+    path: &'static str,
+    size: Vec2,
     tip: Vec2,
+    grip: Vec2,
+    most: f32,
+}
+
+/// Where the cigarette is.
+struct Held {
+    tip: Vec2,
+    grip: Vec2,
 }
 
 impl Held {
-    /// Where the place `uv` of the picture is, from its filter.
-    fn from_filter(&self, uv: Vec2) -> Vec2 {
-        let v = (uv - FILTER) * self.size;
-        let (s, c) = self.turned.sin_cos();
-        let v = vec2(v.x * c - v.y * s, v.x * s + v.y * c);
-        // Tipped: what is under the filter comes nearer, what is over it goes.
-        let near = EYES / (EYES - v.y * self.tipped.sin());
-        vec2(v.x, v.y * self.tipped.cos()) * near
+    /// Where the place `at` of `cut` is, with its cigarette on this one.
+    fn place(&self, cut: &Cut, at: Vec2) -> Vec2 {
+        let (a, b) = (cut.grip - cut.tip, self.grip - self.tip);
+        let (c, s) = (
+            a.dot(b) / a.length_sq(),
+            (a.x * b.y - a.y * b.x) / a.length_sq(),
+        );
+        let v = at - cut.tip;
+        self.tip + vec2(v.x * c - v.y * s, v.x * s + v.y * c)
     }
 
-    fn place(&self, uv: Vec2) -> Vec2 {
-        self.tip + self.from_filter(uv) - self.from_filter(TIP)
-    }
-
-    fn mesh(&self, hand: egui::TextureId, to: impl Fn(Vec2) -> Pos2) -> Mesh {
-        const N: u32 = 12;
-        let mut m = Mesh::with_texture(hand);
-        for y in 0..=N {
-            for x in 0..=N {
-                let uv = vec2(x as f32, y as f32) / N as f32;
-                m.vertices.push(egui::epaint::Vertex {
-                    pos: to(self.place(uv)),
-                    uv: uv.to_pos2(),
-                    color: Color32::WHITE,
-                });
-                if x < N && y < N {
-                    let i = y * (N + 1) + x;
-                    m.add_triangle(i, i + 1, i + N + 1);
-                    m.add_triangle(i + 1, i + N + 2, i + N + 1);
-                }
-            }
+    fn mesh(
+        &self,
+        cut: &Cut,
+        picture: egui::TextureId,
+        share: f32,
+        to: impl Fn(Vec2) -> Pos2,
+    ) -> Mesh {
+        let mut m = Mesh::with_texture(picture);
+        for uv in [
+            vec2(0.0, 0.0),
+            vec2(1.0, 0.0),
+            vec2(1.0, 1.0),
+            vec2(0.0, 1.0),
+        ] {
+            m.vertices.push(egui::epaint::Vertex {
+                pos: to(self.place(cut, uv * cut.size)),
+                uv: uv.to_pos2(),
+                color: Color32::from_white_alpha((share * 255.0) as u8),
+            });
         }
+        m.add_triangle(0, 1, 2);
+        m.add_triangle(0, 2, 3);
         m
     }
 }
@@ -434,13 +489,13 @@ fn puff_picture() -> egui::ColorImage {
 mod tests {
     use super::*;
 
-    const REST: (f32, Vec2) = (1.0 / 3.0, vec2(0.6, 0.2));
+    const AT: Vec2 = vec2(0.62, -0.005);
 
     /// Seconds of sixty frames each.
     fn goes_on(s: &mut Smoking, clock: &mut f64, seconds: f64) {
         for _ in 0..(seconds * 60.0) as usize {
             *clock += 1.0 / 60.0;
-            s.step(*clock, REST);
+            s.step(*clock, AT);
         }
     }
 
@@ -450,10 +505,10 @@ mod tests {
         goes_on(&mut s, &mut clock, 1.0);
         assert!(!s.lifted() && s.glow < 0.2 && !s.thread.is_empty());
         // At rest it is where the HUD has it.
-        assert!((s.held(REST, clock).place(TIP) - REST.1).length() < 1e-4);
+        assert!((s.held(AT, clock).tip - AT).length() < 0.003);
         s.wants = true;
         goes_on(&mut s, &mut clock, 2.0);
-        let tip = s.held(REST, clock).place(TIP);
+        let tip = s.held(AT, clock).tip;
         assert!(tip.length() < 0.01, "{tip:?}");
         assert!(s.glow > 0.9 && s.breath.is_empty() && s.aims() == 0.0);
         s.wants = false;
@@ -486,19 +541,32 @@ mod tests {
         assert!(s.up == 1.0 && !s.breath.is_empty() && s.glow < 0.6);
     }
 
-    /// Whatever the bottom of the photograph cuts off is never in the view.
+    /// Where a photograph ends is never in the view, wide or narrow: it goes
+    /// on under it, and on the right there is nothing at its edge.
     #[test]
-    fn the_wrist_is_never_seen_cut_off() {
+    fn the_hand_is_never_seen_cut_off() {
         let mut s = Smoking::default();
-        for n in 0..=100 {
-            s.up = n as f32 / 100.0;
-            // (As the HUD draws it: on the view's lower edge, 20 px from the right.)
-            let size = 1.0 / 3.0;
-            let rest = vec2(0.87 - size * (1.0 - TIP.x), 0.5 - size * (1.0 - TIP.y));
-            let h = s.held((size, rest), 0.0);
-            for x in [0.33, 0.6, 0.96] {
-                let low = h.place(vec2(x, 1.0)).y;
-                assert!(low > 0.499, "{n}: {x} ends at {low}");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for cut in [REST, MOUTH] {
+            let bytes = std::fs::read(root.join(cut.path)).unwrap();
+            let picture = crate::settings_ui::png_rgba(&bytes).unwrap();
+            let [w, h] = picture.resolution();
+            assert_eq!(vec2(w as f32, h as f32), cut.size, "{}", cut.path);
+            let edge = (0..h).map(|y| picture.pixels()[y * w + w - 1].a());
+            assert_eq!(edge.max(), Some(0), "{}", cut.path);
+        }
+        for half in [0.67, 0.89, 1.2] {
+            for n in 0..=100 {
+                s.up = n as f32 / 100.0;
+                let h = s.held(vec2(half - ASIDE.x, ASIDE.y), 0.0);
+                for (cut, from, seen) in [
+                    (REST, 900.0, s.up < TURNS[1]),
+                    (MOUTH, 60.0, s.up > TURNS[0]),
+                ] {
+                    let low = h.place(&cut, vec2(from, cut.size.y)).y;
+                    let ok = !seen || low > 0.499;
+                    assert!(ok, "{} {half} {n}: ends at {low}", cut.path);
+                }
             }
         }
     }
