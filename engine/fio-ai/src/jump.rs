@@ -78,7 +78,7 @@ impl MonsterAi {
         let [x, y, z] = pos64(cx.world, who);
         let run = MONSTER_MOVE_SPEED * f.speed * delta;
         let shoved = self.knockback.iter().any(|k| k.0 == who);
-        let elsewhere = (x - was[0]).hypot(z - was[2]) > 8.0 * run.max(1.0);
+        let elsewhere = det::hypot(x - was[0], z - was[2]) > 8.0 * run.max(1.0);
         let st = self.states.get_mut(&who).expect("it has one");
         // (It has landed, or something else throws it.)
         if st.vel_y == 0.0 || f.dead || shoved || elsewhere {
@@ -158,7 +158,7 @@ impl MonsterAi {
         }
         let far = MONSTER_MOVE_SPEED * f.speed * 2.0 * JUMP_STRENGTH / pull;
         let went = [x - was[0], z - was[2]];
-        let walks = went[0].hypot(went[1]) > 0.3 * MONSTER_MOVE_SPEED * f.speed * delta;
+        let walks = det::hypot(went[0], went[1]) > 0.3 * MONSTER_MOVE_SPEED * f.speed * delta;
         let faces = match walks && !stuck {
             true => facing::heading(went[0], went[1]).unwrap_or(f.angle),
             false => f.angle,
@@ -215,7 +215,7 @@ impl MonsterAi {
                 return false;
             }
         }
-        let went = (f64::from(at.x) - x).hypot(f64::from(at.z) - z);
+        let went = det::hypot(f64::from(at.x) - x, f64::from(at.z) - z);
         went >= MOST_OF_IT * far
     }
 }
