@@ -1,9 +1,0 @@
-go 89.7
-e 1 Rook 90
-e 1 Viper 90
-e 1 Warden 90
-e 1 Bastion 90
-e 1 Moat 90
-e 1 Herald 90
-e 1 Keeper 90
-e 1 Sable 90
