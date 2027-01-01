@@ -186,6 +186,8 @@ pub struct PlayerSlot {
     /// It leaves a flyer's trail, and the picture above its head (none:
     /// empty): the console's `trail` and `above`.
     pub trail: bool,
+    /// Seconds the attack button is down, with what is smoked in hand.
+    pub smoked: f64,
     pub above: String,
     /// The colour they give off light in, 0 to 1 (the console's `glow`).
     pub glow: Option<[f32; 3]>,
@@ -256,6 +258,7 @@ impl PlayerSlot {
             vitals: Vitals::default(),
             arms,
             trail: false,
+            smoked: 0.0,
             above: String::new(),
             glow: None,
             overlay: None,

@@ -877,6 +877,15 @@ impl Arms {
         self.items.by_slot(self.active?)?.weapon.as_ref()
     }
 
+    /// A cigarette is in hand: it does not shoot, it is smoked.
+    pub fn smokes(&self) -> bool {
+        let item = self.active.and_then(|slot| self.items.by_slot(slot));
+        let smoked = item.is_some_and(|i| {
+            i.hud_sprite == crate::smoke::PICTURE && i.weapon.as_ref().is_some_and(|w| !w.fires())
+        });
+        smoked && !self.uses_mouth() && self.switch.is_none() && self.gui_lower == 0.0
+    }
+
     /// `shot_ready(now)`.
     pub fn shot_ready(&self, now: f64) -> bool {
         self.held_weapon().is_some_and(|w| {

@@ -219,6 +219,9 @@ fn capture_haste(p: &crate::players::PlayerSlot, out: &mut Map) {
     if let Some((n, at)) = p.arms.more {
         out.insert("more_shots", floats([f64::from(n), at]));
     }
+    if p.smoked > 0.0 {
+        out.insert("smoked", Value::Float(p.smoked));
+    }
     if p.trail {
         out.insert("trail", Value::Bool(true));
     }
@@ -255,6 +258,7 @@ fn restore_haste(
     });
     let fires = number(data, "fires").unwrap_or(1.0);
     p.arms.fires = fires.clamp(fio_ai::props::LEAST_FIRE, fio_ai::props::MOST_SPEED);
+    p.smoked = number(data, "smoked").map_or(0.0, |s| s.clamp(0.0, 3600.0));
     p.trail = truthy(data, "trail");
     p.vitals.gibbed = truthy(data, "gibbed");
     p.deathcam = truthy(data, "deathcam");
@@ -927,6 +931,9 @@ impl PlaySession {
         if !debris.is_empty() {
             out.insert("debris", Value::Array(debris));
         }
+        if let Some(smoke) = self.smoke.capture() {
+            out.insert("smoke", smoke);
+        }
         if self.world_speed != 1.0 {
             out.insert("world_speed", Value::Float(self.world_speed));
         }
@@ -1470,6 +1477,7 @@ impl PlaySession {
                 p.input.game_key(key, false);
             }
         }
+        self.smoke = crate::smoke::Clouds::restore(rust.get("smoke"));
         self.world_speed = number(rust, "world_speed")
             .map_or(1.0, |v| v.clamp(SLOWEST_WORLD, fio_ai::props::MOST_SPEED));
         if let Some(saved) = object(runtime, "light_paths") {

@@ -550,10 +550,7 @@ impl MonsterAi {
             if self.states.get(&witness).is_some_and(|s| s.certain()) {
                 continue;
             }
-            if cx
-                .grid
-                .has_line_of_sight(self.eye_of(cx.world, witness), target, true)
-            {
+            if cx.grid.sees(self.eye_of(cx.world, witness), target) {
                 self.perceived(cx, witness, Kind::Death, Some(spot), None, Some(monster));
             }
         }
@@ -1145,7 +1142,7 @@ impl MonsterAi {
                 return None;
             }
             let spot = v3(p[0], p[1], p[2]);
-            let sees = cx.grid.has_line_of_sight(eye, spot, true);
+            let sees = cx.grid.sees(eye, spot);
             sees.then_some((body, [spot.x as f64, here[1], spot.z as f64]))
         });
         if let Some((body, at)) = found {
@@ -1290,8 +1287,7 @@ impl MonsterAi {
             let reach = INVESTIGATE_LOOK_RANGE * share;
             dx * dx + dy * dy + dz * dz <= reach * reach
         };
-        cx.grid.has_line_of_sight(eye, target, true)
-            && (!f.fooled_by_dark || near(self.shows(cx, pp)))
+        cx.grid.sees(eye, target) && (!f.fooled_by_dark || near(self.shows(cx, pp)))
     }
 }
 

@@ -28,10 +28,12 @@ pub enum Action {
     Reload,
     NextWeapon,
     PrevWeapon,
+    /// Held: the fire button, for what goes on while it is down.
+    Attack,
 }
 
 impl Action {
-    pub const ALL: [Action; 9] = [
+    pub const ALL: [Action; 10] = [
         Action::Jump,
         Action::Crouch,
         Action::Sprint,
@@ -41,6 +43,7 @@ impl Action {
         Action::Reload,
         Action::NextWeapon,
         Action::PrevWeapon,
+        Action::Attack,
     ];
 
     /// Goes on for as long as it is held; another is a press.
@@ -55,7 +58,7 @@ pub struct Actions(u16);
 
 impl Actions {
     pub const NONE: Actions = Actions(0);
-    const HELD: Actions = Actions(0b111);
+    const HELD: Actions = Actions(0b111 | 1 << Action::Attack as u8);
 
     pub fn has(self, a: Action) -> bool {
         self.0 & 1 << a as u8 != 0
@@ -122,6 +125,8 @@ impl Keys {
     pub const SPACE: Keys = Keys(16);
     pub const C: Keys = Keys(32);
     pub const SHIFT: Keys = Keys(64);
+    /// The fire button, down.
+    pub const ATTACK: Keys = Keys(128);
     pub const NONE: Keys = Keys(0);
 
     pub fn contains(self, k: Keys) -> bool {
@@ -150,6 +155,7 @@ impl From<Keys> for PlayerInput {
             (Keys::SPACE, Action::Jump),
             (Keys::C, Action::Crouch),
             (Keys::SHIFT, Action::Sprint),
+            (Keys::ATTACK, Action::Attack),
         ] {
             actions.set(action, keys.contains(key));
         }
@@ -369,7 +375,9 @@ mod tests {
     #[test]
     fn what_is_held_and_what_is_a_press() {
         let held: Vec<_> = Action::ALL.into_iter().filter(|a| a.is_held()).collect();
-        assert_eq!(held, [Action::Jump, Action::Crouch, Action::Sprint]);
+        // (The fire button too: a cigarette is smoked for as long as it is down.)
+        let all = [Action::Jump, Action::Crouch, Action::Sprint, Action::Attack];
+        assert_eq!(held, all);
         assert!(!Actions::default().with(Action::Reload).has(Action::AltFire));
     }
 }

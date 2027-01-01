@@ -116,6 +116,8 @@ pub struct SeeThrough {
     pub glass: BTreeMap<u32, Pane>,
     pub water: BTreeMap<u32, Pane>,
     pub fog: BTreeMap<u32, Pane>,
+    /// Smoke in the air, drawn as fog ([`crate::haze`]).
+    pub haze: Vec<Pane>,
     /// Moves when a pane came, went or changed, and each kind's own, by
     /// [`Kind`]: a glass door that moves is no news of the water.
     pub version: u64,
@@ -410,6 +412,13 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
 }
 
 impl SeeThrough {
+    /// The smoke in the air is this now.
+    pub fn set_haze(&mut self, haze: Vec<Pane>) {
+        self.haze = haze;
+        self.version += 1;
+        self.versions[Kind::Fog as usize] += 1;
+    }
+
     /// Take the brushes the journal names since the last call (all of them
     /// the first time, or after the journal overflowed).
     pub fn sync(&mut self, world: &mut World) -> bool {

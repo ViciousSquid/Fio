@@ -667,7 +667,7 @@ impl MonsterAi {
                     p.pos.z as f64,
                 );
                 let hid =
-                    several && (far > SIGHT_SQ || !cx.grid.has_line_of_sight(eye, head, true));
+                    several && (far > SIGHT_SQ || !cx.grid.sees(eye, head));
                 if Some(p.id) == has {
                     far *= QUARRY_MARGIN * QUARRY_MARGIN;
                 }
@@ -1681,7 +1681,7 @@ impl MonsterAi {
                     let real = if portals { straight[i] } else { target_pos[i] };
                     let target_eye = v3(real[0] as f64, real[1] as f64 + rise, real[2] as f64);
                     if !through(i) {
-                        fired = cx.grid.has_line_of_sight(eye, target_eye, true);
+                        fired = cx.grid.sees(eye, target_eye);
                     } else if let Some(legs) =
                         self.portal_shot_legs(cx, via[i] as usize, eye, target_eye)
                     {
@@ -2242,7 +2242,7 @@ impl MonsterAi {
             let reach = bite_reach(f.sprite_height);
             let clear = |cx: &Cx| {
                 has_los
-                    && (aim.is_some() || cx.grid.has_line_of_sight(monster_eye, target_eye, true))
+                    && (aim.is_some() || cx.grid.sees(monster_eye, target_eye))
             };
             // One that uses weapons bites besides, as a player who flies does:
             // its mouth is its pistol, and it shoots on (owner).

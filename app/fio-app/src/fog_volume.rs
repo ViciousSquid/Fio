@@ -25,6 +25,8 @@ pub const DISTANCE_KEY: &str = "fog_distance";
 pub const NX: usize = 64;
 pub const NY: usize = 16;
 pub const NZ: usize = 64;
+/// A cloud of smoke's (`haze`): they are small, and cells of about 60 too.
+pub const SMOKE: [usize; 3] = [16, 8, 16];
 /// The most of a volume baked at once, world units a side: cells of 64.
 pub const WINDOW: [f32; 3] = [4096.0, 1024.0, 4096.0];
 /// The window moves by this many units (four cells), so walking bakes it
@@ -115,9 +117,12 @@ pub fn table(volumes: &[&Pane]) -> Vec<[f32; 4]> {
         let [r, g, b] = p.colour;
         // (No fog: an opaque distance so far that nothing is hidden.)
         rows.push([r, g, b, opaque_at(p).min(1e30)]);
-        rows.push([0.0, first as f32, own.len() as f32, 0.0]);
-        rows.push([lo[0], lo[1], lo[2], 0.0]);
-        rows.push([hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 0.0]);
+        // (Smoke: how far its middle is from its low sides, and how much of
+        // it there is yet; fog: 0.)
+        let [.., x, y, z] = p.params;
+        rows.push([x, first as f32, own.len() as f32, p.params[3]]);
+        rows.push([lo[0], lo[1], lo[2], y]);
+        rows.push([hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], z]);
         // The baked window (the pass writes it for each view).
         rows.extend([[0.0; 4]; 2]);
         cut.extend(own);

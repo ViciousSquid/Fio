@@ -298,7 +298,7 @@ impl MonsterAi {
         let (p, t) = (d3(pos), d3(target_pos));
         let d = [p[0] - t[0], p[1] - t[1], p[2] - t[2]];
         d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE
-            && cx.grid.has_line_of_sight(eye, target_eye, true)
+            && cx.grid.sees(eye, target_eye)
     }
 
     // -- through a pair to a PathNode (Monster `portal_aware`) ----------------------

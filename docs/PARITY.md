@@ -1103,8 +1103,11 @@ it by where the players are, all of them counted, and a cutscene's camera; while
   package in the editor whatever Settings says.
 * **The cigarette is smoked** (`fio-app/src/smoking.rs`; owner, 2027-01-01): the fire button held with item slot 4's own picture in hand
   (`custom1HUD.png`, no shooting) brings the hand up to the mouth, and the smoke comes out as it goes down. Two cut-out photographs laid on
-  the same cigarette, the one giving way to the other (`assets/sprites/smoking_*.png`). The HUD's alone: no tick knows of it. An item with
-  another picture is held as before.
+  the same cigarette, the one giving way to the other (`assets/sprites/smoking_*.png`). It crackles for as long as the button is held, and the
+  longer that is (to six seconds) the more smoke and breath there is (`assets/sounds/smoking_*.ogg`). Breath upon breath becomes fog where it was
+  breathed out, which fades in, stays there and slowly goes. That is the match's own (`fio-sim/src/smoke.rs`): every machine has the same, and a
+  saved game; clouds that touch flow into one, and there are eight at most. Monsters do not see through thick smoke (`SpatialGrid::sees`,
+  `fio-physics/src/smoke.rs`), no more than a person does (`haze.rs`, drawn by the fog volumes' pass at every quality). An item with another picture is held as before.
 
 ## Files: maps, packages, loading
 

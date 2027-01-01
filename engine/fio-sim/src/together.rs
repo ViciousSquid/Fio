@@ -580,7 +580,9 @@ pub fn digest(s: &PlaySession, world: &World) -> Digest {
         }
         players.add(p.id.into());
         players.add(p.arms.shots_left() as u64);
+        players.add(p.smoked.to_bits());
     }
+    s.smoke.numbers().for_each(|v| players.add(v.to_bits()));
     for (r, at) in world.things.pos.iter().enumerate() {
         // (Where a body is it is itself, and compared as one.)
         if s.props.has_body(world.things.handle(r)) {

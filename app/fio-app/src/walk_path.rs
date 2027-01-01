@@ -80,6 +80,7 @@ impl WalkPath {
             back: go && back,
             right: go && side,
             sprint: key('r'),
+            attack: false,
             jump: key('j'),
             ..Held::default()
         })

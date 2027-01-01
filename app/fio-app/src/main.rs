@@ -372,6 +372,8 @@ pub(crate) struct App {
     shot: bool,
     /// The fire button is down.
     attacks: bool,
+    /// The smoke in the air, as it is drawn.
+    haze: Vec<fio_physics::smoke::Smoke>,
     /// A weapon slot key (1-5) to queue with the next ticks.
     slot: Option<u8>,
     /// The keys the map gives its game, pressed and held.
@@ -700,6 +702,7 @@ impl App {
             sprint: k(KeyCode::ShiftLeft)
                 || k(KeyCode::ShiftRight)
                 || self.mods.shift_key() && self.grabbed && self.split.shown.is_none(),
+            attack: self.attacks,
         }
     }
 
@@ -934,6 +937,13 @@ impl App {
         let first = mode == CameraMode::FirstPerson;
         let second = self.split.shown.as_ref().map(|two| two.ears);
         drop(stage);
+        let heard = self.play_hud.smoking.heard();
+        let crackles = heard.crackles.then_some(smoking::CRACKLES);
+        self.audio.in_hand(crackles, &heard.begins);
+        let smoke = &self.session.as_ref().unwrap().grid.smoke;
+        if let Some(panes) = fio_app::haze::changed(&mut self.haze, smoke) {
+            self.scene.see_through.set_haze(panes);
+        }
         self.audio_frame(if first || !player { cam } else { ears }, second, true);
         let stage = fio_prof::tally::within("navigation shown");
         self.nav_itself_see();
@@ -1033,6 +1043,8 @@ impl App {
         self.key_hud.clear();
         self.play_hud.clear();
         self.watching = Default::default();
+        self.haze.clear();
+        self.scene.see_through.set_haze(Vec::new());
         self.slot = None;
         self.game_input.clear();
         if let Some(mut s) = self.session.take() {
@@ -2635,6 +2647,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         mouse: (0.0, 0.0),
         shot: false,
         attacks: false,
+        haze: Default::default(),
         slot: None,
         game_input: Default::default(),
         last_views: Vec::new(),
@@ -3346,6 +3359,7 @@ fn main() {
         mouse: (0.0, 0.0),
         shot: false,
         attacks: false,
+        haze: Default::default(),
         slot: None,
         game_input: Default::default(),
         last_views: Vec::new(),

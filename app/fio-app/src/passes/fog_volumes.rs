@@ -24,7 +24,7 @@ use fio_app::drawn::{self, Begin as _, Draw as _};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use fio_app::fog_volume::{self as fog, NX, NY, NZ};
+use fio_app::fog_volume::{self as fog, NX, NY, NZ, SMOKE};
 use fio_app::graphics::Knob;
 use fio_app::see_through::Pane;
 use fio_world::ObjectRef;
@@ -102,6 +102,8 @@ pub struct FogVolumes {
     /// Moves when `volumes` are made again, and their order back to front.
     made: u64,
     order: super::Order,
+    /// Whose turn it is of the clouds of smoke (`prepare`).
+    turn: u32,
 }
 
 fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -179,6 +181,21 @@ fn load_noise(d: &wgpu::Device, q: &crate::uploads::Queue) -> wgpu::TextureView 
         t.size(),
     );
     t.create_view(&Default::default())
+}
+
+/// Smoke, not a fog volume of the map: the slots from the last one down.
+fn is_smoke(slot: u32) -> bool {
+    slot > u32::MAX - 64
+}
+
+/// The cells its lamps are baked in. (A cloud is a fifth as wide as what of
+/// a fog volume is baked at once, and there can be eight.)
+fn cells(slot: u32) -> [u32; 3] {
+    match is_smoke(slot) {
+        true => SMOKE,
+        false => [NX, NY, NZ],
+    }
+    .map(|n| n as u32)
 }
 
 fn lit_textures(d: &wgpu::Device, size: [u32; 3]) -> [wgpu::TextureView; 2] {
@@ -357,6 +374,7 @@ impl FogVolumes {
                 .create_view(&Default::default()),
             near,
             near_seen: 0,
+            turn: 0,
             near_now: false,
             clock: b.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("fog clock"),
@@ -425,6 +443,8 @@ impl FogVolumes {
             .iter()
             .filter(|(_, p)| detail > 0.0 && !filtered.contains(&ObjectRef::Brush(p.handle)))
             .map(|(slot, p)| (*slot, p))
+            // (Smoke hides who is in it, whatever the graphics settings.)
+            .chain((0..).map(|i| u32::MAX - i).zip(&s.scene.see_through.haze))
             .collect();
         self.lit
             .retain(|slot, _| panes.iter().any(|(s, _)| s == slot && marched));
@@ -473,7 +493,7 @@ impl FogVolumes {
                     .lit
                     .entry(slot)
                     .or_insert_with(|| Lit {
-                        views: lit_textures(s.device, [NX as u32, NY as u32, NZ as u32]),
+                        views: lit_textures(s.device, cells(slot)),
                         key: None,
                     })
                     .views
@@ -609,6 +629,9 @@ impl ScenePass for FogVolumes {
             }
         }
         fio_prof::tally::rows(self.volumes.len());
+        let clouds = self.volumes.iter().filter(|v| is_smoke(v.slot)).count();
+        self.turn = (self.turn + 1) % clouds.max(1) as u32;
+        let turn = u32::MAX - self.turn;
         for (i, v) in self.volumes.iter().enumerate() {
             let Some(lit) = self.lit.get_mut(&v.slot).filter(|_| v.volumetric) else {
                 continue;
@@ -630,9 +653,16 @@ impl ScenePass for FogVolumes {
             if lit.key == Some(key) {
                 continue;
             }
+            // (Clouds of smoke take turns: one a view, or a fight among
+            // eight of them bakes them all in every frame.)
+            let smoke = is_smoke(v.slot);
+            let moved = lit.key.is_none_or(|k| (k.1, k.2) != (key.1, key.2));
+            if smoke && !moved && v.slot != turn {
+                continue;
+            }
             fio_prof::scope!("fog bake");
             lit.key = Some(key);
-            for z in 0..NZ as u32 {
+            for z in 0..cells(v.slot)[2] {
                 let attach = |v| {
                     Some(wgpu::RenderPassColorAttachment {
                         view: v,
@@ -752,12 +782,75 @@ fn fog_span(i: FogO, rd: vec3<f32>) -> vec2<f32> {
     if (end <= start) { discard; }
     return vec2<f32>(start, end);
 }
+// Smoke (fio_physics::smoke): how far out in the cloud a point is, 0 to 1,
+// and how thick it is so far out.
+fn is_smoke(i: u32) -> bool { return fog_row(i, 1u).x > 0.0; }
+// x: how far out; y: how whole it is there, near where a wall cuts it off.
+fn smoke_out(i: u32, p: vec3<f32>) -> vec2<f32> {
+    let size = fog_row(i, 3u);
+    let less = vec3<f32>(fog_row(i, 1u).x, fog_row(i, 2u).w, size.w);
+    let low = p - fog_row(i, 2u).xyz;
+    let edge = smoothstep(vec3<f32>(0.0), vec3<f32>(40.0), min(low, size.xyz - low));
+    return vec2<f32>(
+        length((low - less) / (vec3<f32>(420.0, 240.0, 420.0) * fog_row(i, 1u).w)),
+        edge.x * edge.y * edge.z,
+    );
+}
+// The part of `at` along `rd` that is in the round of it: no step is made
+// elsewhere.
+fn smoke_span(i: u32, rd: vec3<f32>, at: vec2<f32>) -> vec2<f32> {
+    let less = vec3<f32>(fog_row(i, 1u).x, fog_row(i, 2u).w, fog_row(i, 3u).w);
+    let half = vec3<f32>(420.0, 240.0, 420.0) * fog_row(i, 1u).w;
+    let o = (u.cam.xyz - fog_row(i, 2u).xyz - less) / half;
+    let d = rd / half;
+    let a = dot(d, d);
+    let b = dot(o, d);
+    let inner = b * b - a * (dot(o, o) - 0.98);
+    if (inner <= 0.0) { discard; }
+    let root = sqrt(inner);
+    let span = vec2<f32>(max(at.x, (-b - root) / a), min(at.y, (root - b) / a));
+    if (span.y <= span.x) { discard; }
+    return span;
+}
+fn smoke_thick(out: f32) -> f32 {
+    return 1.0 - smoothstep(0.3, 0.92, out);
+}
+// How thick it is at a point, and its curls there, 0 to 1: billows that
+// break up into wisps towards the edge, turn over one another and rise.
+fn smoke_at(i: u32, p: vec3<f32>) -> vec2<f32> {
+    let here = smoke_out(i, p);
+    let out = here.x;
+    if (out > 0.99) { return vec2<f32>(0.0, 0.5); }
+    let q = p - vec3<f32>(3.0, 7.0, 2.0) * fog_clock.x;
+    let a = textureSampleLevel(fog_noise, fog_repeat, q / 430.0, 0.0).r;
+    let turn = vec3<f32>(a - 0.5, 0.5 * (a - 0.5), 0.5 - a) * 260.0;
+    let b = textureSampleLevel(fog_noise, fog_repeat, (q + turn) / 190.0, 0.0).r;
+    let c = textureSampleLevel(fog_noise, fog_repeat, (q * 1.3 - turn) / 84.0, 0.0).r;
+    let curls = smoothstep(0.36, 0.64, 0.45 * a + 0.33 * b + 0.22 * c);
+    let whole = here.y * (1.0 - smoothstep(0.8, 0.99, out));
+    return vec2<f32>(smoke_thick(out + (0.5 - curls) * 0.75) * whole * (0.7 + 1.7 * curls), curls);
+}
 // Quake 3's fog (fog_volume::opacity).
 @fragment fn fog_fs(i: FogO) -> @location(0) vec4<f32> { return fog_standard(i, false); }
 @fragment fn fog_fs_hd(i: FogO) -> @location(0) vec4<f32> { return fog_standard(i, true); }
 fn fog_standard(i: FogO, hd: bool) -> vec4<f32> {
     let c = fog_row(i.i, 0u);
-    let at = fog_span(i, normalize(i.wp - u.cam.xyz));
+    let rd = normalize(i.wp - u.cam.xyz);
+    var at = fog_span(i, rd);
+    if (is_smoke(i.i)) {
+        at = smoke_span(i.i, rd, at);
+        // As thick as the other look has it.
+        var much = 0.0;
+        for (var k = 0u; k < 8u; k++) {
+            let t = mix(at.x, at.y, (f32(k) + fog_jitter(i.pos.xy)) * 0.125);
+            let here = smoke_out(i.i, u.cam.xyz + rd * t);
+            much += smoke_thick(here.x) * here.y;
+        }
+        let h = 1.0 - exp(-0.375 * much * (at.y - at.x) / c.w);
+        let grey = c.rgb * (vec3<f32>(0.55) + u.ambient.xyz);
+        if (hd) { return vec4<f32>(display_to_scene(grey) * h, 1.0 - h); }
+        return vec4<f32>(grey * h, 1.0 - h);
+    }
     let hidden = sqrt(clamp((at.y - at.x) / c.w, 0.0, 1.0));
     // Far off, the volume fades into the distance fog as all else does.
     let far = fog_at(at.x);
@@ -816,7 +909,9 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
     let cut = lit_size < size * 0.999;
     let eye = u.cam.xyz;
     let rd = normalize(i.wp - eye);
-    let at = fog_span(i, rd);
+    let smoke = is_smoke(i.i);
+    var at = fog_span(i, rd);
+    if (smoke) { at = smoke_span(i.i, rd, at); }
     let start = at.x;
     let end = at.y;
     // As thick as the flat one: 95% hidden over the opaque distance.
@@ -832,8 +927,11 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
     let len = end - start;
     let bunch = smoothstep(512.0, 2048.0, len);
     var n = u32(mix(32.0, 56.0, bunch));
+    // (Smoke has less far to go: a step for every 40 units.)
+    if (smoke) { n = u32(clamp(len / 40.0, 6.0, 20.0)); }
     if (fog_clock.y > 0.0) { n = n / 2u; }
     let jitter = fog_jitter(i.pos.xy);
+    let within = 1.0 - smoothstep(0.0, 60.0, start);
     // A tall volume (round a whole level) is about even all the way up.
     let settle = 1.2 * min(1.0, 384.0 / size.y);
     let lid = min(0.3 * size.y, 128.0) / size.y;
@@ -842,8 +940,16 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
     var sun = vec3<f32>(0.0);
     for (var k = 0u; k < n; k++) {
         let s = (f32(k) + jitter) / f32(n);
-        let t = start + len * s * mix(1.0, s, bunch);
-        let ds = len / f32(n) * mix(1.0, 2.0 * s, bunch);
+        var t = start + len * s * mix(1.0, s, bunch);
+        var ds = len / f32(n) * mix(1.0, 2.0 * s, bunch);
+        if (smoke) {
+            // From within it the nearest hides the rest: closest there. (And
+            // the steps add up to all of it, or the grain shows.)
+            let ends = vec2<f32>(f32(k), f32(k + 1u)) / f32(n);
+            let e = mix(ends, ends * ends, within);
+            t = start + len * mix(e.x, e.y, jitter);
+            ds = len * (e.y - e.x);
+        }
         let p = eye + rd * t;
         let up = (p.y - lo.y) / size.y;
         let uvw = (p - lit_lo) / lit_size;
@@ -852,15 +958,31 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
         let glow = near.x * near.y * near.z;
         // Thicker low down, gone at the top, so no lid shows.
         let height = exp(-settle * up) * (1.0 - smoothstep(1.0 - lid, 1.0, up));
-        let rho = height * (0.25 + 1.75 * fog_patches(p));
+        var rho = height * (0.25 + 1.75 * fog_patches(p));
+        var curls = 0.0;
+        if (smoke) {
+            let now = smoke_at(i.i, p);
+            if (now.x <= 0.002) { continue; }
+            rho = now.x;
+            curls = now.y;
+        }
         let alpha = 1.0 - exp(-sigma * rho * ds);
-        let light = own + fog_lamps(uvw, rd) * tint * glow;
+        var light = own + fog_lamps(uvw, rd) * tint * glow;
+        // (However many lamps light it, smoke is grey, and dazzles nobody;
+        // where it is thick it is in its own shade, and lighter on top.)
+        if (smoke) {
+            light /= 1.0 + max(light.r, max(light.g, light.b)) / 0.62;
+            light *= mix(1.2, 0.72, curls) * mix(0.8, 1.12, up);
+        }
         let far = fog_at(t);
-        let shaft = trans * alpha * (1.0 - far) * fog_sun(p, rd) * tint * 0.4;
+        var shaft = vec3<f32>(0.0);
+        if (!smoke || fog_clock.y == 0.0) {
+            shaft = trans * alpha * (1.0 - far) * fog_sun(p, rd) * tint * select(0.4, 0.1, smoke);
+        }
         if (hd) { sun += shaft; } else { colour += shaft; }
         colour += trans * alpha * mix(light, u.fog_col.rgb, far);
         trans *= 1.0 - alpha;
-        if (trans < 0.01) { break; }
+        if (trans < select(0.01, 0.03, smoke)) { break; }
     }
     // A lamp seen through thick fog would clip to a flat white disc: its
     // light rolls off above a knee instead.
@@ -886,6 +1008,7 @@ fn bake_wgsl() -> String {
     format!(
         r#"
 const FOG_N = vec3<f32>({NX}.0, {NY}.0, {NZ}.0);
+const SMOKE_N = vec3<f32>({}.0, {}.0, {}.0);
 struct BakeVo {{ @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) at: vec2<u32> }};
 struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
 @vertex fn fog_bake_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> BakeVo {{
@@ -895,7 +1018,7 @@ struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
 @fragment fn fog_bake_fs(v: BakeVo) -> BakeOut {{
     // The cell's centre: texel (x, y, z) is sampled at (i + 0.5) / N.
     let cell = vec3<f32>(floor(v.pos.xy), f32(v.at.y)) + 0.5;
-    let p = fog_row(v.at.x, 4u).xyz + cell / FOG_N * fog_row(v.at.x, 5u).xyz;
+    let p = fog_row(v.at.x, 4u).xyz + cell / select(FOG_N, SMOKE_N, fog_row(v.at.x, 1u).x > 0.0) * fog_row(v.at.x, 5u).xyz;
     var light = vec3<f32>(0.0);
     var portals = vec3<f32>(0.0);
     var dir = vec3<f32>(0.0);
@@ -943,6 +1066,7 @@ struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
     light += portals / (1.0 + 2.0 * max(portals.r, max(portals.g, portals.b)));
     return BakeOut(vec4<f32>(light, 1.0), vec4<f32>(dir, weight));
 }}
-"#
+"#,
+        SMOKE[0], SMOKE[1], SMOKE[2]
     )
 }

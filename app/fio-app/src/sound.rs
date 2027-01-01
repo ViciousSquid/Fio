@@ -31,6 +31,9 @@ pub struct GameAudio {
     pub view: AudioView,
     /// This frame's requests (kept: no allocation once warm).
     queue: Vec<SoundRequest>,
+    /// Those of the thing in hand, and the one of them that goes on.
+    own: Vec<Request>,
+    in_hand: Option<String>,
     engines: Engines,
     voices: Voices,
     /// The music that plays.
@@ -313,6 +316,9 @@ impl Voices {
 /// The music's owner number: apart from all others.
 const MUSIC: u64 = 1 << 60;
 
+/// That of what the player has in hand.
+const IN_HAND: u64 = 1 << 59;
+
 /// How long whoever has left a room with music of its own waits for the other,
 /// in seconds: nobody can have songs begin over and over at a doorway.
 const AWAY: f64 = 1.5;
@@ -440,6 +446,8 @@ impl GameAudio {
         GameAudio {
             view,
             queue: Vec::new(),
+            own: Vec::new(),
+            in_hand: None,
             engines: Engines::default(),
             voices: Voices::default(),
             music: None,
@@ -479,6 +487,32 @@ impl GameAudio {
             .chain(told_sounds(world))
             .collect();
         self.view.begin_level(files.iter().map(String::as_str))
+    }
+
+    /// What is heard of the thing in the player's own hand, and by them
+    /// alone: `goes_on` for as long as it is given, and what begins now, so loud.
+    pub fn in_hand(&mut self, goes_on: Option<&str>, begins: &[(&str, f64)]) {
+        let play = |file: &str, volume: f64, looping: bool| {
+            Request::Play(Play {
+                file: file.into(),
+                volume,
+                looping,
+                owner: looping.then_some(IN_HAND),
+                wanted_by: String::new(),
+                position: None,
+                radius: None,
+                global: true,
+            })
+        };
+        if self.in_hand.as_deref() != goes_on {
+            self.in_hand = goes_on.map(String::from);
+            self.own.push(match goes_on {
+                Some(file) => play(file, 1.0, true),
+                None => Request::Fade { owner: IN_HAND },
+            });
+        }
+        let begins = begins.iter().map(|b| play(b.0, b.1, false));
+        self.own.extend(begins);
     }
 
     /// `_process_sound_queue()`: the session's requests (if it is here),
@@ -548,6 +582,7 @@ impl GameAudio {
             }
         }
         let mut requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
+        requests.append(&mut self.own);
         self.engines.follow(&flying, &mut requests);
         self.voices.follow(&along, &mut requests);
         if let Some(music) = music {
@@ -640,6 +675,8 @@ impl GameAudio {
             s.gameplay.state.sounds.clear();
         }
         self.queue.clear();
+        self.own.clear();
+        self.in_hand = None;
         self.engines.on.clear();
         self.voices.on.clear();
         self.music = None;
@@ -846,6 +883,26 @@ mod tests {
         assert_eq!(goes, [Request::Move { owner, position }]);
         assert_eq!(step(&[]), [Request::Stop { owner }]);
         assert_eq!(step(&[]), []);
+    }
+
+    /// What is in hand is heard for as long as it goes on, and fades then.
+    #[test]
+    fn a_thing_in_hand_is_heard_as_long_as_it_goes_on() {
+        let root = fio_sim::assets::default_project_root();
+        let mut a = GameAudio::new(&root, false);
+        let mut step = |on: Option<&str>, begins: &[(&str, f64)]| {
+            a.in_hand(on, begins);
+            std::mem::take(&mut a.own)
+        };
+        assert_eq!(step(None, &[]), []);
+        let first = step(Some("a.ogg"), &[]);
+        assert!(matches!(&first[..], [Request::Play(p)] if p.looping && p.owner == Some(IN_HAND)));
+        assert_eq!(step(Some("a.ogg"), &[]), []);
+        let ends = step(None, &[("b.ogg", 0.5)]);
+        let [Request::Fade { owner: IN_HAND }, Request::Play(p)] = &ends[..] else {
+            panic!("{ends:?}");
+        };
+        assert!(!p.looping && p.owner.is_none() && p.volume == 0.5);
     }
 
     /// Each rocket has one engine from its launch to its end, whichever row

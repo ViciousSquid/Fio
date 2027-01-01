@@ -52,6 +52,7 @@ pub mod gui_flap;
 pub mod gui_over;
 pub mod gui_props;
 pub mod gui_screens;
+pub mod haze;
 pub mod hd;
 pub mod hd_material;
 pub mod hd_noise;

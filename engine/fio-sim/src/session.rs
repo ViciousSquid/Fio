@@ -304,6 +304,8 @@ pub struct Held {
     pub jump: bool,
     pub crouch: bool,
     pub sprint: bool,
+    /// The fire button: what goes on while it is down.
+    pub attack: bool,
 }
 
 impl Held {
@@ -317,6 +319,7 @@ impl Held {
             (self.jump, Keys::SPACE),
             (self.crouch, Keys::C),
             (self.sprint, Keys::SHIFT),
+            (self.attack, Keys::ATTACK),
         ] {
             if held {
                 keys = keys | key;
@@ -398,6 +401,8 @@ pub struct PlaySession {
     pub always_run: bool,
     /// What hits took, over heads (`damage_numbers`; Rust only).
     pub hurt_numbers: crate::hurt_numbers::HurtNumbers,
+    /// What was breathed out into the air.
+    pub smoke: crate::smoke::Clouds,
     /// Whom a sound goes along with, over and over (the console's `voice`).
     pub voices: Vec<(crate::hurt_numbers::Whose, String)>,
     /// What plays over and over, everywhere, and how loud, 1 as it is (the
@@ -792,6 +797,7 @@ impl PlaySession {
             ticks: 0,
             always_run: false,
             hurt_numbers: Default::default(),
+            smoke: Default::default(),
             voices: Vec::new(),
             music: None,
             no_alert_marks: false,
@@ -2271,6 +2277,8 @@ impl PlaySession {
         let monsters = self.monsters.handles();
         let players = self.players.iter().map(|p| p.vitals.health);
         self.hurt_numbers.tick(world, monsters, players, TICK_DT);
+        self.smoke
+            .tick(&mut self.grid, self.players.iter_mut(), TICK_DT);
         tally::stage("monsters: left behind");
         // What the monsters that have died carried, for this session.
         for (pos, kit) in self.monsters.left_behind(world, &mut self.write_log) {

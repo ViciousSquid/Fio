@@ -967,6 +967,12 @@ c6f46f9d assets/sounds/rocket_engine.wav
 99aacdbf assets/sounds/shoot.wav
 58434666 assets/sounds/shoot2.wav
 e0355bba assets/sounds/shoot_flying.wav
+a731e0e2 assets/sounds/smoking_air.ogg
+f1c64d9e assets/sounds/smoking_breath1.ogg
+50c7807b assets/sounds/smoking_breath2.ogg
+8d125ddb assets/sounds/smoking_breath3.ogg
+aea4f51a assets/sounds/smoking_breath4.ogg
+8a6218bf assets/sounds/smoking_drag.ogg
 533f544b assets/sounds/spawn.mp3
 409f666f assets/sounds/splitflap_few_1.wav
 2eb762b2 assets/sounds/splitflap_few_2.wav

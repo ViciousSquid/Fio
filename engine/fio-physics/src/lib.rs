@@ -54,6 +54,7 @@ pub mod portal_holes;
 pub mod rigid;
 pub mod rules;
 pub mod setting;
+pub mod smoke;
 pub mod soma;
 pub mod travel;
 

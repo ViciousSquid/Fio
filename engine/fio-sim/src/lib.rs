@@ -83,6 +83,7 @@ pub mod session;
 pub use fio_format::sha256;
 pub mod pil_resize;
 pub mod sky_cycle;
+pub mod smoke;
 pub mod sounds;
 pub mod splitflap;
 pub mod swallow;

@@ -210,9 +210,9 @@ impl MonsterAi {
         let m = self.mind(cx.world, thing);
         let (saw, first) = (m.sees, m.looks_at == 0);
         if now < m.looks_at {
-            // (Whoever goes behind a wall is gone from view at once.)
+            // (Whoever goes behind a wall, or smoke, is gone from view at once.)
             if saw && !m.unseen && f.needs_a_clear_view() {
-                match cx.grid.has_line_of_sight(eyes.0, eyes.1, true) {
+                match cx.grid.sees(eyes.0, eyes.1) {
                     true => self.saw_them(cx.world, thing, wide(at)),
                     false => self.mind(cx.world, thing).unseen = true,
                 }
@@ -242,7 +242,7 @@ impl MonsterAi {
         let d = at - here;
         let far = f64::from(gdot(d, d)).sqrt();
         far <= MONSTER_SIGHT_RANGE
-            && (!f.needs_a_clear_view() || cx.grid.has_line_of_sight(eyes.0, eyes.1, true))
+            && (!f.needs_a_clear_view() || cx.grid.sees(eyes.0, eyes.1))
             && (!f.fooled_by_dark || far <= TOUCH || {
                 let more = if saw { FOLLOWS } else { 1.0 };
                 far <= MONSTER_SIGHT_RANGE * more * self.shows(cx, wide(at))

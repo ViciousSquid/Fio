@@ -5,7 +5,9 @@
 //! going away from it, its end in the middle. The end glows for as long as
 //! one breathes in; then the hand goes down and the smoke
 //! comes out. A cigarette burns all the while, too: a thread of smoke rises
-//! from it. All of it is the HUD's alone: nobody is hurt, seen or heard by it.
+//! from it. It crackles as one breathes in, and one hears the breath go out
+//! with the smoke. That is the HUD's alone; what stays in the air of it is the
+//! match's (`fio_sim::smoke`).
 //!
 //! Lengths are in heights of the view, from its middle, y down.
 
@@ -15,7 +17,7 @@ use egui::{pos2, vec2, Color32, Mesh, Painter, Pos2, Rect, TextureHandle, Vec2};
 
 /// The picture of the item this is for. The hand itself is two photographs,
 /// at rest and at the mouth, and what glows in each.
-pub(crate) const PICTURE: &str = "assets/sprites/custom1HUD.png";
+pub(crate) const PICTURE: &str = fio_sim::smoke::PICTURE;
 const REST: Cut = Cut {
     path: "assets/sprites/smoking_rest.png",
     size: vec2(2000.0, 1720.0),
@@ -44,12 +46,23 @@ const MOUTH_EMBER: Cut = Cut {
     grip: vec2(325.0, 610.0),
     most: LONG[1],
 };
+/// What is heard of it: the end that burns, the lips that let go, the breath.
+pub(crate) const CRACKLES: &str = "smoking_drag.ogg";
+const LETS_GO: &str = "smoking_air.ogg";
+/// The breath, and how many seconds of it there are.
+const BREATHES: [(f32, &str); 4] = [
+    (1.0, "smoking_breath1.ogg"),
+    (1.9, "smoking_breath2.ogg"),
+    (2.8, "smoking_breath3.ogg"),
+    (3.8, "smoking_breath4.ogg"),
+];
 /// Seconds the hand takes up and down.
-const RISES: f32 = 0.6;
+const RISES: f32 = fio_sim::smoke::RISES as f32;
 const LOWERS: f32 = 0.85;
-/// A click alone is a short drag; nobody's lungs take more than the long one.
-const SHORTEST: f32 = 0.7;
-const LONGEST: f32 = 3.5;
+/// A click alone is a short drag. One may hold it there for as long as one
+/// likes, and the longer, the more smoke comes out: to what lungs take.
+const SHORTEST: f32 = fio_sim::smoke::SHORTEST as f32;
+const LUNGS: f32 = fio_sim::smoke::LUNGS as f32;
 /// At rest and at the mouth: how long the cigarette is from its end to the
 /// fingers, and how far it leans, in degrees.
 const LONG: [f32; 2] = [0.165, 0.325];
@@ -72,6 +85,17 @@ struct Puff {
     age: f32,
     lasts: f32,
     seed: f32,
+    /// How much thinner it is the wider it gets, and how light it is.
+    thins: f32,
+    light: f32,
+}
+
+/// What there is to hear since it was last asked for.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Heard {
+    pub(crate) crackles: bool,
+    /// Sounds that begin now, and how loud.
+    pub(crate) begins: Vec<(&'static str, f64)>,
 }
 
 #[derive(Default)]
@@ -82,11 +106,11 @@ pub(crate) struct Smoking {
     up: f32,
     /// A click is a whole drag: until it has had its time.
     drag: bool,
-    /// All they could was breathed in: no more until the button is let go.
-    full: bool,
-    /// Seconds breathed in, and those still to be breathed out.
+    /// Seconds breathed in, and those still to be breathed out; how much
+    /// of all there can be that breath is.
     lungs: f32,
     out: f32,
+    big: f32,
     glow: f32,
     thread: VecDeque<Puff>,
     breath: Vec<Puff>,
@@ -97,6 +121,14 @@ pub(crate) struct Smoking {
     /// Where the burning end was.
     tip: Option<Vec2>,
     smoke: Option<TextureHandle>,
+    /// It crackled in the last step; what is to be heard.
+    crackled: bool,
+    heard: Heard,
+}
+
+/// How long one breathes out what was breathed in for so many seconds.
+fn breath_of(seconds: f32) -> f32 {
+    0.5 + seconds.min(LUNGS) * 0.53
 }
 
 /// Slow at both ends.
@@ -143,6 +175,11 @@ impl Smoking {
         };
     }
 
+    /// What is to be heard. It is silent if nobody looked at it meanwhile.
+    pub(crate) fn heard(&mut self) -> Heard {
+        std::mem::take(&mut self.heard)
+    }
+
     /// Where the cigarette is, this far up; `rest`: where its end is then.
     fn held(&self, rest: Vec2, now: f64) -> Held {
         let t = eased(self.up);
@@ -171,28 +208,28 @@ impl Smoking {
             return;
         }
         let there = self.up >= 0.97;
-        self.full = self.wants && (self.full || self.lungs >= LONGEST);
-        self.drag |= self.wants && !self.full;
-        if self.lungs >= SHORTEST && !self.wants || self.full {
-            self.drag = false;
-        }
+        self.drag = self.wants || self.drag && self.lungs < SHORTEST;
         let up = if self.drag { dt / RISES } else { -dt / LOWERS };
-        // (The one that breathed in all it could holds it there, if it likes.)
-        let stays = self.wants && there;
-        self.up = if stays {
-            1.0
-        } else {
-            (self.up + up).clamp(0.0, 1.0)
-        };
+        self.up = (self.up + up).clamp(0.0, 1.0);
         let breathes = there && self.drag;
         if breathes {
-            self.lungs += dt;
+            self.lungs = (self.lungs + dt).min(LUNGS);
+        } else if self.crackled {
+            self.heard.begins.push((LETS_GO, 1.0));
         }
-        let (glow, fast) = if breathes { (1.0, 3.5) } else { (0.16, 1.4) };
+        (self.crackled, self.heard.crackles) = (breathes, breathes);
+        let (glow, fast) = if breathes { (1.0, 5.0) } else { (0.16, 1.4) };
         self.glow += (glow - self.glow) * (1.0 - (-fast * dt).exp());
         // Out it comes once the hand is out of its way.
-        if !self.drag && self.lungs > 0.0 && (self.up < 0.42 || stays) {
-            self.out = 0.5 + self.lungs * 0.35;
+        if !self.drag && self.lungs > 0.0 && self.up < 0.42 {
+            self.big = self.lungs / LUNGS;
+            self.out = breath_of(self.lungs);
+            // (The first of it at once, with the sound.)
+            self.due[1] = 1.0;
+            let sound = BREATHES.iter().find(|b| b.0 >= self.out);
+            let sound = sound.unwrap_or(&BREATHES[3]).1;
+            let loud = 0.65 + 0.35 * f64::from(self.big);
+            self.heard.begins.push((sound, loud));
             self.lungs = 0.0;
         }
         let h = self.held(rest, now);
@@ -212,6 +249,8 @@ impl Smoking {
                 age: ago,
                 lasts: 2.4,
                 seed: now as f32 - ago,
+                thins: 0.0,
+                light: 1.0,
             });
         }
         for p in &mut self.thread {
@@ -227,18 +266,24 @@ impl Smoking {
         // The breath.
         if self.out > 0.0 {
             self.out -= dt;
-            self.due[1] += dt * 55.0 * (self.out * 2.0).clamp(0.3, 1.0);
+            let big = self.big;
+            self.due[1] += dt * (50.0 + 30.0 * big) * (self.out * 2.0).clamp(0.3, 1.0);
             while self.due[1] >= 1.0 {
                 self.due[1] -= 1.0;
                 self.count += 1;
                 let r = [0, 1, 2, 3].map(|k| chance(self.count * 4 + k));
+                // (Nobody blows a long breath straight ahead.)
+                let wanders = stir(now as f32 * 1.6, 7.0) * 0.9 * big;
+                let aside = (r[1] - 0.5) * (0.4 + 1.5 * big) + wanders;
                 self.breath.push(Puff {
                     at: LIPS + vec2((r[0] - 0.5) * 0.03, 0.0),
-                    goes: vec2((r[1] - 0.5) * 0.5, -1.25 - r[2] * 0.75),
-                    wide: 0.022 + r[3] * 0.02,
+                    goes: vec2(aside, -1.25 - r[2] * (0.7 + 0.5 * big)),
+                    wide: (0.022 + r[3] * 0.02) * (0.9 + 1.1 * big),
                     age: 0.0,
-                    lasts: 1.7 + r[0] * 1.1,
+                    lasts: (1.6 + r[0] * 1.1) * (1.0 + 0.9 * big),
                     seed: r[1] * 50.0,
+                    thins: 1.7 * big,
+                    light: 1.0 - 0.3 * big * chance(self.count * 7 + 3),
                 });
             }
         }
@@ -403,9 +448,9 @@ fn shine(at: Pos2, wide: f32, [r, g, b]: [u8; 3]) -> Mesh {
     m
 }
 
-fn grey(alpha: f32) -> Color32 {
-    let a = alpha.clamp(0.0, 1.0);
-    Color32::from_rgba_unmultiplied(214, 218, 224, (a * 255.0) as u8)
+fn grey(alpha: f32, light: f32) -> Color32 {
+    let [r, g, b] = [214.0, 218.0, 224.0].map(|v: f32| (v * light) as u8);
+    Color32::from_rgba_unmultiplied(r, g, b, (alpha.clamp(0.0, 1.0) * 255.0) as u8)
 }
 
 /// A ribbon through the puffs, its edges soft.
@@ -430,7 +475,7 @@ fn thread(puffs: &VecDeque<Puff>, to: impl Fn(Vec2) -> Pos2, high: f32) -> Mesh 
         let at = to(p.at);
         let n = m.vertices.len() as u32;
         for (k, shade) in [(-1.0, 0.0), (-0.3, alpha), (0.3, alpha), (1.0, 0.0)] {
-            m.colored_vertex(at + aside * wide * k, grey(shade));
+            m.colored_vertex(at + aside * wide * k, grey(shade, 1.0));
         }
         for k in (0..3).filter(|_| i > 0) {
             m.add_triangle(n + k - 4, n + k - 3, n + k);
@@ -444,7 +489,8 @@ fn breath(puffs: &[Puff], smoke: egui::TextureId, to: impl Fn(Vec2) -> Pos2, hig
     let mut m = Mesh::with_texture(smoke);
     for p in puffs {
         let share = p.age / p.lasts;
-        let alpha = 0.13 * (p.age * 9.0).min(1.0) * (1.0 - share).powf(1.4);
+        let thin = (0.085 / p.wide).min(1.0).powf(p.thins);
+        let alpha = 0.13 * thin * (p.age * 9.0).min(1.0) * (1.0 - share).powf(1.4);
         let (s, c) = (p.seed + p.age * 0.35 * (p.seed - 25.0).signum()).sin_cos();
         let (at, wide) = (to(p.at), p.wide * high);
         let n = m.vertices.len() as u32;
@@ -452,7 +498,7 @@ fn breath(puffs: &[Puff], smoke: egui::TextureId, to: impl Fn(Vec2) -> Pos2, hig
             m.vertices.push(egui::epaint::Vertex {
                 pos: at + vec2(x * c - y * s, x * s + y * c) * wide,
                 uv: pos2(x * 0.5 + 0.5, y * 0.5 + 0.5),
-                color: grey(alpha),
+                color: grey(alpha, p.light),
             });
         }
         m.add_triangle(n, n + 1, n + 2);
@@ -533,12 +579,70 @@ mod tests {
         assert!(!s.lifted());
     }
 
+    /// It stays there, burning, for as long as the button is down; then the
+    /// longer that was, the more comes out and the longer: to a limit.
     #[test]
-    fn who_breathed_in_all_they_could_breathes_out_while_it_stays_up() {
+    fn the_longer_it_is_held_the_more_smoke_there_is() {
+        let held = |seconds: f64| {
+            let (mut s, mut clock) = (Smoking::default(), 5.0);
+            s.wants = true;
+            goes_on(&mut s, &mut clock, seconds);
+            assert!(
+                s.up == 1.0 && s.glow > 0.8 && s.breath.is_empty(),
+                "{seconds}"
+            );
+            assert!(s.heard().crackles);
+            s.wants = false;
+            let (mut out, mut wide, mut sound) = (0.0, 0.0f32, None);
+            for _ in 0..600 {
+                goes_on(&mut s, &mut clock, 1.1 / 60.0);
+                out += if s.out > 0.0 { 1.0f32 / 60.0 } else { 0.0 };
+                wide = wide.max(s.breath.iter().map(|p| p.wide * p.wide).sum());
+                let breath = |b: &(&'static str, f64)| (b.0 != LETS_GO).then_some(b.0);
+                sound = sound.or(s.heard().begins.iter().find_map(breath));
+            }
+            (out, wide, sound.unwrap())
+        };
+        let all = [1.4, 3.0, 4.6, 7.0].map(held);
+        for two in all.windows(2) {
+            assert!(
+                two[1].0 > two[0].0 + 0.5 && two[1].1 > two[0].1 * 1.3,
+                "{all:?}"
+            );
+            assert_ne!(two[0].2, two[1].2);
+        }
+        let more = held(30.0);
+        assert!((more.0 - all[3].0).abs() < 0.05 && more.1 < all[3].1 * 1.1);
+        assert_eq!(more.2, all[3].2);
+    }
+
+    /// It crackles for as long as one breathes in, then the lips let go, and
+    /// the breath is heard as the smoke comes out.
+    #[test]
+    fn what_is_heard_goes_with_what_is_seen() {
         let (mut s, mut clock) = (Smoking::default(), 5.0);
-        s.wants = true;
-        goes_on(&mut s, &mut clock, f64::from(RISES + LONGEST) + 0.8);
-        assert!(s.up == 1.0 && !s.breath.is_empty() && s.glow < 0.6);
+        let (mut crackled, mut begun) = (0, Vec::new());
+        for n in 0..300 {
+            s.wants = (30..150).contains(&n);
+            goes_on(&mut s, &mut clock, 1.1 / 60.0);
+            let heard = s.heard();
+            assert!(!heard.crackles || s.drag && s.up >= 0.97, "{n}");
+            crackled += usize::from(heard.crackles);
+            for b in heard.begins {
+                assert_eq!(b.0 != LETS_GO, s.breath.len() == 1, "{n}");
+                begun.push((n, b.0));
+            }
+        }
+        assert!((80..90).contains(&crackled), "{crackled}");
+        assert!(
+            matches!(begun[..], [(150, LETS_GO), (170..=185, _)]),
+            "{begun:?}"
+        );
+        assert_eq!(s.heard(), Heard::default());
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for file in BREATHES.map(|b| b.1).into_iter().chain([CRACKLES, LETS_GO]) {
+            assert!(root.join("assets/sounds").join(file).is_file(), "{file}");
+        }
     }
 
     /// Where a photograph ends is never in the view, wide or narrow: it goes

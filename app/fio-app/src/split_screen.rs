@@ -25,9 +25,10 @@ const TURN: f64 = 150.0;
 const PITCH: f64 = 0.6;
 
 /// The second player's keys: those held ...
-const HELD: [(KeyCode, Action); 2] = [
+const HELD: [(KeyCode, Action); 3] = [
     (KeyCode::ControlRight, Action::Jump),
     (KeyCode::End, Action::Crouch),
+    (KeyCode::ShiftRight, Action::Attack),
 ];
 /// ... and those pressed.
 const PRESSED: [(KeyCode, Action); 5] = [
@@ -113,7 +114,7 @@ fn input_of(pad: Option<(State, State)>, turn: f64, held: impl Fn(KeyCode) -> bo
         }
         return input;
     };
-    for (action, down) in [(Action::Jump, p.jump), (Action::Crouch, p.crouch), (Action::Sprint, p.run)] {
+    for (action, down) in [(Action::Jump, p.jump), (Action::Crouch, p.crouch), (Action::Sprint, p.run), (Action::Attack, p.fire)] {
         does.set(action, down);
     }
     for (action, down, before) in [
@@ -230,6 +231,7 @@ impl App {
         }
         let me = &s.players[1];
         split.hud.read_of(&self.ed.world, s, 1);
+        split.hud.smoking.wants = me.last.does(Action::Attack) && me.arms.smokes();
         split.key_hud.read(&me.hud.hud_message, me.hud.hud_key_name.as_deref(), me.gui.prompt());
         let under = me.body.eye_underwater;
         let look = s.render_eye_of(1);

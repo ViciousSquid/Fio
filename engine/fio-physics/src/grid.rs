@@ -537,6 +537,8 @@ pub struct SpatialGrid {
     gravity_handles: Vec<Handle>,
     gravity_index: CellIndex<u32>,
     pub gravity_epoch: u64,
+    /// What nobody sees through ([`sees`](Self::sees)).
+    pub smoke: Vec<crate::smoke::Smoke>,
     /// What is filed is what filing every brush gave, or gives: nothing was
     /// put in beside it that only the next filing has in its place.
     filed_whole: bool,
@@ -2584,6 +2586,14 @@ impl SpatialGrid {
     /// clip brushes) blocks the segment, `start`/`end` as PyGLM vectors.
     pub fn has_line_of_sight(&self, start: Vec3, end: Vec3, doors: bool) -> bool {
         self.sight_past(start, end, doors, |_| false)
+    }
+
+    /// Whether an eye at `start` sees what is at `end`: no wall is between
+    /// them, and no smoke.
+    pub fn sees(&self, start: Vec3, end: Vec3) -> bool {
+        let wide = |v: Vec3| [v.x, v.y, v.z].map(f64::from);
+        !crate::smoke::hides(&self.smoke, wide(start), wide(end))
+            && self.has_line_of_sight(start, end, true)
     }
 
     /// The same past the brushes that `through` lets it.
