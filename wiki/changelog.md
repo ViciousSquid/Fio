@@ -6,7 +6,6 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 ## NEW
 
 - **New map: DM_Space.** Open it and press **Play** for a match against bots. Deathmatch on two decks of a space station where plants are grown: a farm hall under high windows, small laboratories behind glass, and the Earth outside. Tall rooms for flyers
-- **DM_Station: bots no longer get stuck in the floor.** One start stood just where two pieces of the floor meet, and whoever came back there hung in it
 - **A camera flight through every DM and CTF map**, in `cutscenes/`. Example: open DM_Space, give a LogicCamera the cutscene `cutscenes/DM_Space_showcase.json` set to **Start when Play Mode begins**, and press Play
 - **You no longer catch on corners.** Where two walls are cut to meet at a corner, or a railing ends at a wall, you and the bots could be held while sliding along. Now you go past
 - **Whoever joins says who they are.** Before Fio connects you with a friend's game, it asks for your name and your character
