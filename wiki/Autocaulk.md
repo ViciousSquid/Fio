@@ -9,19 +9,23 @@ Example: a room is made of six slabs, with 36 faces. A player in it sees six of 
 ## Using it
 
 1. Open **Tools > Autocaulk...** To work on a few brushes only, select them first.
-2. The window has an empty place in the proportions of your map. Press **Analyse map**.
+2. The window has an empty place in the proportions of your map. Tick what it is to do, see [below](#what-there-is-to-choose), and press **Analyse map**.
 3. The shape of the map grows there while Fio works it out: **green** is the inside, **orange** is everything else, the void and the walls alike, with a black line between them. You see the map from above. A map much higher than wide, for example a tower, is seen from the side.
 4. Fio says what it found: how many faces look out into the void, how many are covered by other brushes, and how many have nodraw or caulk already. Nothing in the map is changed yet. Look at the picture: if a room is orange, press **Cancel**.
-5. Press **Apply nodraw**.
+5. Press **Apply nodraw**. If you asked for more than one thing, the button says **Apply all 2** or **3**.
 6. Fio then checks its own work. It looks for the hidden faces from thousands of places all over the inside. A face that can be seen gets its texture back.
 
-All of it is one undo step. **Undo** in the window and Ctrl+Z take it back.
+The hidden faces are one undo step, the clip brushes another and the lamps a third. **Undo** in the window takes all of it back at once, Ctrl+Z one after the other.
 
-## The three ticks
+## What there is to choose
 
-- **Give inside faces a texture back** (on). A face that has nodraw already but looks at the inside gets the texture most of its brush has. Example: a floor somebody hid by mistake. A brush with nodraw all over stays as it is, and so does a face that looks out into the void.
+All of it is on the window's first page, before **Analyse map**. Each can be done without the others: untick **Hide faces nobody can see** and tick **Add collision clip brushes**, and Autocaulk only adds clip brushes. With nothing ticked there is nothing to analyse.
+
+- **Hide faces nobody can see** (on). Puts `tools/nodraw.jpg` on them.
+- **Give inside faces a texture back** (on). Part of hiding faces, and greyed out without it. A face that has nodraw already but looks at the inside gets the texture most of its brush has. Example: a floor somebody hid by mistake. A brush with nodraw all over stays as it is, and so does a face that looks out into the void.
 - **Add collision clip brushes** (off). Small brushes that stand close together get one plain clip brush over them and no longer have a collision of their own. Example: five pipes along a wall become one box to walk into. The clip brushes are drawn in see-through blue over the shape, one by one, before you apply anything.
-- **Same light with less overlap** (off, and there only if it gains something). Lamps get a smaller Radius and, where that takes light away, a higher Intensity, so that fewer of them reach one place and every surface stays as bright as it was. Example: 72 lamps in an overgrown factory, of which 5.6 reached a place on average, and 4.5 after. It is an undo step of its own.
+- **Same light with less overlap** (off). Lamps get a smaller Radius and, where that takes light away, a higher Intensity, so that fewer of them reach one place and every surface stays as bright as it was. Example: 72 lamps in an overgrown factory, of which 5.6 reached a place on average, and 4.5 after. It is an undo step of its own.
+- **Only the selected brushes** (on, and greyed out with nothing selected). Other brushes stay as they are. Example: you built one more room and do only that. Untick it to do the whole map without clearing the selection. Clip brushes and lamps are for the whole map, so those two are greyed out as long as this is ticked.
 
 Why it helps: each place works out every lamp that reaches it, also one that gives it next to nothing. The outer half of a lamp's Radius gets only a hundredth of its light. The light differs by 2% on average at the most, which is hard to see even side by side. No lamp is taken away and no Radius grows. Lamps that cast shadows, stand in for the sun, move, have a cookie, are off or are switched by something stay as they are. A lamp remembers what it had, so a second time finds nothing more to do.
 

@@ -108,7 +108,9 @@ proven.
 
 #### Collision clip brushes
 
-An optional step (`autocaulk/clip.rs`, `Editor::clip_job`, off by default).
+An optional step (`autocaulk/clip.rs`, `Editor::clip_job`, off by default). It,
+hiding faces and the lamps (`autocaulk/lamps.rs`) can each be done without the
+others: a tick each on the first page of the window (`autocaulk_ui.rs`).
 Small brushes that stand close together get one plain clip brush over them, and
 `no_collision`. It is an undo step of its own.
 

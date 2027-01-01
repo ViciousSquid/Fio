@@ -1,7 +1,8 @@
 //! Tools > Autocaulk: "Analyse map" draws the shape of the map as it is
 //! found, the inside green and all else orange; then there is what can be
 //! hidden, and only then the button that does it. If asked for, collision
-//! clip brushes are found too, and drawn over the shape one by one. The
+//! clip brushes are found too, and drawn over the shape one by one, and lamps
+//! that can reach less far. Each can be done without the others. The
 //! finding and the check run on a thread of their own
 //! (`fio_editor::autocaulk`).
 
@@ -31,7 +32,7 @@ const WIDE: Vec2 = vec2(384.0, 276.0);
 const HIGH: Vec2 = vec2(252.0, 360.0);
 /// What is said is so wide beside the picture, and so high under it.
 const BESIDE: f32 = 300.0;
-const UNDER: f32 = 216.0;
+const UNDER: f32 = 264.0;
 /// All of the picture grows in about so many seconds: the order the places
 /// are found in is to be seen.
 const SECONDS: f64 = 3.0;
@@ -54,18 +55,36 @@ enum Stage {
     Finding,
     Found(Arc<Plan>),
     Checking(Arc<Plan>, f32),
-    /// Done; the map's revision then.
-    Over(Box<Report>, u64),
+    /// Done; what became of the faces, if they were asked for, and the map's
+    /// revision then.
+    Over(Option<Box<Report>>, u64),
 }
 
 /// What is asked for.
 #[derive(Clone, Copy)]
 struct Ticks {
+    /// Faces nobody can see get nodraw.
+    nodraw: bool,
     /// Faces of the inside that have nodraw get a texture.
     give_back: bool,
     clip: bool,
     /// Lamps get a smaller reach.
     lamps: bool,
+    /// Only what is selected, if anything is.
+    selected: bool,
+}
+
+impl Default for Ticks {
+    fn default() -> Ticks {
+        Ticks { nodraw: true, give_back: true, clip: false, lamps: false, selected: true }
+    }
+}
+
+impl Ticks {
+    /// There is something to do. (Clip brushes and lamps are for the whole map.)
+    fn any(&self, selection: bool) -> bool {
+        self.nodraw || !selection && (self.clip || self.lamps)
+    }
 }
 
 struct Win {
@@ -85,6 +104,8 @@ struct Win {
     brushes: usize,
     /// Only the selected brushes are to be done.
     selection: bool,
+    /// How many brushes are selected.
+    picked: usize,
     faces: usize,
     ticks: Ticks,
     /// The clip brushes, how many of them are drawn, and what was made.
@@ -131,11 +152,15 @@ pub(crate) fn see_through(ed: &Editor, textures: &mut Textures) -> std::collecti
 }
 
 impl App {
-    fn caulk_job(&mut self, give_back: bool) -> Job {
+    fn caulk_job(&mut self, ticks: Ticks) -> Job {
         let root = self.root.clone();
         let textures = self.scene.textures.get_or_insert_with(|| Textures::new(&root));
         self.ed.see_through_textures = see_through(&self.ed, textures);
-        self.ed.caulk_job_with(give_back)
+        self.ed.caulk_job_of(ticks.give_back, ticks.selected)
+    }
+
+    fn picked_brushes(&self) -> usize {
+        self.ed.selection.iter().filter(|o| matches!(o, fio_world::ObjectRef::Brush(_))).count()
     }
 
     pub(crate) fn open_autocaulk(&mut self) {
@@ -143,10 +168,9 @@ impl App {
         if self.playing() {
             return;
         }
-        let was = self.autocaulk.0.as_ref().map(|w| w.ticks);
-        let ticks = was.unwrap_or(Ticks { give_back: true, clip: false, lamps: false });
+        let ticks = self.autocaulk.0.as_ref().map(|w| w.ticks).unwrap_or_default();
         self.close_autocaulk();
-        let job = self.caulk_job(true);
+        let job = self.caulk_job(ticks);
         self.autocaulk.0 = Some(Win {
             stage: Stage::Start,
             news: None,
@@ -159,6 +183,7 @@ impl App {
             stale: true,
             brushes: job.brushes(),
             selection: job.selection(),
+            picked: self.picked_brushes(),
             faces: 0,
             ticks,
             clips: None,
@@ -174,9 +199,9 @@ impl App {
     fn analyse(&mut self) {
         self.open_autocaulk();
         let Some(ticks) = self.autocaulk.0.as_ref().map(|w| w.ticks) else { return };
-        let job = self.caulk_job(ticks.give_back);
+        let job = self.caulk_job(ticks);
         let clips = (ticks.clip && !job.selection()).then(|| self.ed.clip_job());
-        let lamps = (!job.selection()).then(|| self.ed.lamp_job());
+        let lamps = (ticks.lamps && !job.selection()).then(|| self.ed.lamp_job());
         let Some(w) = self.autocaulk.0.as_mut() else { return };
         let (tx, news) = std::sync::mpsc::channel();
         let ctx = self.egui_ctx.clone();
@@ -224,13 +249,11 @@ impl App {
         let checked = w.hear(ctx.input(|i| i.stable_dt) as f64);
         if let Some(c) = checked {
             let report = self.end_autocaulk(*c);
-            if let Some(c) = &w.clipped {
-                self.log("Info", c.text());
-            }
-            if let Some(l) = &w.lamped {
-                self.log("Info", l.text());
-            }
-            w.stage = Stage::Over(Box::new(report), self.ed.revision);
+            w.stage = Stage::Over(Some(Box::new(report)), self.ed.revision);
+        }
+        if matches!(w.stage, Stage::Start) {
+            w.picked = self.picked_brushes();
+            w.selection = w.picked > 0 && w.ticks.selected;
         }
         if matches!(w.stage, Stage::Finding | Stage::Checking(..)) || w.clips_to_come() {
             ctx.request_repaint();
@@ -310,8 +333,17 @@ impl App {
         if let Some(c) = w.clips.as_ref().filter(|c| c.fits(&self.ed)) {
             w.clipped = Some(self.ed.apply_clipping(c));
         }
-        if let Some(l) = w.lamps.as_ref().filter(|_| w.ticks.lamps) {
+        if let Some(l) = &w.lamps {
             w.lamped = Some(self.ed.apply_lamps(l));
+        }
+        let said: Vec<String> =
+            w.clipped.iter().map(|c| c.text()).chain(w.lamped.iter().map(|l| l.text())).collect();
+        if !w.ticks.nodraw {
+            w.stage = Stage::Over(None, self.ed.revision);
+            self.ui.status = said.join(" ");
+            said.into_iter().for_each(|s| self.log("Info", s));
+            self.request_redraw();
+            return;
         }
         let check = self.ed.give_caulk(&plan);
         let (tx, news) = std::sync::mpsc::channel();
@@ -323,6 +355,7 @@ impl App {
             tell(News::Checked(Box::new(checked)));
         });
         (w.stage, w.news) = (Stage::Checking(plan, 0.0), Some(news));
+        said.into_iter().for_each(|s| self.log("Info", s));
         self.request_redraw();
     }
 
@@ -509,32 +542,24 @@ impl Win {
         let mut want = None;
         match &self.stage {
             Stage::Start => {
-                says(ui, "Finds the inside of the map, and puts nodraw on every face nobody in it can see.");
-                let what = match self.selection {
-                    true => "Only the selected brushes are changed. Select nothing for the whole map.",
-                    false => "Nothing is changed before you have seen what it found.",
-                };
-                note(ui, what);
+                says(ui, "Finds the inside of the map. What is it to do there?");
                 ui.add_space(6.0);
-                ui.checkbox(&mut self.ticks.give_back, "Give inside faces a texture back").on_hover_text(
-                    "A face that has nodraw already but looks at the inside gets the texture most of its brush has, \
-                     for example a floor that was hidden by mistake. Brushes with nodraw all over stay as they are.",
-                );
-                let tip = "Groups of small brushes that stand close together get one plain clip brush over them, for \
-                           example five pipes along a wall, and no longer have a collision of their own. Players and \
-                           monsters are stopped as before and no way gets shut. Shots go through a clip brush, so \
-                           walls and big blocks keep their collision. It is an undo step of its own.";
-                let tip = if self.selection { "Only for the whole map: select nothing first" } else { tip };
-                ui.add_enabled(!self.selection, egui::Checkbox::new(&mut self.ticks.clip, "Add collision clip brushes"))
-                    .on_hover_text(tip)
-                    .on_disabled_hover_text(tip);
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    self.choices(ui);
+                });
+                ui.add_space(6.0);
+                note(ui, "Nothing is changed before you have seen what it found.");
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if button(ui, "Analyse map", true)
+                    let any = self.ticks.any(self.selection);
+                    let analyse = ui.add_enabled_ui(any, |ui| button(ui, "Analyse map", true)).inner;
+                    if analyse
                         .on_hover_text(
                             "Draws the shape of the map as it is found, for example a room with a Player Start in it \
                              in green. Holes in the walls do not matter.",
                         )
+                        .on_disabled_hover_text("Tick what Autocaulk is to do first")
                         .clicked()
                     {
                         want = Some(Want::Analyse);
@@ -561,29 +586,23 @@ impl Win {
             }
             Stage::Found(plan) => {
                 let r = &plan.report;
-                findings(ui, r);
+                if self.ticks.nodraw {
+                    findings(ui, r);
+                }
                 let clips = self.clips.as_ref().map_or(0, |c| c.boxes.len());
                 if let Some(c) = &self.clips {
                     clipping(ui, &c.report, false);
                 }
                 let lamps = self.lamps.as_ref().map_or(0, |l| l.report.changed);
-                if let Some(l) = self.lamps.as_ref().filter(|_| lamps > 0) {
-                    ui.add_space(6.0);
-                    ui.checkbox(&mut self.ticks.lamps, "Same light with less overlap").on_hover_text(
-                        "Lamps get a smaller Radius and, where it is needed, a higher Intensity, so that fewer of them \
-                         reach one place and every surface stays as bright as it was. Example: a hall under nine big \
-                         lamps. Most of what a lamp costs is the outer half of its reach, where it gives next to no \
-                         light. Lamps that cast shadows, move, have a cookie, are off or are switched by something stay \
-                         as they are. It is an undo step of its own.",
-                    );
+                if let Some(l) = &self.lamps {
                     lighting(ui, &l.report, false);
                 }
-                let lamps = if self.ticks.lamps { lamps } else { 0 };
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let n = r.applied();
                     let hide = format!("Apply nodraw ({})", count(n, "face", "faces"));
                     let nodraw = match (n, r.given_back) {
+                        _ if !self.ticks.nodraw => None,
                         (0, 0) => None,
                         (0, b) => Some(format!("Give {} a texture back", count(b, "face", "faces"))),
                         _ => Some(hide),
@@ -629,13 +648,13 @@ impl Win {
                 ui.painter().rect_filled(done, 0.0, INSIDE);
             }
             Stage::Over(r, _) => {
-                over(ui, r);
+                if let Some(r) = r {
+                    over(ui, r);
+                }
                 if let Some(c) = &self.clipped {
                     clipping(ui, c, true);
                 }
-                if let Some(l) = self.lamped.as_ref().filter(|l| l.changed > 0) {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new("Same light with less overlap").strong());
+                if let Some(l) = &self.lamped {
                     lighting(ui, l, true);
                 }
                 ui.add_space(8.0);
@@ -644,7 +663,7 @@ impl Win {
                         want = Some(Want::Close);
                     }
                     if fits
-                        && (r.applied() + r.given_back > 0
+                        && (r.as_ref().is_some_and(|r| r.applied() + r.given_back > 0)
                             || self.clipped.as_ref().is_some_and(|c| c.made > 0)
                             || self.lamped.as_ref().is_some_and(|l| l.changed > 0))
                         && button(ui, "Undo", false)
@@ -657,6 +676,51 @@ impl Win {
             }
         }
         want
+    }
+
+    /// Everything there is to choose, a tick each.
+    fn choices(&mut self, ui: &mut Ui) {
+        let (t, whole) = (&mut self.ticks, !self.selection);
+        ui.checkbox(&mut t.nodraw, "Hide faces nobody can see").on_hover_text(
+            "Puts nodraw on every face nobody in the map can see, for example the back of a wall that looks out into \
+             the void. Untick it for clip brushes or lamps alone.",
+        );
+        ui.indent("give back", |ui| {
+            ui.add_enabled(t.nodraw, egui::Checkbox::new(&mut t.give_back, "Give inside faces a texture back"))
+                .on_hover_text(
+                    "A face that has nodraw already but looks at the inside gets the texture most of its brush has, \
+                     for example a floor that was hidden by mistake. Brushes with nodraw all over stay as they are.",
+                )
+                .on_disabled_hover_text("Part of hiding faces: tick that first");
+        });
+        let only = "Only for the whole map: untick 'Only the selected brushes', or select nothing";
+        ui.add_enabled(whole, egui::Checkbox::new(&mut t.clip, "Add collision clip brushes"))
+            .on_hover_text(
+                "Groups of small brushes that stand close together get one plain clip brush over them, for example \
+                 five pipes along a wall, and no longer have a collision of their own. Players and monsters are \
+                 stopped as before and no way gets shut. Shots go through a clip brush, so walls and big blocks keep \
+                 their collision. It is an undo step of its own.",
+            )
+            .on_disabled_hover_text(only);
+        ui.add_enabled(whole, egui::Checkbox::new(&mut t.lamps, "Same light with less overlap"))
+            .on_hover_text(
+                "Lamps get a smaller Radius and, where it is needed, a higher Intensity, so that fewer of them reach \
+                 one place and every surface stays as bright as it was. Example: a hall under nine big lamps. Most of \
+                 what a lamp costs is the outer half of its reach, where it gives next to no light. Lamps that cast \
+                 shadows, move, have a cookie, are off or are switched by something stay as they are. It is an undo \
+                 step of its own.",
+            )
+            .on_disabled_hover_text(only);
+        let text = match self.picked {
+            0 => "Only the selected brushes".to_string(),
+            n => format!("Only the selected brushes ({})", number(n)),
+        };
+        // (With nothing selected it is the whole map, whatever was ticked.)
+        let mut none = false;
+        let on = if self.picked > 0 { &mut t.selected } else { &mut none };
+        ui.add_enabled(self.picked > 0, egui::Checkbox::new(on, text))
+            .on_hover_text("Faces of other brushes stay as they are, for example to do one new room again")
+            .on_disabled_hover_text("Select brushes first, for example those of one room");
     }
 }
 
@@ -806,6 +870,12 @@ fn clipping(ui: &mut Ui, r: &ClipReport, done: bool) {
 
 /// How far the lamps overlap.
 fn lighting(ui: &mut Ui, r: &LampReport, done: bool) {
+    ui.add_space(6.0);
+    ui.label(RichText::new("Same light with less overlap").strong());
+    if r.changed == 0 {
+        note(ui, "No lamp to change: none can reach less far and give the same light.");
+        return;
+    }
     let text = format!(
         "{} {}. On average {:.1} lamps reach a place {}, {:.1} before. The light differs by {:.1}% on average.",
         count(r.changed, "lamp", "lamps"),

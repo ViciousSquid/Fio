@@ -1090,9 +1090,14 @@ impl Editor {
     /// too: one that looks at the inside gets the texture most of its brush
     /// has.
     pub fn caulk_job_with(&self, give_back: bool) -> Job {
-        let chosen: HashSet<usize> = self
-            .selection
-            .iter()
+        self.caulk_job_of(give_back, true)
+    }
+
+    /// Without `selected`, the whole map is worked on though brushes are
+    /// selected.
+    pub fn caulk_job_of(&self, give_back: bool, selected: bool) -> Job {
+        let chosen: HashSet<usize> = (self.selection.iter())
+            .filter(|_| selected)
             .filter_map(|o| match o {
                 fio_world::ObjectRef::Brush(h) => self.world.brushes.row(*h),
                 _ => None,

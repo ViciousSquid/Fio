@@ -57,6 +57,8 @@ mod ai_debug_ui;
 mod antialias_tests;
 mod asset_pick;
 mod autocaulk_ui;
+#[cfg(test)]
+mod autocaulk_ui_tests;
 mod autosave_ui;
 mod bench_rows;
 mod bench_suite;
