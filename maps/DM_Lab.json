@@ -1749967,18 +1749967,6 @@
         "to": "decals/farm_sign_raise.webp"
        }
       ]
-     },
-     {
-      "name": "Sprout",
-      "chance": 1,
-      "when": "",
-      "rows": [
-       {
-        "what": "texture",
-        "from": "",
-        "to": "decals/farm_sign_sprout.webp"
-       }
-      ]
      }
     ]
    },
