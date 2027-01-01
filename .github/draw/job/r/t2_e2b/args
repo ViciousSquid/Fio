@@ -1,0 +1,14 @@
+FIO_STAGE=@DIR@/142c69_e2b.tick
+FIO_STAGE_OUT=@PIPE@
+FIO_STAGE_SIZE=1280x720
+FIO_STAGE_EVERY=2
+FIO_STAGE_WHOLE=1
+--no-window
+--view-shot
+/dev/null
+--map
+maps/c075ab_DM_Retro_t2.json
+--quality
+high
+--lighting
+full
