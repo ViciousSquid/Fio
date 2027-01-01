@@ -1,0 +1,1318 @@
+cmd noclip
+cmd setpos 0 9000 0
+cmd god
+cmd damage_numbers off
+go 27.833333
+cmd noclip
+cmd setpos 802.0 50.2 -600.0
+turn 4.00 3.00
+cmd give !player gun2
+cmd give !player gun3
+cmd hudstyle 1
+cmd hudopacity 100
+slot 2
+cmd hurt Drift 55
+go 28.333333
+cmd setpos Drift 742.0 55.0 45.0
+cmd setpos 802.00 50.20 -600.00
+turn 4.000 3.000
+hold 0
+p 0.25000
+cmd setpos Drift 742.2 55.0 43.8
+cmd setpos 802.00 50.20 -600.00
+turn 3.982 3.025
+hold 0
+p 0.25669
+cmd setpos Drift 742.4 55.0 42.5
+cmd setpos 802.00 50.20 -600.00
+turn 3.963 3.050
+hold 0
+p 0.27572
+cmd setpos Drift 742.6 55.0 41.2
+cmd setpos 802.00 50.20 -600.00
+turn 3.945 3.074
+hold 0
+p 0.30556
+cmd setpos Drift 742.8 55.0 39.7
+cmd setpos 802.00 50.20 -600.00
+turn 3.927 3.098
+hold 0
+p 0.34465
+cmd setpos Drift 743.1 55.0 38.0
+cmd setpos 802.00 50.20 -600.00
+turn 3.909 3.121
+hold 0
+p 0.39146
+cmd setpos Drift 743.4 55.0 36.1
+cmd setpos 802.00 50.20 -599.99
+turn 3.891 3.144
+hold 0
+p 0.44444
+cmd setpos Drift 743.7 55.0 34.0
+cmd setpos 802.00 50.20 -599.98
+turn 3.874 3.165
+hold 0
+p 0.50206
+cmd setpos Drift 744.1 55.0 31.5
+cmd setpos 802.00 50.20 -599.97
+turn 3.857 3.186
+hold 0
+p 0.56276
+cmd setpos Drift 744.5 55.0 28.8
+cmd setpos 802.00 50.20 -599.94
+turn 3.840 3.204
+hold 0
+p 0.62500
+cmd setpos Drift 745.0 55.0 25.8
+cmd setpos 802.00 50.20 -599.90
+turn 3.824 3.222
+hold 0
+p 0.68724
+cmd setpos Drift 745.5 55.0 22.4
+cmd setpos 802.00 50.20 -599.84
+turn 3.808 3.238
+hold 0
+p 0.74794
+cmd setpos Drift 746.0 55.0 18.8
+cmd setpos 802.00 50.20 -599.76
+turn 3.793 3.252
+hold 0
+p 0.80556
+cmd setpos Drift 746.6 55.0 14.9
+cmd setpos 802.01 50.20 -599.63
+turn 3.779 3.265
+hold 0
+p 0.85854
+cmd setpos Drift 747.3 55.0 10.7
+cmd setpos 802.01 50.20 -599.45
+turn 3.765 3.276
+hold 0
+p 0.90535
+cmd setpos Drift 748.0 55.0 6.3
+cmd setpos 802.02 50.20 -599.22
+turn 3.752 3.285
+hold 0
+p 0.94444
+cmd setpos Drift 748.7 55.0 1.7
+cmd setpos 802.03 50.20 -598.91
+turn 3.739 3.292
+hold 0
+p 0.97428
+cmd setpos Drift 749.4 55.0 -3.0
+cmd setpos 802.05 50.20 -598.52
+turn 3.727 3.296
+hold 0
+p 0.99331
+cmd setpos Drift 750.1 55.0 -7.8
+cmd setpos 802.08 50.20 -598.04
+turn 3.716 3.299
+hold 0
+p 1.00000
+cmd setpos Drift 750.9 55.0 -12.7
+cmd setpos 802.11 50.20 -597.48
+turn 3.705 3.300
+hold 0
+p 1.00000
+cmd setpos Drift 751.6 55.0 -17.6
+cmd setpos 802.16 50.20 -596.81
+turn 3.696 3.299
+hold 0
+p 1.00000
+cmd setpos Drift 752.4 55.0 -22.4
+cmd setpos 802.22 50.20 -596.05
+turn 3.687 3.295
+hold 0
+p 1.00000
+cmd setpos Drift 753.1 55.0 -27.3
+cmd setpos 802.30 50.20 -595.19
+turn 3.679 3.290
+hold 0
+p 1.00000
+cmd setpos Drift 753.9 55.0 -32.1
+cmd setpos 802.39 50.20 -594.23
+turn 3.672 3.282
+hold 0
+p 1.00000
+cmd setpos Drift 754.6 55.0 -37.0
+cmd setpos 802.49 50.20 -593.16
+turn 3.666 3.273
+hold 0
+p 1.00000
+cmd setpos Drift 755.4 55.0 -41.9
+cmd setpos 802.61 50.20 -591.98
+turn 3.661 3.261
+hold 0
+p 1.00000
+cmd setpos Drift 756.1 55.0 -46.7
+cmd setpos 802.74 50.20 -590.69
+turn 3.657 3.248
+hold 0
+p 1.00000
+cmd setpos Drift 756.9 55.0 -51.6
+cmd setpos 802.89 50.20 -589.30
+turn 3.654 3.233
+hold 0
+p 1.00000
+cmd setpos Drift 757.6 55.0 -56.4
+cmd setpos 803.04 50.20 -587.79
+turn 3.652 3.217
+hold 0
+p 1.00000
+cmd setpos Drift 758.4 55.0 -61.3
+cmd setpos 803.20 50.20 -586.19
+turn 3.628 3.183
+hold 0
+p 1.00000
+cmd setpos Drift 759.1 55.0 -66.2
+cmd setpos 803.35 50.20 -584.47
+turn 3.561 3.115
+hold 0
+p 1.00000
+cmd setpos Drift 759.9 55.0 -71.0
+cmd setpos 803.48 50.20 -582.66
+turn 3.456 3.017
+hold 0
+p 1.00000
+cmd setpos Drift 760.6 55.0 -75.9
+cmd setpos 803.59 50.20 -580.74
+turn 3.313 2.888
+hold 0
+p 1.00000
+cmd setpos Drift 761.4 55.0 -80.7
+cmd setpos 803.60 50.20 -578.74
+turn 3.137 2.731
+hold 0
+p 1.00000
+cmd setpos Drift 762.1 55.0 -85.6
+cmd setpos 803.58 50.20 -576.64
+turn 2.931 2.546
+hold 0
+p 1.00000
+cmd setpos Drift 762.9 55.0 -90.5
+cmd setpos 803.51 50.20 -574.45
+turn 2.697 2.336
+hold 0
+p 1.00000
+cmd setpos Drift 763.6 55.0 -95.3
+cmd setpos 803.41 50.20 -572.19
+turn 2.440 2.102
+hold 0
+p 1.00000
+cmd setpos Drift 764.3 55.0 -100.2
+cmd setpos 803.27 50.20 -569.86
+turn 2.162 1.845
+hold 0
+p 1.00000
+cmd setpos Drift 765.1 55.0 -105.0
+cmd setpos 803.09 50.20 -567.46
+turn 1.867 1.567
+hold 0
+p 1.00000
+cmd setpos Drift 765.8 55.0 -109.9
+cmd setpos 802.88 50.20 -565.00
+turn 1.559 1.269
+hold 0
+p 1.00000
+cmd setpos Drift 766.6 55.0 -114.8
+cmd setpos 802.63 50.20 -562.49
+turn 1.241 0.954
+hold 0
+p 1.00000
+cmd setpos Drift 767.3 55.0 -119.6
+cmd setpos 802.37 50.20 -559.95
+turn 0.915 0.622
+hold 0
+p 1.00000
+cmd setpos Drift 768.1 55.0 -124.5
+cmd setpos 802.09 50.20 -557.37
+turn 0.586 0.276
+hold 0
+p 1.00000
+cmd setpos Drift 768.8 55.0 -129.3
+cmd setpos 801.80 50.20 -554.78
+turn 0.256 -0.083
+hold 0
+p 1.00000
+cmd setpos Drift 769.6 55.0 -134.2
+cmd setpos 801.52 50.20 -552.18
+turn -0.073 -0.453
+hold 0
+p 1.00000
+cmd setpos Drift 770.3 55.0 -139.1
+cmd setpos 801.26 50.20 -549.58
+turn -0.399 -0.832
+hold 0
+p 1.00000
+cmd setpos Drift 771.1 55.0 -143.9
+cmd setpos 801.02 50.20 -546.98
+turn -0.718 -1.217
+hold 0
+p 1.00000
+cmd setpos Drift 771.8 55.0 -148.8
+cmd setpos 800.81 50.20 -544.38
+turn -1.031 -1.609
+hold 0
+p 1.00000
+cmd setpos Drift 772.6 55.0 -153.6
+cmd setpos 800.64 50.20 -541.78
+turn -1.335 -2.003
+hold 0
+p 1.00000
+cmd setpos Drift 773.3 55.0 -158.5
+cmd setpos 800.51 50.20 -539.18
+turn -1.630 -2.398
+hold 0
+p 1.00000
+cmd setpos Drift 774.1 55.0 -163.4
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 800.43 50.20 -536.58
+turn -1.913 -2.793
+hold 0
+p 1.00000
+cmd setpos Drift 774.8 55.0 -168.2
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 800.40 50.20 -533.98
+turn -2.184 -3.184
+hold 0
+p 1.00000
+cmd setpos Drift 775.6 55.0 -173.1
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 800.42 50.20 -531.38
+turn -2.443 -3.569
+hold 0
+p 1.00000
+cmd setpos Drift 776.3 55.0 -177.9
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 800.49 50.20 -528.78
+turn -2.686 -3.946
+hold 0
+p 1.00000
+cmd setpos Drift 777.1 55.0 -182.8
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 800.60 50.20 -526.18
+turn -2.915 -4.313
+hold 0
+p 1.00000
+cmd setpos Drift 777.8 55.0 -187.7
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 800.76 50.20 -523.58
+turn -3.125 -4.667
+hold 0
+p 1.00000
+cmd setpos Drift 778.6 55.0 -192.5
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 800.96 50.20 -520.98
+turn -3.317 -5.004
+hold 0
+p 1.00000
+cmd setpos Drift 779.3 55.0 -197.4
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 801.19 50.20 -518.38
+turn -3.486 -5.322
+hold 0
+p 1.00000
+cmd setpos Drift 780.1 55.0 -202.2
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 801.45 50.20 -515.78
+turn -3.630 -5.618
+hold 0
+p 1.00000
+cmd setpos Drift 780.8 55.0 -207.1
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 801.72 50.20 -513.18
+turn -3.747 -5.889
+hold 0
+p 1.00000
+cmd setpos Drift 781.6 55.0 -212.0
+cmd setpos Rook 772.0 205.0 110.0
+cmd setpos 802.00 50.20 -510.58
+turn -3.832 -6.130
+hold 0
+p 1.00000
+cmd setpos Drift 782.3 55.0 -216.8
+cmd setpos Rook 772.5 203.6 107.3
+cmd setpos 802.28 50.20 -507.98
+turn -3.881 -6.339
+hold 0
+p 1.00000
+cmd setpos Drift 783.1 55.0 -221.7
+cmd setpos Rook 772.9 202.2 104.5
+cmd setpos 802.56 50.20 -505.38
+turn -3.891 -6.511
+hold 0
+p 1.00000
+cmd setpos Drift 783.8 55.0 -226.5
+cmd setpos Rook 773.4 200.9 101.8
+cmd setpos 802.81 50.20 -502.78
+turn -3.877 -6.666
+hold 0
+p 1.00000
+cmd setpos Drift 784.5 55.0 -231.4
+cmd setpos Rook 773.8 199.5 99.0
+cmd setpos 803.04 50.20 -500.18
+turn -3.858 -6.829
+hold 0
+p 1.00000
+cmd setpos Drift 785.3 55.0 -236.3
+cmd setpos Rook 774.3 198.1 96.3
+cmd setpos 803.24 50.20 -497.58
+turn -3.832 -6.999
+hold 0
+p 1.00000
+cmd setpos Drift 786.0 55.0 -241.1
+cmd setpos Rook 774.7 196.7 93.6
+cmd setpos 803.40 50.20 -494.98
+turn -3.797 -7.180
+hold 0
+p 1.00000
+cmd setpos Drift 786.8 55.0 -246.0
+cmd setpos Rook 775.2 195.3 90.8
+cmd setpos 803.51 50.20 -492.39
+turn -3.751 -7.370
+hold 0
+p 1.00000
+cmd setpos Drift 787.5 55.0 -250.8
+cmd setpos Rook 775.7 194.0 88.1
+cmd setpos 803.58 50.20 -489.82
+turn -3.691 -7.571
+hold 0
+p 1.00000
+cmd setpos Drift 788.3 55.0 -255.7
+cmd setpos Rook 776.1 192.6 85.4
+cmd setpos 803.60 50.20 -487.27
+turn -3.618 -7.785
+hold 0
+p 1.00000
+cmd setpos Drift 789.0 55.0 -260.5
+cmd setpos Rook 776.6 191.2 82.6
+cmd setpos 803.57 50.20 -484.77
+turn -3.528 -8.011
+hold 0
+p 1.00000
+cmd setpos Drift 789.8 55.0 -265.4
+cmd setpos Rook 777.0 189.9 79.9
+cmd setpos 803.50 50.20 -482.32
+turn -3.423 -8.251
+hold 0
+p 1.00000
+cmd setpos Drift 790.5 55.0 -270.3
+cmd setpos Rook 777.5 188.5 77.1
+cmd setpos 803.40 50.20 -479.93
+turn -3.300 -8.506
+hold 0
+p 1.00000
+cmd setpos Drift 791.3 55.0 -275.1
+cmd setpos Rook 777.9 187.2 74.4
+cmd setpos 803.26 50.20 -477.60
+turn -3.161 -8.777
+hold 0
+p 1.00000
+cmd setpos Drift 792.0 55.0 -280.0
+cmd setpos Rook 778.4 185.8 71.7
+cmd setpos 803.11 50.20 -475.35
+turn -3.005 -9.066
+hold 0
+p 1.00000
+cmd setpos Drift 792.8 55.0 -284.8
+cmd setpos Rook 778.9 184.5 68.9
+cmd setpos 802.93 50.20 -473.17
+turn -2.833 -9.374
+hold 0
+p 1.00000
+cmd setpos Drift 793.5 55.0 -289.7
+cmd setpos Rook 779.3 183.1 66.2
+cmd setpos 802.74 50.20 -471.07
+turn -2.644 -9.703
+hold 0
+p 1.00000
+cmd setpos Drift 794.3 55.0 -294.6
+cmd setpos Rook 779.8 181.8 63.5
+cmd setpos 802.53 50.20 -469.06
+turn -2.432 -10.055
+hold 0
+p 1.00000
+cmd setpos Drift 795.0 55.0 -299.4
+cmd setpos Rook 780.2 180.5 60.7
+cmd setpos 802.33 50.20 -467.13
+turn -2.207 -10.432
+hold 0
+p 1.00000
+cmd setpos Drift 795.8 55.0 -304.3
+cmd setpos Rook 780.7 179.2 58.0
+cmd setpos 802.15 50.20 -465.29
+turn -1.970 -10.836
+hold 0
+p 1.00000
+cmd setpos Drift 796.5 55.0 -309.1
+cmd setpos Rook 781.2 177.8 55.2
+cmd setpos 801.99 50.20 -463.53
+turn -1.722 -11.270
+hold 0
+p 1.00000
+cmd setpos Drift 797.3 55.0 -314.0
+cmd setpos Rook 781.6 176.5 52.5
+cmd setpos 801.85 50.20 -461.86
+turn -1.460 -11.738
+hold 0
+p 1.00000
+cmd setpos Drift 798.0 55.0 -318.9
+cmd setpos Rook 782.1 175.2 49.8
+cmd setpos 801.73 50.20 -460.27
+turn -1.183 -12.243
+hold 0
+p 1.00000
+cmd setpos Drift 798.8 55.0 -323.7
+cmd setpos Rook 782.5 174.0 47.0
+cmd setpos 801.64 50.20 -458.75
+turn -0.889 -12.790
+hold 0
+p 1.00000
+cmd setpos Drift 799.5 55.0 -328.6
+cmd setpos Rook 783.0 172.7 44.3
+cmd setpos 801.56 50.20 -457.31
+turn -0.575 -13.384
+hold 0
+p 1.00000
+cmd setpos Drift 800.3 55.0 -333.4
+cmd setpos Rook 783.4 171.4 41.6
+cmd setpos 801.49 50.20 -455.93
+turn -0.235 -14.031
+hold 0
+p 1.00000
+cmd setpos Drift 801.0 55.0 -338.3
+cmd setpos Rook 783.9 170.1 38.8
+cmd setpos 801.43 50.20 -454.61
+turn 0.134 -14.739
+hold 0
+p 1.00000
+cmd setpos Drift 801.8 55.0 -343.2
+cmd setpos Rook 784.4 168.9 36.1
+cmd setpos 801.39 50.20 -453.34
+turn 0.539 -15.516
+hold 0
+p 1.00000
+cmd setpos Drift 802.5 55.0 -348.0
+cmd setpos Rook 784.8 167.6 33.3
+cmd setpos 801.34 50.20 -452.12
+turn 0.988 -16.374
+hold 0
+p 1.00000
+cmd setpos Drift 803.3 55.0 -352.9
+cmd setpos Rook 785.3 166.4 30.6
+cmd setpos 801.30 50.20 -450.92
+turn 1.790 -15.826
+hold 1
+p 1.00000
+cmd setpos Drift 804.0 55.0 -357.7
+cmd setpos Rook 785.7 165.2 27.9
+cmd setpos 801.26 50.20 -449.74
+turn 2.303 -17.160
+hold 1
+p 1.00000
+cmd setpos Rook 786.2 163.9 25.1
+cmd setpos 801.21 50.20 -448.57
+turn 2.307 -17.598
+hold 0
+p 1.00000
+cmd setpos Rook 786.6 162.7 22.4
+cmd setpos 801.18 50.20 -447.40
+turn 2.316 -18.003
+hold 0
+p 1.00000
+cmd setpos Rook 787.1 161.5 19.6
+cmd setpos 801.14 50.20 -446.23
+turn 2.327 -18.382
+hold 0
+p 0.94667
+cmd setpos Rook 787.5 160.4 17.1
+cmd setpos 801.12 50.20 -445.12
+turn 2.337 -18.729
+hold 0
+p 0.81333
+cmd setpos Rook 787.9 159.4 14.8
+cmd setpos 801.11 50.20 -444.17
+turn 2.343 -19.029
+hold 0
+p 0.64000
+cmd setpos Rook 788.2 158.7 13.1
+cmd setpos 801.10 50.20 -443.42
+turn 2.345 -19.272
+hold 0
+p 0.46667
+cmd setpos Rook 788.4 158.2 11.8
+cmd setpos 801.09 50.20 -442.88
+turn 2.341 -19.461
+hold 0
+p 0.33333
+cmd setpos Rook 788.6 157.8 10.9
+cmd setpos 801.09 50.20 -442.49
+turn 2.335 -19.608
+hold 0
+p 0.28000
+cmd setpos Rook 788.7 157.4 10.1
+cmd setpos 801.08 50.20 -442.16
+turn 2.328 -19.733
+hold 0
+p 0.28000
+cmd setpos Rook 788.8 157.1 9.4
+cmd setpos 801.08 50.20 -441.83
+turn 2.322 -19.853
+hold 0
+p 0.28000
+cmd setpos Rook 789.0 156.8 8.6
+cmd setpos 801.07 50.20 -441.51
+turn 2.316 -19.968
+hold 0
+p 0.28000
+cmd setpos Rook 789.1 156.5 7.8
+cmd setpos 801.07 50.20 -441.18
+turn 2.310 -20.080
+hold 0
+p 0.28000
+cmd setpos Rook 789.2 156.2 7.1
+cmd setpos 801.07 50.20 -440.85
+turn 2.304 -20.190
+hold 0
+p 0.28000
+cmd setpos Rook 789.3 155.8 6.3
+slot 3
+cmd setpos 801.07 50.20 -440.52
+turn 2.297 -20.298
+hold 0
+p 0.28000
+cmd setpos Rook 789.5 155.5 5.5
+cmd setpos 801.07 50.20 -440.20
+turn 2.291 -20.405
+hold 0
+p 0.28000
+cmd setpos Rook 789.6 155.2 4.8
+cmd setpos 801.06 50.20 -439.87
+turn 2.284 -20.512
+hold 0
+p 0.28000
+cmd setpos Rook 789.7 154.9 4.0
+cmd setpos 801.06 50.20 -439.54
+turn 2.266 -20.534
+hold 0
+p 0.28000
+cmd setpos Rook 789.8 154.6 3.2
+cmd setpos 801.06 50.20 -439.21
+turn 2.228 -20.396
+hold 0
+p 0.28000
+cmd setpos Rook 790.0 154.2 2.5
+cmd setpos 801.06 50.20 -438.88
+turn 2.172 -20.108
+hold 0
+p 0.28809
+cmd setpos Rook 790.1 153.9 1.7
+cmd setpos 801.07 50.20 -438.55
+turn 2.100 -19.680
+hold 0
+p 0.31094
+cmd setpos Rook 790.3 153.6 0.8
+cmd setpos 801.07 50.20 -438.18
+turn 2.011 -19.128
+hold 0
+p 0.34645
+cmd setpos Rook 790.4 153.2 -0.1
+cmd setpos 801.07 50.20 -437.78
+turn 1.910 -18.464
+hold 0
+p 0.39250
+cmd setpos Rook 790.6 152.8 -1.2
+cmd setpos 801.07 50.20 -437.32
+turn 1.796 -17.700
+hold 0
+p 0.44699
+cmd setpos Rook 790.8 152.3 -2.4
+cmd setpos 801.08 50.20 -436.80
+turn 1.672 -16.848
+hold 0
+p 0.50781
+cmd setpos Rook 791.0 151.7 -3.8
+cmd setpos 801.09 50.20 -436.20
+turn 1.539 -15.919
+hold 0
+p 0.57285
+cmd setpos Rook 791.3 151.1 -5.4
+cmd setpos 801.10 50.20 -435.53
+turn 1.399 -14.921
+hold 0
+p 0.64000
+cmd setpos Rook 791.6 150.4 -7.1
+cmd setpos 801.12 50.20 -434.78
+turn 1.252 -13.864
+hold 0
+p 0.70715
+cmd setpos Rook 791.9 149.6 -9.1
+cmd setpos 801.14 50.20 -433.96
+turn 1.101 -12.757
+hold 0
+p 0.77219
+cmd setpos Rook 792.3 148.8 -11.2
+cmd setpos 801.17 50.20 -433.05
+turn 0.948 -11.608
+hold 0
+p 0.83301
+cmd setpos Rook 792.6 147.9 -13.5
+cmd setpos 801.20 50.20 -432.08
+turn 0.793 -10.423
+hold 0
+p 0.88750
+cmd setpos Rook 793.0 147.0 -15.9
+cmd setpos 801.24 50.20 -431.04
+turn 0.639 -9.210
+hold 0
+p 0.93355
+cmd setpos Rook 793.5 146.0 -18.5
+cmd setpos 801.28 50.20 -429.95
+turn 0.487 -7.977
+hold 0
+p 0.96906
+cmd setpos Rook 793.9 145.0 -21.1
+cmd setpos 801.33 50.20 -428.81
+turn 0.339 -6.729
+hold 0
+p 0.99191
+cmd setpos Rook 794.4 144.0 -23.8
+cmd setpos 801.39 50.20 -427.65
+turn 0.197 -5.473
+hold 0
+p 1.00000
+cmd setpos Rook 794.8 143.0 -26.6
+cmd setpos 801.44 50.20 -426.48
+turn 0.061 -4.218
+hold 0
+p 1.00000
+cmd setpos Rook 795.3 142.0 -29.3
+cmd setpos 801.51 50.20 -425.31
+turn -0.066 -2.973
+hold 0
+p 1.00000
+cmd setpos Rook 795.7 141.0 -32.0
+cmd setpos 801.57 50.20 -424.14
+turn -0.183 -1.749
+hold 0
+p 1.00000
+cmd setpos Rook 796.2 140.1 -34.8
+cmd setpos 801.64 50.20 -422.97
+turn -0.289 -0.558
+hold 0
+p 1.00000
+cmd setpos Rook 796.7 139.1 -37.5
+cmd setpos 801.71 50.20 -421.80
+turn -0.382 0.587
+hold 0
+p 1.00000
+cmd setpos Rook 797.1 138.2 -40.3
+cmd setpos 801.78 50.20 -420.63
+turn -0.462 1.674
+hold 0
+p 1.00000
+cmd setpos Rook 797.6 137.3 -43.0
+cmd setpos 801.85 50.20 -419.46
+turn -0.528 2.688
+hold 0
+p 1.00000
+cmd setpos Rook 798.0 136.3 -45.7
+cmd setpos 801.93 50.20 -418.29
+turn -0.579 3.616
+hold 0
+p 1.00000
+cmd setpos Rook 798.5 135.4 -48.5
+cmd setpos 802.01 50.20 -417.11
+turn -0.614 4.441
+hold 0
+p 1.00000
+cmd setpos Rook 798.9 134.6 -51.2
+cmd setpos 802.09 50.20 -415.91
+turn -0.634 5.148
+hold 0
+p 1.00000
+cmd setpos Rook 799.4 133.7 -53.9
+cmd setpos 802.17 50.20 -414.70
+turn -0.639 5.720
+hold 0
+p 1.00000
+cmd setpos Rook 799.9 132.8 -56.7
+cmd setpos 802.26 50.20 -413.46
+turn -0.629 6.140
+hold 0
+p 1.00000
+cmd setpos Rook 800.3 132.0 -59.4
+cmd setpos 802.36 50.20 -412.19
+turn -0.605 6.390
+hold 0
+p 1.00000
+cmd setpos Rook 800.8 131.1 -62.2
+cmd setpos 802.46 50.20 -410.88
+turn -0.567 6.447
+hold 0
+p 1.00000
+cmd setpos Rook 801.2 130.3 -64.9
+cmd setpos 802.56 50.20 -409.54
+turn -0.521 6.403
+hold 0
+p 1.00000
+cmd setpos Rook 801.7 129.5 -67.6
+cmd setpos 802.67 50.20 -408.16
+turn -0.474 6.362
+hold 0
+p 1.00000
+cmd setpos Rook 802.2 128.7 -70.4
+cmd setpos 802.79 50.20 -406.74
+turn -0.426 6.324
+hold 0
+p 1.00000
+cmd setpos Rook 802.6 127.9 -73.1
+cmd setpos 802.90 50.20 -405.27
+turn -0.375 6.289
+hold 0
+p 1.00000
+cmd setpos Rook 803.1 127.1 -75.9
+cmd setpos 803.01 50.20 -403.75
+turn -0.322 6.257
+hold 0
+p 1.00000
+cmd setpos Rook 803.5 126.3 -78.6
+cmd setpos 803.12 50.20 -402.18
+turn -0.266 6.228
+hold 0
+p 1.00000
+cmd setpos Rook 804.0 125.6 -81.3
+cmd setpos 803.22 50.20 -400.57
+turn -0.206 6.201
+hold 0
+p 1.00000
+cmd setpos Rook 804.4 124.8 -84.1
+cmd setpos 803.32 50.20 -398.91
+turn -0.140 6.177
+hold 0
+p 1.00000
+cmd setpos Rook 804.9 124.1 -86.8
+cmd setpos 803.39 50.20 -397.19
+turn -0.070 6.155
+hold 0
+p 1.00000
+cmd setpos Rook 805.4 123.4 -89.5
+cmd setpos 803.45 50.20 -395.43
+turn 0.008 6.136
+hold 0
+p 1.00000
+cmd setpos Rook 805.8 122.6 -92.3
+cmd setpos 803.48 50.20 -393.61
+turn 0.093 6.119
+hold 0
+p 1.00000
+cmd setpos Rook 806.3 121.9 -95.0
+cmd setpos 803.49 50.20 -391.75
+turn 0.187 6.103
+hold 0
+p 1.00000
+cmd setpos Rook 806.7 121.2 -97.8
+cmd setpos 803.47 50.20 -389.85
+turn 0.291 6.090
+hold 0
+p 1.00000
+cmd setpos Rook 807.2 120.6 -100.5
+cmd setpos 803.41 50.20 -387.90
+turn 0.406 6.078
+hold 0
+p 1.00000
+cmd setpos Rook 807.6 119.9 -103.2
+cmd setpos 803.30 50.20 -385.91
+turn 0.537 6.067
+hold 0
+p 1.00000
+cmd setpos Rook 808.1 119.2 -106.0
+cmd setpos 803.16 50.20 -383.88
+turn 0.680 6.057
+hold 0
+p 1.00000
+cmd setpos Rook 808.6 118.5 -108.7
+cmd setpos 802.99 50.20 -381.82
+turn 0.835 6.048
+hold 0
+p 1.00000
+cmd setpos Rook 809.0 117.9 -111.4
+cmd setpos 802.79 50.20 -379.72
+turn 1.001 6.039
+hold 0
+p 1.00000
+cmd setpos Rook 809.5 117.2 -114.2
+cmd setpos 802.58 50.20 -377.60
+turn 1.177 6.031
+hold 0
+p 1.00000
+cmd setpos Rook 809.9 116.6 -116.9
+cmd setpos 802.36 50.20 -375.46
+turn 1.365 6.022
+hold 0
+p 1.00000
+cmd setpos Rook 810.4 116.0 -119.7
+cmd setpos 802.12 50.20 -373.31
+turn 1.562 6.014
+hold 0
+p 1.00000
+cmd setpos Rook 810.8 115.4 -122.4
+cmd setpos 801.89 50.20 -371.14
+turn 1.768 6.004
+hold 0
+p 1.00000
+cmd setpos Rook 811.3 114.8 -125.1
+cmd setpos 801.65 50.20 -368.97
+turn 1.982 5.994
+hold 0
+p 1.00000
+cmd setpos Rook 811.8 114.1 -127.9
+cmd setpos 801.43 50.20 -366.81
+turn 2.202 5.983
+hold 0
+p 1.00000
+cmd setpos Rook 812.2 113.5 -130.6
+cmd setpos 801.23 50.20 -364.68
+turn 2.727 7.469
+hold 1
+p 1.00000
+cmd setpos Rook 812.7 113.0 -133.3
+cmd setpos 801.04 50.20 -362.60
+turn 2.902 7.181
+hold 1
+p 1.00000
+cmd setpos Rook 813.1 112.4 -136.1
+cmd setpos 800.92 50.20 -360.59
+turn 3.080 6.939
+hold 0
+p 1.00000
+cmd setpos Rook 813.6 111.8 -138.8
+cmd setpos 800.84 50.20 -358.65
+turn 3.261 6.733
+hold 0
+p 1.00000
+cmd setpos Rook 814.1 111.2 -141.6
+cmd setpos 800.81 50.20 -356.81
+turn 3.446 6.556
+hold 0
+p 1.00000
+cmd setpos Rook 814.5 110.6 -144.3
+cmd setpos 800.82 50.20 -355.07
+turn 3.635 6.401
+hold 0
+p 1.00000
+cmd setpos Rook 815.0 110.1 -147.0
+cmd setpos 800.85 50.20 -353.43
+turn 3.826 6.263
+hold 0
+p 1.00000
+cmd setpos Rook 815.4 109.5 -149.8
+cmd setpos 800.90 50.20 -351.91
+turn 4.022 6.138
+hold 0
+p 1.00000
+cmd setpos Rook 815.9 108.9 -152.5
+cmd setpos 800.97 50.20 -350.50
+turn 4.222 6.021
+hold 0
+p 1.00000
+cmd setpos Rook 816.3 108.4 -155.3
+cmd setpos 801.05 50.20 -349.20
+turn 4.429 5.910
+hold 0
+p 1.00000
+cmd setpos Rook 816.8 107.8 -158.0
+cmd setpos 801.14 50.20 -348.01
+turn 4.642 5.803
+hold 0
+p 1.00000
+cmd setpos Rook 817.3 107.3 -160.7
+cmd setpos 801.22 50.20 -346.93
+turn 4.863 5.697
+hold 0
+p 1.00000
+cmd setpos Rook 817.7 106.7 -163.5
+cmd setpos 801.30 50.20 -345.95
+turn 5.093 5.592
+hold 0
+p 1.00000
+cmd setpos Rook 818.2 106.2 -166.2
+cmd setpos 801.36 50.20 -345.06
+turn 5.334 5.485
+hold 0
+p 1.00000
+cmd setpos Rook 818.6 105.6 -168.9
+cmd setpos 801.42 50.20 -344.26
+turn 5.585 5.376
+hold 0
+p 1.00000
+cmd setpos Rook 819.1 105.1 -171.7
+cmd setpos 801.47 50.20 -343.51
+turn 5.849 5.264
+hold 0
+p 1.00000
+cmd setpos Rook 819.5 104.5 -174.4
+cmd setpos 801.50 50.20 -342.82
+turn 6.127 5.149
+hold 0
+p 1.00000
+cmd setpos Rook 820.0 104.0 -177.2
+cmd setpos 801.52 50.20 -342.16
+turn 6.419 5.031
+hold 0
+p 1.00000
+cmd setpos 801.52 50.20 -341.50
+turn 8.423 3.879
+hold 0
+p 1.00000
+cmd setpos 801.53 50.20 -340.85
+turn 7.593 3.795
+hold 0
+p 1.00000
+cmd setpos 801.54 50.20 -340.20
+turn 5.728 5.582
+hold 0
+p 1.00000
+cmd setpos 801.56 50.20 -339.55
+turn 5.172 6.249
+hold 0
+p 0.95901
+cmd setpos 801.57 50.20 -338.93
+turn 6.382 4.980
+hold 0
+p 0.85329
+cmd setpos 801.58 50.20 -338.37
+turn 7.715 3.981
+hold 0
+p 0.70875
+cmd setpos 801.58 50.20 -337.91
+turn 7.663 4.685
+hold 0
+p 0.55125
+cmd setpos 801.59 50.20 -337.55
+turn 6.548 5.738
+hold 0
+p 0.40671
+cmd setpos 801.59 50.20 -337.28
+turn 5.851 5.490
+hold 0
+p 0.30099
+cmd setpos 801.60 50.20 -337.09
+turn 6.322 4.505
+hold 0
+p 0.26000
+cmd setpos 801.60 50.20 -336.92
+turn 7.249 4.350
+hold 0
+p 0.26000
+cmd setpos 801.61 50.20 -336.75
+turn 7.516 5.092
+hold 0
+p 0.26000
+cmd setpos 801.61 50.20 -336.58
+turn 6.946 5.447
+hold 0
+p 0.26000
+cmd setpos 801.61 50.20 -336.41
+turn 6.348 4.925
+hold 0
+p 0.26000
+cmd setpos 801.62 50.20 -336.24
+turn 6.427 4.428
+hold 0
+p 0.26000
+cmd setpos 801.62 50.20 -336.07
+turn 6.995 4.672
+hold 0
+p 0.26000
+cmd setpos 801.63 50.20 -335.90
+turn 7.335 5.148
+hold 0
+p 0.26000
+cmd setpos 801.63 50.20 -335.73
+turn 7.112 5.088
+hold 0
+p 0.26000
+cmd setpos 801.63 50.20 -335.56
+turn 6.687 4.655
+hold 0
+p 0.26000
+cmd setpos 801.64 50.20 -335.40
+turn 6.593 4.544
+hold 0
+p 0.26000
+cmd setpos 801.64 50.20 -335.23
+turn 6.893 4.854
+hold 0
+p 0.26000
+cmd setpos 801.65 50.20 -335.06
+turn 7.188 5.043
+hold 0
+p 0.26000
+cmd setpos 801.65 50.20 -334.89
+turn 7.151 4.843
+hold 0
+p 0.26000
+cmd setpos 801.66 50.20 -334.72
+turn 6.888 4.613
+hold 0
+p 0.26000
+cmd setpos 801.66 50.20 -334.55
+turn 6.745 4.701
+hold 0
+p 0.26000
+cmd setpos 801.67 50.20 -334.38
+turn 6.871 4.924
+hold 0
+p 0.26000
+cmd setpos 801.67 50.20 -334.21
+turn 7.083 4.932
+hold 0
+p 0.26445
+cmd setpos 801.68 50.20 -334.04
+turn 7.128 4.757
+hold 0
+p 0.27724
+cmd setpos 801.68 50.20 -333.86
+turn 6.986 4.702
+hold 0
+p 0.29753
+cmd setpos 801.69 50.20 -333.66
+turn 6.853 4.844
+hold 0
+p 0.32449
+cmd setpos 801.69 50.20 -333.45
+turn 6.881 4.956
+hold 0
+p 0.35730
+cmd setpos 801.70 50.20 -333.22
+turn 7.013 4.898
+hold 0
+p 0.39510
+cmd setpos 801.71 50.20 -332.96
+turn 7.081 4.811
+hold 0
+p 0.43708
+cmd setpos 801.72 50.20 -332.68
+turn 7.020 4.860
+hold 0
+p 0.48239
+cmd setpos 801.72 50.20 -332.36
+turn 6.923 4.983
+hold 0
+p 0.53020
+cmd setpos 801.73 50.20 -332.01
+turn 6.910 5.022
+hold 0
+p 0.57968
+cmd setpos 801.74 50.20 -331.62
+turn 6.985 4.975
+hold 0
+p 0.63000
+cmd setpos 801.74 50.20 -331.18
+turn 7.054 4.973
+hold 0
+p 0.68032
+cmd setpos 801.75 50.20 -330.68
+turn 7.045 5.063
+hold 0
+p 0.72980
+cmd setpos 801.76 50.20 -330.12
+turn 6.990 5.151
+hold 0
+p 0.77761
+cmd setpos 801.77 50.20 -329.48
+turn 6.969 5.168
+hold 0
+p 0.82292
+cmd setpos 801.80 50.20 -328.75
+turn 7.010 5.167
+hold 0
+p 0.86490
+cmd setpos 801.83 50.20 -327.92
+turn 7.067 5.225
+hold 0
+p 0.90270
+cmd setpos 801.88 50.20 -326.97
+turn 7.081 5.325
+hold 0
+p 0.93551
+cmd setpos 801.95 50.20 -325.91
+turn 7.053 5.397
+hold 0
+p 0.96247
+cmd setpos 802.04 50.20 -324.72
+turn 7.027 5.432
+hold 0
+p 0.98276
+cmd setpos 802.16 50.20 -323.39
+turn 7.035 5.486
+hold 0
+p 0.99555
+cmd setpos 802.31 50.20 -321.94
+turn 7.061 5.585
+hold 0
+p 1.00000
+cmd setpos 802.48 50.20 -320.36
+turn 7.065 5.691
+hold 0
+p 1.00000
+cmd setpos 802.67 50.20 -318.68
+turn 7.038 5.771
+hold 0
+p 1.00000
+cmd setpos 802.87 50.20 -316.89
+turn 7.005 5.843
+hold 0
+p 1.00000
+cmd setpos 803.07 50.20 -315.01
+turn 6.995 5.941
+hold 0
+p 1.00000
+cmd setpos 803.24 50.20 -313.04
+turn 7.023 6.063
+hold 0
+p 1.00000
+cmd setpos 803.37 50.20 -311.00
+turn 7.068 6.176
+hold 0
+p 1.00000
+cmd setpos 803.48 50.20 -308.90
+turn 7.111 6.274
+hold 0
+p 1.00000
+cmd setpos 803.55 50.20 -306.75
+turn 7.162 6.379
+hold 0
+p 1.00000
+cmd setpos 803.59 50.20 -304.58
+turn 7.240 6.503
+hold 0
+p 1.00000
+cmd setpos 803.60 50.20 -302.41
+turn 7.353 6.632
+hold 0
+p 1.00000
+cmd setpos 803.57 50.20 -300.24
+turn 7.488 6.749
+hold 0
+p 1.00000
+cmd setpos 803.50 50.20 -298.07
+turn 7.634 6.861
+hold 0
+p 1.00000
+cmd setpos 803.41 50.20 -295.90
+turn 7.793 6.983
+hold 0
+p 1.00000
+cmd setpos 803.28 50.20 -293.73
+turn 7.976 7.115
+hold 0
+p 1.00000
+cmd setpos 803.12 50.20 -291.56
+turn 8.190 7.245
+hold 0
+p 1.00000
+cmd setpos 802.94 50.20 -289.39
+turn 8.430 7.369
+hold 0
+p 1.00000
+cmd setpos 802.74 50.20 -287.22
+turn 8.685 7.495
+hold 0
+p 1.00000
+cmd setpos 802.52 50.20 -285.05
+turn 8.953 7.631
+hold 0
+p 1.00000
+cmd setpos 802.29 50.20 -282.87
+turn 9.238 7.773
+hold 0
+p 1.00000
+cmd setpos 802.06 50.20 -280.70
+turn 9.545 7.911
+hold 0
+p 1.00000
+cmd setpos 801.82 50.20 -278.53
+turn 9.870 8.050
+hold 0
+p 1.00000
+cmd setpos 801.59 50.20 -276.36
+turn 10.206 8.196
+hold 0
+p 1.00000
+cmd setpos 801.36 50.20 -274.19
+turn 10.548 8.350
+hold 0
+p 1.00000
+cmd setpos 801.15 50.20 -272.02
+turn 10.896 8.508
+hold 0
+p 1.00000
+cmd setpos 800.96 50.20 -269.85
+turn 11.252 8.668
+hold 0
+p 1.00000
+cmd setpos 800.79 50.20 -267.68
+turn 11.615 8.834
+hold 0
+p 1.00000
+cmd setpos 800.65 50.20 -265.51
+turn 11.980 9.009
+hold 0
+p 1.00000
+cmd setpos 800.54 50.20 -263.34
+turn 12.343 9.194
+hold 0
+p 1.00000
+cmd setpos 800.46 50.20 -261.16
+turn 12.702 9.386
+hold 0
+p 1.00000
+cmd setpos 800.41 50.20 -258.99
+turn 13.058 9.585
+hold 0
+p 1.00000
+cmd setpos 800.40 50.20 -256.82
+turn 13.413 9.796
+hold 0
+p 1.00000
+cmd setpos 800.42 50.20 -254.65
+turn 13.764 10.021
+hold 0
+p 1.00000
+cmd setpos 800.48 50.20 -252.48
+turn 14.109 10.259
+hold 0
+p 1.00000
+cmd setpos 800.57 50.20 -250.31
+turn 14.450 10.509
+hold 0
+p 1.00000
+cmd setpos 800.69 50.20 -248.14
+turn 14.787 10.775
+hold 0
+p 1.00000
+cmd setpos 800.85 50.20 -245.97
+turn 15.125 11.060
+hold 0
+p 1.00000
+cmd setpos 801.02 50.20 -243.80
+turn 15.466 11.364
+hold 0
+p 1.00000
+cmd setpos 801.22 50.20 -241.63
+turn 15.812 11.689
+hold 0
+p 1.00000
+cmd setpos 801.44 50.20 -239.45
+turn 16.166 12.036
+hold 0
+p 1.00000
+cmd setpos 801.66 50.20 -237.28
+turn 16.533 12.408
+hold 0
+p 1.00000
+cmd setpos 801.90 50.20 -235.11
+turn 16.922 12.808
+hold 0
+p 1.00000

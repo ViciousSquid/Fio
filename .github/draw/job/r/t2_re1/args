@@ -1,5 +1,8 @@
-FIO_FLY=@DIR@/5f7f0b_m_re1.txt
+FIO_FLY=@DIR@/c4e716_re1.txt
 FIO_FLY_WARM=3
+FIO_FLY_SOUNDS=@OUT@.heard
+FIO_FLY_WHO=@OUT@.who
+FIO_FLY_EVERY=2
 --no-window
 --view-shot
 /dev/null
@@ -13,6 +16,6 @@ high
 --lighting
 full
 --view-size
-640x360
+960x540
 --film
 @PIPE@
