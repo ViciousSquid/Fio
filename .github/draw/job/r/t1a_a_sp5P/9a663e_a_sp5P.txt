@@ -1,0 +1,1997 @@
+go 1
+cmd god
+cmd notarget
+cmd give !player gun2
+cmd give !player gun3
+cmd give !player custom1
+cmd noclip
+cmd setpos 0 9000 0
+cmd damage_numbers off
+go 166.766667
+cmd noclip
+cmd setpos 1341.2 434.2 1470.4
+turn 148.35 -4.5
+slot 2
+go 167.166667
+cmd setpos Herald 1454.5 439.0 1286.6
+cmd setpos 1341.18 434.20 1470.45
+turn 148.352 -4.500
+hold 0
+p 1.00000
+cmd setpos Herald 1453.4 439.0 1288.4
+cmd setpos 1341.20 434.20 1470.42
+turn 148.382 -4.468
+hold 0
+p 1.00000
+cmd setpos Herald 1452.3 439.0 1290.2
+cmd setpos 1341.25 434.20 1470.34
+turn 148.411 -4.437
+hold 0
+p 1.00000
+cmd setpos Herald 1451.2 439.0 1292.0
+cmd setpos 1341.33 434.20 1470.22
+turn 148.440 -4.406
+hold 0
+p 1.00000
+cmd setpos Herald 1450.1 439.0 1293.8
+cmd setpos 1341.43 434.20 1470.04
+turn 148.469 -4.376
+hold 0
+p 1.00000
+cmd setpos Herald 1449.0 439.0 1295.6
+cmd setpos 1341.57 434.20 1469.83
+turn 148.497 -4.346
+hold 0
+p 1.00000
+cmd setpos Herald 1447.8 439.0 1297.4
+cmd setpos 1341.73 434.20 1469.57
+turn 148.525 -4.318
+hold 0
+p 1.00000
+cmd setpos Herald 1446.7 439.0 1299.2
+cmd setpos 1341.91 434.20 1469.27
+turn 148.552 -4.292
+hold 0
+p 1.00000
+cmd setpos Herald 1445.6 439.0 1301.0
+cmd setpos 1342.12 434.20 1468.93
+turn 148.579 -4.267
+hold 0
+p 1.00000
+cmd setpos Herald 1444.5 439.0 1302.8
+cmd setpos 1342.35 434.20 1468.55
+turn 148.605 -4.245
+hold 0
+p 1.00000
+cmd setpos Herald 1443.4 439.0 1304.6
+cmd setpos 1342.60 434.20 1468.15
+turn 148.630 -4.224
+hold 0
+p 1.00000
+cmd setpos Herald 1442.3 439.0 1306.4
+cmd setpos 1342.87 434.20 1467.70
+turn 148.654 -4.205
+hold 0
+p 1.00000
+cmd setpos Herald 1441.2 439.0 1308.2
+cmd setpos 1343.16 434.20 1467.23
+turn 148.676 -4.190
+hold 0
+p 1.00000
+cmd setpos Herald 1440.1 439.0 1310.0
+cmd setpos 1343.47 434.20 1466.74
+turn 148.698 -4.176
+hold 0
+p 1.00000
+cmd setpos Herald 1438.9 439.0 1311.8
+cmd setpos 1343.79 434.20 1466.21
+turn 148.719 -4.165
+hold 0
+p 1.00000
+cmd setpos Herald 1437.8 439.0 1313.6
+cmd setpos 1344.13 434.20 1465.67
+turn 148.738 -4.157
+hold 0
+p 1.00000
+cmd setpos Herald 1436.7 439.0 1315.4
+cmd setpos 1344.48 434.20 1465.10
+turn 148.756 -4.152
+hold 0
+p 1.00000
+cmd setpos Herald 1435.6 439.0 1317.2
+cmd setpos 1344.84 434.20 1464.51
+turn 148.773 -4.150
+hold 0
+p 1.00000
+cmd setpos Herald 1434.5 439.0 1319.1
+cmd setpos 1345.22 434.20 1463.91
+turn 148.788 -4.151
+hold 0
+p 1.00000
+cmd setpos Herald 1433.4 439.0 1320.9
+cmd setpos 1345.60 434.20 1463.29
+turn 148.802 -4.154
+hold 0
+p 1.00000
+cmd setpos Herald 1432.3 439.0 1322.7
+cmd setpos 1345.99 434.20 1462.66
+turn 148.814 -4.161
+hold 0
+p 1.00000
+cmd setpos Herald 1431.2 439.0 1324.5
+cmd setpos 1346.38 434.20 1462.01
+turn 148.824 -4.170
+hold 0
+p 1.00000
+cmd setpos Herald 1430.0 439.0 1326.3
+cmd setpos 1346.78 434.20 1461.36
+turn 148.833 -4.182
+hold 0
+p 1.00000
+cmd setpos Herald 1428.9 439.0 1328.1
+cmd setpos 1347.19 434.20 1460.71
+turn 148.840 -4.196
+hold 0
+p 1.00000
+cmd setpos Herald 1427.8 439.0 1329.9
+cmd setpos 1347.60 434.20 1460.04
+turn 148.546 -2.613
+hold 1
+p 1.00000
+cmd setpos Herald 1426.7 439.0 1331.7
+cmd setpos 1348.01 434.20 1459.38
+turn 148.604 -2.923
+hold 1
+p 1.00000
+cmd setpos Herald 1425.6 439.0 1333.5
+cmd setpos 1348.41 434.20 1458.72
+turn 148.651 -3.182
+hold 0
+p 1.00000
+cmd setpos Herald 1424.5 439.0 1335.3
+cmd setpos 1348.82 434.20 1458.05
+turn 148.687 -3.400
+hold 0
+p 1.00000
+cmd setpos Herald 1423.4 439.0 1337.1
+cmd setpos 1349.23 434.20 1457.40
+turn 148.716 -3.585
+hold 0
+p 1.00000
+cmd setpos Herald 1422.3 439.0 1338.9
+cmd setpos 1349.63 434.20 1456.75
+turn 148.737 -3.742
+hold 0
+p 1.00000
+cmd setpos Herald 1421.1 439.0 1340.7
+cmd setpos 1350.02 434.20 1456.10
+turn 148.752 -3.877
+hold 0
+p 1.00000
+cmd setpos Herald 1420.0 439.0 1342.5
+cmd setpos 1350.41 434.20 1455.47
+turn 148.762 -3.994
+hold 0
+p 1.00000
+cmd setpos Herald 1418.9 439.0 1344.3
+cmd setpos 1350.80 434.20 1454.85
+turn 148.767 -4.096
+hold 0
+p 1.00000
+cmd setpos Herald 1417.8 439.0 1346.1
+cmd setpos 1351.17 434.20 1454.25
+turn 148.769 -4.186
+hold 0
+p 1.00000
+cmd setpos Herald 1416.7 439.0 1347.9
+cmd setpos 1351.53 434.20 1453.66
+turn 148.766 -4.266
+hold 0
+p 1.00000
+cmd setpos Herald 1415.6 439.0 1349.7
+cmd setpos 1351.88 434.20 1453.09
+turn 148.761 -4.337
+hold 0
+p 1.00000
+cmd setpos Herald 1414.5 439.0 1351.5
+cmd setpos 1352.22 434.20 1452.55
+turn 148.752 -4.401
+hold 0
+p 1.00000
+cmd setpos Herald 1413.4 439.0 1353.3
+cmd setpos 1352.54 434.20 1452.02
+turn 148.741 -4.458
+hold 0
+p 1.00000
+cmd setpos Herald 1412.2 439.0 1355.1
+cmd setpos 1352.85 434.20 1451.53
+turn 148.728 -4.510
+hold 0
+p 1.00000
+cmd setpos Herald 1411.1 439.0 1357.0
+cmd setpos 1353.14 434.20 1451.06
+turn 148.712 -4.558
+hold 0
+p 1.00000
+cmd setpos Herald 1410.0 439.0 1358.8
+cmd setpos 1353.41 434.20 1450.62
+turn 148.695 -4.601
+hold 0
+p 1.00000
+cmd setpos Herald 1408.9 439.0 1360.6
+cmd setpos 1353.66 434.20 1450.21
+turn 148.675 -4.640
+hold 0
+p 1.00000
+cmd setpos Herald 1407.8 439.0 1362.4
+cmd setpos 1353.89 434.20 1449.83
+turn 148.655 -4.675
+hold 0
+p 1.00000
+cmd setpos Herald 1406.7 439.0 1364.2
+cmd setpos 1354.10 434.20 1449.49
+turn 148.633 -4.707
+hold 0
+p 1.00000
+cmd setpos Herald 1405.6 439.0 1366.0
+cmd setpos 1354.28 434.20 1449.19
+turn 148.609 -4.736
+hold 0
+p 1.00000
+cmd setpos Herald 1404.5 439.0 1367.8
+cmd setpos 1354.44 434.20 1448.93
+turn 148.585 -4.761
+hold 0
+p 1.00000
+cmd setpos Herald 1403.4 439.0 1369.6
+cmd setpos 1354.58 434.20 1448.72
+turn 148.559 -4.782
+hold 0
+p 1.00000
+cmd setpos Herald 1402.2 439.0 1371.4
+cmd setpos 1354.69 434.20 1448.54
+turn 148.533 -4.801
+hold 0
+p 1.00000
+cmd setpos Herald 1401.1 439.0 1373.2
+cmd setpos 1354.76 434.20 1448.42
+turn 148.506 -4.816
+hold 0
+p 1.00000
+cmd setpos Herald 1400.0 439.0 1375.0
+cmd setpos 1354.81 434.20 1448.34
+turn 148.478 -4.828
+hold 0
+p 1.00000
+cmd setpos Herald 1398.9 439.0 1376.8
+cmd setpos 1354.83 434.20 1448.31
+turn 148.150 -3.236
+hold 1
+p 1.00000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.176 -3.532
+hold 1
+p 1.00000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.191 -3.772
+hold 0
+p 1.00000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.199 -3.965
+hold 0
+p 0.95569
+cmd setpos 1354.83 434.20 1448.31
+turn 148.199 -4.120
+hold 0
+p 0.84140
+cmd setpos 1354.83 434.20 1448.31
+turn 148.194 -4.244
+hold 0
+p 0.68513
+cmd setpos 1354.83 434.20 1448.31
+turn 148.185 -4.341
+hold 0
+p 0.51487
+cmd setpos 1354.83 434.20 1448.31
+turn 148.173 -4.415
+hold 0
+p 0.35860
+cmd setpos 1354.83 434.20 1448.31
+turn 148.158 -4.472
+hold 0
+p 0.24431
+cmd setpos 1354.83 434.20 1448.31
+turn 148.141 -4.512
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.122 -4.540
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.103 -4.557
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.083 -4.565
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.062 -4.565
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.042 -4.559
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.022 -4.548
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 148.002 -4.532
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.984 -4.513
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.965 -4.491
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.948 -4.468
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.932 -4.442
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.918 -4.416
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.904 -4.390
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.892 -4.363
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.882 -4.336
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.873 -4.311
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.865 -4.286
+hold 0
+p 0.20000
+cmd setpos 1354.83 434.20 1448.31
+turn 147.859 -4.263
+hold 0
+p 0.20044
+cmd setpos 1354.83 434.20 1448.31
+turn 147.855 -4.241
+hold 0
+p 0.20173
+cmd setpos 1354.83 434.20 1448.31
+turn 147.852 -4.221
+hold 0
+p 0.20382
+cmd setpos 1354.83 434.20 1448.31
+turn 147.851 -4.203
+hold 0
+p 0.20669
+cmd setpos 1354.83 434.20 1448.31
+turn 147.852 -4.188
+hold 0
+p 0.21029
+cmd setpos 1354.83 434.20 1448.31
+turn 147.855 -4.175
+hold 0
+p 0.21458
+cmd setpos 1354.83 434.20 1448.31
+turn 147.859 -4.164
+hold 0
+p 0.21952
+cmd setpos 1354.83 434.20 1448.31
+turn 147.865 -4.156
+hold 0
+p 0.22507
+cmd setpos 1354.83 434.20 1448.31
+turn 147.872 -4.151
+hold 0
+p 0.23120
+cmd setpos 1354.83 434.20 1448.31
+turn 147.882 -4.149
+hold 0
+p 0.23786
+cmd setpos 1354.83 434.20 1448.31
+turn 147.892 -4.150
+hold 0
+p 0.24501
+cmd setpos 1354.83 434.20 1448.31
+turn 147.905 -4.153
+hold 0
+p 0.25262
+cmd setpos 1354.83 434.20 1448.31
+turn 147.919 -4.159
+hold 0
+p 0.26065
+cmd setpos 1354.83 434.20 1448.31
+turn 147.934 -4.168
+hold 0
+p 0.26904
+cmd setpos 1354.83 434.20 1448.31
+turn 147.951 -4.180
+hold 0
+p 0.27778
+cmd setpos 1354.83 434.20 1448.31
+turn 147.969 -4.194
+hold 0
+p 0.28681
+cmd setpos 1354.83 434.20 1448.31
+turn 147.989 -4.211
+hold 0
+p 0.29610
+cmd setpos 1354.83 434.20 1448.31
+turn 148.010 -4.230
+hold 0
+p 0.30560
+cmd setpos 1354.83 434.20 1448.31
+turn 148.032 -4.252
+hold 0
+p 0.31528
+cmd setpos 1354.83 434.20 1448.31
+turn 148.055 -4.275
+hold 0
+p 0.32510
+cmd setpos 1354.83 434.20 1448.31
+turn 148.079 -4.300
+hold 0
+p 0.33502
+cmd setpos 1354.83 434.20 1448.31
+turn 148.104 -4.327
+hold 0
+p 0.34500
+cmd setpos 1354.83 434.20 1448.31
+turn 148.130 -4.356
+hold 0
+p 0.35500
+cmd setpos 1354.83 434.20 1448.31
+turn 148.157 -4.385
+hold 0
+p 0.36498
+cmd setpos 1354.83 434.20 1448.31
+turn 148.184 -4.416
+hold 0
+p 0.37490
+hold 0
+cmd noclip
+cmd setpos 0 9000 0
+go 181.400000
+cmd noclip
+cmd setpos -713.5 50.2 1472.9
+turn 237.74 -4.5
+slot 3
+go 181.800000
+cmd setpos Warden -1014.5 55.0 1282.9
+cmd setpos -713.50 50.20 1472.95
+turn 237.607 -3.781
+hold 0
+p 1.00000
+cmd setpos Warden -1013.9 55.0 1283.3
+cmd setpos -713.52 50.20 1472.93
+turn 237.660 -3.880
+hold 0
+p 1.00000
+cmd setpos Warden -1013.2 55.0 1283.8
+cmd setpos -713.59 50.20 1472.89
+turn 237.710 -3.955
+hold 0
+p 1.00000
+cmd setpos Warden -1012.6 55.0 1284.2
+cmd setpos -713.71 50.20 1472.81
+turn 237.755 -4.011
+hold 0
+p 1.00000
+cmd setpos Warden -1011.9 55.0 1284.6
+cmd setpos -713.87 50.20 1472.71
+turn 237.797 -4.052
+hold 0
+p 1.00000
+cmd setpos Warden -1011.3 55.0 1285.0
+cmd setpos -714.07 50.20 1472.59
+turn 237.837 -4.082
+hold 0
+p 1.00000
+cmd setpos Warden -1010.6 55.0 1285.4
+cmd setpos -714.31 50.20 1472.43
+turn 237.874 -4.102
+hold 0
+p 1.00000
+cmd setpos Warden -1010.0 55.0 1285.8
+cmd setpos -714.58 50.20 1472.26
+turn 237.908 -4.115
+hold 0
+p 1.00000
+cmd setpos Warden -1009.3 55.0 1286.2
+cmd setpos -714.90 50.20 1472.06
+turn 237.941 -4.122
+hold 0
+p 1.00000
+cmd setpos Warden -1008.7 55.0 1286.6
+cmd setpos -715.24 50.20 1471.84
+turn 237.972 -4.126
+hold 0
+p 1.00000
+cmd setpos Warden -1008.0 55.0 1287.0
+cmd setpos -715.62 50.20 1471.60
+turn 238.001 -4.127
+hold 0
+p 1.00000
+cmd setpos Warden -1007.4 55.0 1287.5
+cmd setpos -716.03 50.20 1471.35
+turn 238.028 -4.126
+hold 0
+p 1.00000
+cmd setpos Warden -1006.7 55.0 1287.9
+cmd setpos -716.47 50.20 1471.07
+turn 238.053 -4.124
+hold 0
+p 1.00000
+cmd setpos Warden -1006.1 55.0 1288.3
+cmd setpos -716.93 50.20 1470.78
+turn 238.078 -4.123
+hold 0
+p 1.00000
+cmd setpos Warden -1005.4 55.0 1288.7
+cmd setpos -717.42 50.20 1470.47
+turn 238.100 -4.122
+hold 0
+p 1.00000
+cmd setpos Warden -1004.8 55.0 1289.1
+cmd setpos -717.93 50.20 1470.15
+turn 238.121 -4.122
+hold 0
+p 1.00000
+cmd setpos Warden -1004.1 55.0 1289.5
+cmd setpos -718.46 50.20 1469.81
+turn 238.140 -4.123
+hold 0
+p 1.00000
+cmd setpos Warden -1003.5 55.0 1289.9
+cmd setpos -719.01 50.20 1469.47
+turn 238.158 -4.126
+hold 0
+p 1.00000
+cmd setpos Warden -1002.8 55.0 1290.3
+cmd setpos -719.58 50.20 1469.11
+turn 238.174 -4.131
+hold 0
+p 1.00000
+cmd setpos Warden -1002.2 55.0 1290.7
+cmd setpos -720.16 50.20 1468.74
+turn 238.188 -4.138
+hold 0
+p 1.00000
+cmd setpos Warden -1001.5 55.0 1291.1
+cmd setpos -720.75 50.20 1468.37
+turn 238.201 -4.147
+hold 0
+p 1.00000
+cmd setpos Warden -1000.9 55.0 1291.6
+cmd setpos -721.36 50.20 1467.98
+turn 238.211 -4.159
+hold 0
+p 1.00000
+cmd setpos Warden -1000.2 55.0 1292.0
+cmd setpos -721.97 50.20 1467.60
+turn 237.921 -2.573
+hold 1
+p 1.00000
+cmd setpos Warden -999.6 55.0 1292.4
+cmd setpos -722.60 50.20 1467.20
+turn 237.983 -2.879
+hold 1
+p 1.00000
+cmd setpos Warden -998.9 55.0 1292.8
+cmd setpos -723.22 50.20 1466.81
+turn 238.033 -3.135
+hold 0
+p 1.00000
+cmd setpos Warden -998.3 55.0 1293.2
+cmd setpos -723.86 50.20 1466.41
+turn 238.073 -3.350
+hold 0
+p 1.00000
+cmd setpos Warden -997.6 55.0 1293.6
+cmd setpos -724.49 50.20 1466.01
+turn 238.105 -3.531
+hold 0
+p 1.00000
+cmd setpos Warden -997.0 55.0 1294.0
+cmd setpos -725.12 50.20 1465.61
+turn 238.130 -3.686
+hold 0
+p 1.00000
+cmd setpos Warden -996.3 55.0 1294.4
+cmd setpos -725.76 50.20 1465.21
+turn 238.149 -3.819
+hold 0
+p 1.00000
+cmd setpos Warden -995.7 55.0 1294.8
+cmd setpos -726.38 50.20 1464.81
+turn 238.162 -3.934
+hold 0
+p 1.00000
+cmd setpos Warden -995.0 55.0 1295.3
+cmd setpos -727.01 50.20 1464.42
+turn 238.171 -4.034
+hold 0
+p 1.00000
+cmd setpos Warden -994.4 55.0 1295.7
+cmd setpos -727.62 50.20 1464.03
+turn 238.176 -4.123
+hold 0
+p 1.00000
+cmd setpos Warden -993.7 55.0 1296.1
+cmd setpos -728.23 50.20 1463.65
+turn 238.176 -4.202
+hold 0
+p 1.00000
+cmd setpos Warden -993.1 55.0 1296.5
+cmd setpos -728.82 50.20 1463.27
+turn 238.174 -4.272
+hold 0
+p 1.00000
+cmd setpos Warden -992.4 55.0 1296.9
+cmd setpos -729.40 50.20 1462.91
+turn 238.169 -4.336
+hold 0
+p 1.00000
+cmd setpos Warden -991.8 55.0 1297.3
+cmd setpos -729.97 50.20 1462.55
+turn 238.161 -4.395
+hold 0
+p 1.00000
+cmd setpos Warden -991.1 55.0 1297.7
+cmd setpos -730.52 50.20 1462.20
+turn 238.150 -4.448
+hold 0
+p 1.00000
+cmd setpos Warden -990.5 55.0 1298.1
+cmd setpos -731.05 50.20 1461.87
+turn 238.137 -4.497
+hold 0
+p 1.00000
+cmd setpos Warden -989.8 55.0 1298.5
+cmd setpos -731.56 50.20 1461.55
+turn 238.123 -4.542
+hold 0
+p 1.00000
+cmd setpos Warden -989.2 55.0 1298.9
+cmd setpos -732.05 50.20 1461.24
+turn 238.106 -4.584
+hold 0
+p 1.00000
+cmd setpos Warden -988.5 55.0 1299.4
+cmd setpos -732.51 50.20 1460.95
+turn 238.088 -4.622
+hold 0
+p 1.00000
+cmd setpos Warden -987.9 55.0 1299.8
+cmd setpos -732.95 50.20 1460.67
+turn 238.068 -4.657
+hold 0
+p 1.00000
+cmd setpos Warden -987.2 55.0 1300.2
+cmd setpos -733.36 50.20 1460.41
+turn 238.047 -4.690
+hold 0
+p 1.00000
+cmd setpos Warden -986.6 55.0 1300.6
+cmd setpos -733.74 50.20 1460.17
+turn 238.024 -4.719
+hold 0
+p 1.00000
+cmd setpos Warden -985.9 55.0 1301.0
+cmd setpos -734.08 50.20 1459.95
+turn 238.000 -4.745
+hold 0
+p 1.00000
+cmd setpos Warden -985.3 55.0 1301.4
+cmd setpos -734.40 50.20 1459.76
+turn 237.976 -4.768
+hold 0
+p 1.00000
+cmd setpos Warden -984.6 55.0 1301.8
+cmd setpos -734.67 50.20 1459.58
+turn 237.950 -4.789
+hold 0
+p 1.00000
+cmd setpos Warden -984.0 55.0 1302.2
+cmd setpos -734.91 50.20 1459.43
+turn 237.923 -4.806
+hold 0
+p 1.00000
+cmd setpos Warden -983.3 55.0 1302.6
+cmd setpos -735.11 50.20 1459.30
+turn 237.896 -4.820
+hold 0
+p 1.00000
+cmd setpos Warden -982.7 55.0 1303.1
+cmd setpos -735.27 50.20 1459.20
+turn 237.868 -4.831
+hold 0
+p 1.00000
+cmd setpos Warden -982.0 55.0 1303.5
+cmd setpos -735.39 50.20 1459.13
+turn 237.840 -4.839
+hold 0
+p 1.00000
+cmd setpos Warden -981.4 55.0 1303.9
+cmd setpos -735.46 50.20 1459.08
+turn 237.811 -4.844
+hold 0
+p 1.00000
+cmd setpos Warden -980.7 55.0 1304.3
+cmd setpos -735.48 50.20 1459.07
+turn 237.782 -4.846
+hold 0
+p 1.00000
+cmd setpos -735.48 50.20 1459.07
+turn 237.753 -4.845
+hold 0
+p 1.00000
+cmd setpos -735.48 50.20 1459.07
+turn 237.723 -4.841
+hold 0
+p 1.00000
+cmd setpos -735.48 50.20 1459.07
+turn 237.694 -4.833
+hold 0
+p 0.95569
+cmd setpos -735.48 50.20 1459.07
+turn 237.665 -4.823
+hold 0
+p 0.84140
+cmd setpos -735.48 50.20 1459.07
+turn 237.636 -4.811
+hold 0
+p 0.68513
+cmd setpos -735.48 50.20 1459.07
+turn 237.608 -4.795
+hold 0
+p 0.51487
+cmd setpos -735.48 50.20 1459.07
+turn 237.580 -4.777
+hold 0
+p 0.35860
+cmd setpos -735.48 50.20 1459.07
+turn 237.552 -4.757
+hold 0
+p 0.24431
+cmd setpos -735.48 50.20 1459.07
+turn 237.525 -4.735
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.499 -4.710
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.474 -4.684
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.450 -4.657
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.426 -4.628
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.404 -4.598
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.383 -4.567
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.363 -4.535
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.344 -4.504
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.327 -4.472
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.311 -4.440
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.297 -4.409
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.284 -4.379
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.273 -4.350
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.264 -4.322
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.256 -4.295
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.250 -4.270
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.245 -4.247
+hold 0
+p 0.20000
+cmd setpos -735.48 50.20 1459.07
+turn 237.242 -4.226
+hold 0
+p 0.20044
+cmd setpos -735.48 50.20 1459.07
+turn 237.241 -4.207
+hold 0
+p 0.20173
+cmd setpos -735.48 50.20 1459.07
+turn 237.242 -4.191
+hold 0
+p 0.20382
+cmd setpos -735.48 50.20 1459.07
+turn 237.244 -4.178
+hold 0
+p 0.20669
+cmd setpos -735.48 50.20 1459.07
+turn 237.249 -4.167
+hold 0
+p 0.21029
+cmd setpos -735.48 50.20 1459.07
+turn 237.254 -4.158
+hold 0
+p 0.21458
+cmd setpos -735.48 50.20 1459.07
+turn 237.262 -4.153
+hold 0
+p 0.21952
+cmd setpos -735.48 50.20 1459.07
+turn 237.271 -4.150
+hold 0
+p 0.22507
+cmd setpos -735.48 50.20 1459.07
+turn 237.282 -4.151
+hold 0
+p 0.23120
+cmd setpos -735.48 50.20 1459.07
+turn 237.294 -4.154
+hold 0
+p 0.23786
+cmd setpos -735.48 50.20 1459.07
+turn 237.308 -4.160
+hold 0
+p 0.24501
+cmd setpos -735.48 50.20 1459.07
+turn 237.324 -4.169
+hold 0
+p 0.25262
+cmd setpos -735.48 50.20 1459.07
+turn 237.340 -4.180
+hold 0
+p 0.26065
+cmd setpos -735.48 50.20 1459.07
+turn 237.359 -4.194
+hold 0
+p 0.26904
+cmd setpos -735.48 50.20 1459.07
+turn 237.378 -4.211
+hold 0
+p 0.27778
+cmd setpos -735.48 50.20 1459.07
+turn 237.399 -4.230
+hold 0
+p 0.28681
+cmd setpos -735.48 50.20 1459.07
+turn 237.421 -4.252
+hold 0
+p 0.29610
+cmd setpos -735.48 50.20 1459.07
+turn 237.444 -4.275
+hold 0
+p 0.30560
+cmd setpos -735.48 50.20 1459.07
+turn 237.468 -4.300
+hold 0
+p 0.31528
+cmd setpos -735.48 50.20 1459.07
+turn 237.494 -4.327
+hold 0
+p 0.32510
+cmd setpos -735.48 50.20 1459.07
+turn 237.520 -4.356
+hold 0
+p 0.33502
+cmd setpos -735.48 50.20 1459.07
+turn 237.546 -4.385
+hold 0
+p 0.34500
+cmd setpos -735.48 50.20 1459.07
+turn 237.574 -4.416
+hold 0
+p 0.35500
+cmd setpos -735.48 50.20 1459.07
+turn 237.602 -4.447
+hold 0
+p 0.36498
+cmd setpos -735.48 50.20 1459.07
+turn 237.630 -4.479
+hold 0
+p 0.37490
+hold 0
+cmd noclip
+cmd setpos 0 9000 0
+go 190.533333
+cmd noclip
+cmd setpos 1995.5 370.2 1167.0
+turn 267.78 -4.5
+slot 2
+go 190.933333
+cmd setpos Echo 1754.7 375.0 1157.7
+cmd setpos 1995.51 370.20 1167.03
+turn 267.775 -4.500
+hold 0
+p 1.00000
+cmd setpos Echo 1755.9 375.0 1157.7
+cmd setpos 1995.51 370.20 1167.02
+turn 267.805 -4.468
+hold 0
+p 1.00000
+cmd setpos Echo 1757.1 375.0 1157.8
+cmd setpos 1995.49 370.20 1167.02
+turn 267.834 -4.437
+hold 0
+p 1.00000
+cmd setpos Echo 1758.2 375.0 1157.8
+cmd setpos 1995.45 370.20 1167.02
+turn 267.863 -4.406
+hold 0
+p 1.00000
+cmd setpos Echo 1759.4 375.0 1157.9
+cmd setpos 1995.40 370.20 1167.02
+turn 267.892 -4.376
+hold 0
+p 1.00000
+cmd setpos Echo 1760.6 375.0 1157.9
+cmd setpos 1995.34 370.20 1167.02
+turn 267.920 -4.346
+hold 0
+p 1.00000
+cmd setpos Echo 1761.8 375.0 1157.9
+cmd setpos 1995.26 370.20 1167.02
+turn 267.948 -4.318
+hold 0
+p 1.00000
+cmd setpos Echo 1763.0 375.0 1158.0
+cmd setpos 1995.18 370.20 1167.01
+turn 267.975 -4.292
+hold 0
+p 1.00000
+cmd setpos Echo 1764.2 375.0 1158.0
+cmd setpos 1995.08 370.20 1167.01
+turn 268.002 -4.267
+hold 0
+p 1.00000
+cmd setpos Echo 1765.3 375.0 1158.1
+cmd setpos 1994.96 370.20 1167.00
+turn 268.028 -4.245
+hold 0
+p 1.00000
+cmd setpos Echo 1766.5 375.0 1158.1
+cmd setpos 1994.84 370.20 1167.00
+turn 268.053 -4.224
+hold 0
+p 1.00000
+cmd setpos Echo 1767.7 375.0 1158.2
+cmd setpos 1994.70 370.20 1166.99
+turn 268.077 -4.205
+hold 0
+p 1.00000
+cmd setpos Echo 1768.9 375.0 1158.2
+cmd setpos 1994.56 370.20 1166.99
+turn 268.100 -4.190
+hold 0
+p 1.00000
+cmd setpos Echo 1770.1 375.0 1158.3
+cmd setpos 1994.40 370.20 1166.98
+turn 268.122 -4.176
+hold 0
+p 1.00000
+cmd setpos Echo 1771.2 375.0 1158.3
+cmd setpos 1994.23 370.20 1166.98
+turn 268.142 -4.165
+hold 0
+p 1.00000
+cmd setpos Echo 1772.4 375.0 1158.4
+cmd setpos 1994.05 370.20 1166.97
+turn 268.162 -4.157
+hold 0
+p 1.00000
+cmd setpos Echo 1773.6 375.0 1158.4
+cmd setpos 1993.86 370.20 1166.96
+turn 268.180 -4.152
+hold 0
+p 1.00000
+cmd setpos Echo 1774.8 375.0 1158.5
+cmd setpos 1993.66 370.20 1166.95
+turn 268.196 -4.150
+hold 0
+p 1.00000
+cmd setpos Echo 1776.0 375.0 1158.5
+cmd setpos 1993.45 370.20 1166.94
+turn 268.211 -4.151
+hold 0
+p 1.00000
+cmd setpos Echo 1777.1 375.0 1158.5
+cmd setpos 1993.23 370.20 1166.94
+turn 268.225 -4.154
+hold 0
+p 1.00000
+cmd setpos Echo 1778.3 375.0 1158.6
+cmd setpos 1993.00 370.20 1166.93
+turn 268.237 -4.161
+hold 0
+p 1.00000
+cmd setpos Echo 1779.5 375.0 1158.6
+cmd setpos 1992.76 370.20 1166.92
+turn 268.248 -4.170
+hold 0
+p 1.00000
+cmd setpos Echo 1780.7 375.0 1158.7
+cmd setpos 1992.52 370.20 1166.91
+turn 268.256 -4.182
+hold 0
+p 1.00000
+cmd setpos Echo 1781.9 375.0 1158.7
+cmd setpos 1992.26 370.20 1166.90
+turn 268.264 -4.196
+hold 0
+p 1.00000
+cmd setpos Echo 1783.1 375.0 1158.8
+cmd setpos 1992.00 370.20 1166.89
+turn 268.269 -4.213
+hold 0
+p 1.00000
+cmd setpos Echo 1784.2 375.0 1158.8
+cmd setpos 1991.73 370.20 1166.88
+turn 268.273 -4.233
+hold 0
+p 1.00000
+cmd setpos Echo 1785.4 375.0 1158.9
+cmd setpos 1991.45 370.20 1166.87
+turn 268.275 -4.254
+hold 0
+p 1.00000
+cmd setpos Echo 1786.6 375.0 1158.9
+cmd setpos 1991.17 370.20 1166.86
+turn 268.275 -4.278
+hold 0
+p 1.00000
+cmd setpos Echo 1787.8 375.0 1159.0
+cmd setpos 1990.88 370.20 1166.85
+turn 268.274 -4.303
+hold 0
+p 1.00000
+cmd setpos Echo 1789.0 375.0 1159.0
+cmd setpos 1990.58 370.20 1166.83
+turn 268.271 -4.331
+hold 0
+p 1.00000
+cmd setpos Echo 1790.1 375.0 1159.0
+cmd setpos 1990.28 370.20 1166.82
+turn 268.266 -4.359
+hold 0
+p 1.00000
+cmd setpos Echo 1791.3 375.0 1159.1
+cmd setpos 1989.97 370.20 1166.81
+turn 268.260 -4.389
+hold 0
+p 1.00000
+cmd setpos Echo 1792.5 375.0 1159.1
+cmd setpos 1989.65 370.20 1166.80
+turn 268.251 -4.419
+hold 0
+p 1.00000
+cmd setpos Echo 1793.7 375.0 1159.2
+cmd setpos 1989.33 370.20 1166.78
+turn 268.241 -4.451
+hold 0
+p 1.00000
+cmd setpos Echo 1794.9 375.0 1159.2
+cmd setpos 1989.00 370.20 1166.77
+turn 268.230 -4.482
+hold 0
+p 1.00000
+cmd setpos Echo 1796.1 375.0 1159.3
+cmd setpos 1988.67 370.20 1166.76
+turn 268.217 -4.514
+hold 0
+p 1.00000
+cmd setpos Echo 1797.2 375.0 1159.3
+cmd setpos 1988.33 370.20 1166.75
+turn 268.202 -4.546
+hold 0
+p 1.00000
+cmd setpos Echo 1798.4 375.0 1159.4
+cmd setpos 1987.99 370.20 1166.73
+turn 268.186 -4.577
+hold 0
+p 1.00000
+cmd setpos Echo 1799.6 375.0 1159.4
+cmd setpos 1987.64 370.20 1166.72
+turn 268.169 -4.608
+hold 0
+p 1.00000
+cmd setpos Echo 1800.8 375.0 1159.5
+cmd setpos 1987.29 370.20 1166.71
+turn 268.150 -4.638
+hold 0
+p 1.00000
+cmd setpos Echo 1802.0 375.0 1159.5
+cmd setpos 1986.94 370.20 1166.69
+turn 268.130 -4.666
+hold 0
+p 1.00000
+cmd setpos Echo 1803.1 375.0 1159.6
+cmd setpos 1986.58 370.20 1166.68
+turn 268.109 -4.693
+hold 0
+p 1.00000
+cmd setpos Echo 1804.3 375.0 1159.6
+cmd setpos 1986.22 370.20 1166.66
+turn 268.086 -4.719
+hold 0
+p 1.00000
+cmd setpos Echo 1805.5 375.0 1159.6
+cmd setpos 1985.86 370.20 1166.65
+turn 268.063 -4.743
+hold 0
+p 1.00000
+cmd setpos Echo 1806.7 375.0 1159.7
+cmd setpos 1985.50 370.20 1166.64
+turn 268.038 -4.765
+hold 0
+p 1.00000
+cmd setpos Echo 1807.9 375.0 1159.7
+cmd setpos 1985.13 370.20 1166.62
+turn 268.013 -4.785
+hold 0
+p 1.00000
+cmd setpos Echo 1809.1 375.0 1159.8
+cmd setpos 1984.76 370.20 1166.61
+turn 267.986 -4.802
+hold 0
+p 1.00000
+cmd setpos Echo 1810.2 375.0 1159.8
+cmd setpos 1984.39 370.20 1166.59
+turn 267.959 -4.817
+hold 0
+p 1.00000
+cmd setpos Echo 1811.4 375.0 1159.9
+cmd setpos 1984.02 370.20 1166.58
+turn 267.932 -4.829
+hold 0
+p 1.00000
+cmd setpos Echo 1812.6 375.0 1159.9
+cmd setpos 1983.65 370.20 1166.56
+turn 267.904 -4.838
+hold 0
+p 1.00000
+cmd setpos Echo 1813.8 375.0 1160.0
+cmd setpos 1983.27 370.20 1166.55
+turn 267.875 -4.845
+hold 0
+p 1.00000
+cmd setpos Echo 1815.0 375.0 1160.0
+cmd setpos 1982.90 370.20 1166.54
+turn 267.846 -4.849
+hold 0
+p 1.00000
+cmd setpos Echo 1816.1 375.0 1160.1
+cmd setpos 1982.52 370.20 1166.52
+turn 267.817 -4.850
+hold 0
+p 1.00000
+cmd setpos Echo 1817.3 375.0 1160.1
+cmd setpos 1982.15 370.20 1166.51
+turn 267.787 -4.848
+hold 0
+p 1.00000
+cmd setpos Echo 1818.5 375.0 1160.1
+cmd setpos 1981.77 370.20 1166.49
+turn 267.758 -4.843
+hold 0
+p 1.00000
+cmd setpos Echo 1819.7 375.0 1160.2
+cmd setpos 1981.40 370.20 1166.48
+turn 267.729 -4.836
+hold 0
+p 1.00000
+cmd setpos Echo 1820.9 375.0 1160.2
+cmd setpos 1981.03 370.20 1166.46
+turn 267.699 -4.825
+hold 0
+p 1.00000
+cmd setpos Echo 1822.1 375.0 1160.3
+cmd setpos 1980.66 370.20 1166.45
+turn 267.670 -4.812
+hold 0
+p 1.00000
+cmd setpos Echo 1823.2 375.0 1160.3
+cmd setpos 1980.29 370.20 1166.43
+turn 267.642 -4.796
+hold 0
+p 1.00000
+cmd setpos Echo 1824.4 375.0 1160.4
+cmd setpos 1979.92 370.20 1166.42
+turn 267.614 -4.778
+hold 0
+p 1.00000
+cmd setpos Echo 1825.6 375.0 1160.4
+cmd setpos 1979.55 370.20 1166.40
+turn 267.586 -4.758
+hold 0
+p 1.00000
+cmd setpos Echo 1826.8 375.0 1160.5
+cmd setpos 1979.19 370.20 1166.39
+turn 267.559 -4.735
+hold 0
+p 1.00000
+cmd setpos Echo 1828.0 375.0 1160.5
+cmd setpos 1978.82 370.20 1166.38
+turn 267.533 -4.711
+hold 0
+p 1.00000
+cmd setpos Echo 1829.1 375.0 1160.6
+cmd setpos 1978.46 370.20 1166.36
+turn 267.508 -4.685
+hold 0
+p 1.00000
+cmd setpos Echo 1830.3 375.0 1160.6
+cmd setpos 1978.11 370.20 1166.35
+turn 267.484 -4.657
+hold 0
+p 1.00000
+cmd setpos Echo 1831.5 375.0 1160.7
+cmd setpos 1977.75 370.20 1166.34
+turn 267.460 -4.628
+hold 0
+p 1.00000
+cmd setpos Echo 1832.7 375.0 1160.7
+cmd setpos 1977.40 370.20 1166.32
+turn 267.438 -4.598
+hold 0
+p 1.00000
+cmd setpos Echo 1833.9 375.0 1160.7
+cmd setpos 1977.06 370.20 1166.31
+turn 267.417 -4.567
+hold 0
+p 1.00000
+cmd setpos Echo 1835.1 375.0 1160.8
+cmd setpos 1976.72 370.20 1166.29
+turn 267.397 -4.535
+hold 0
+p 1.00000
+cmd setpos Echo 1836.2 375.0 1160.8
+cmd setpos 1976.38 370.20 1166.28
+turn 267.378 -4.504
+hold 0
+p 1.00000
+cmd setpos Echo 1837.4 375.0 1160.9
+cmd setpos 1976.05 370.20 1166.27
+turn 267.361 -4.472
+hold 0
+p 1.00000
+cmd setpos Echo 1838.6 375.0 1160.9
+cmd setpos 1975.72 370.20 1166.26
+turn 267.345 -4.440
+hold 0
+p 1.00000
+cmd setpos Echo 1839.8 375.0 1161.0
+cmd setpos 1975.40 370.20 1166.24
+turn 267.331 -4.409
+hold 0
+p 1.00000
+cmd setpos Echo 1841.0 375.0 1161.0
+cmd setpos 1975.08 370.20 1166.23
+turn 267.318 -4.379
+hold 0
+p 1.00000
+cmd setpos Echo 1842.1 375.0 1161.1
+cmd setpos 1974.77 370.20 1166.22
+turn 267.307 -4.350
+hold 0
+p 1.00000
+cmd setpos Echo 1843.3 375.0 1161.1
+cmd setpos 1974.47 370.20 1166.21
+turn 267.298 -4.322
+hold 0
+p 1.00000
+cmd setpos Echo 1844.5 375.0 1161.2
+cmd setpos 1974.17 370.20 1166.20
+turn 267.290 -4.295
+hold 0
+p 1.00000
+cmd setpos Echo 1845.7 375.0 1161.2
+cmd setpos 1973.88 370.20 1166.18
+turn 267.284 -4.270
+hold 0
+p 1.00000
+cmd setpos Echo 1846.9 375.0 1161.3
+cmd setpos 1973.59 370.20 1166.17
+turn 266.979 -2.647
+hold 1
+p 1.00000
+cmd setpos Echo 1848.1 375.0 1161.3
+cmd setpos 1973.32 370.20 1166.16
+turn 267.031 -2.916
+hold 1
+p 1.00000
+cmd setpos Echo 1849.2 375.0 1161.3
+cmd setpos 1973.05 370.20 1166.15
+turn 267.074 -3.135
+hold 0
+p 1.00000
+cmd setpos Echo 1850.4 375.0 1161.4
+cmd setpos 1972.78 370.20 1166.14
+turn 267.111 -3.313
+hold 0
+p 1.00000
+cmd setpos Echo 1851.6 375.0 1161.4
+cmd setpos 1972.53 370.20 1166.13
+turn 267.144 -3.459
+hold 0
+p 1.00000
+cmd setpos Echo 1852.8 375.0 1161.5
+cmd setpos 1972.28 370.20 1166.12
+turn 267.172 -3.578
+hold 0
+p 1.00000
+cmd setpos Echo 1854.0 375.0 1161.5
+cmd setpos 1972.05 370.20 1166.11
+turn 267.198 -3.676
+hold 0
+p 1.00000
+cmd setpos Echo 1855.1 375.0 1161.6
+cmd setpos 1971.82 370.20 1166.10
+turn 267.222 -3.758
+hold 0
+p 1.00000
+cmd setpos Echo 1856.3 375.0 1161.6
+cmd setpos 1971.60 370.20 1166.10
+turn 267.245 -3.827
+hold 0
+p 1.00000
+cmd setpos Echo 1857.5 375.0 1161.7
+cmd setpos 1971.39 370.20 1166.09
+turn 267.266 -3.886
+hold 0
+p 1.00000
+cmd setpos Echo 1858.7 375.0 1161.7
+cmd setpos 1971.19 370.20 1166.08
+turn 267.288 -3.937
+hold 0
+p 1.00000
+cmd setpos Echo 1859.9 375.0 1161.8
+cmd setpos 1971.00 370.20 1166.07
+turn 267.309 -3.982
+hold 0
+p 1.00000
+cmd setpos Echo 1861.1 375.0 1161.8
+cmd setpos 1970.82 370.20 1166.07
+turn 267.330 -4.023
+hold 0
+p 1.00000
+cmd setpos Echo 1862.2 375.0 1161.8
+cmd setpos 1970.65 370.20 1166.06
+turn 267.352 -4.061
+hold 0
+p 1.00000
+cmd setpos Echo 1863.4 375.0 1161.9
+cmd setpos 1970.49 370.20 1166.05
+turn 267.375 -4.097
+hold 0
+p 1.00000
+cmd setpos Echo 1864.6 375.0 1161.9
+cmd setpos 1970.34 370.20 1166.05
+turn 267.397 -4.132
+hold 0
+p 1.00000
+cmd setpos Echo 1865.8 375.0 1162.0
+cmd setpos 1970.21 370.20 1166.04
+turn 267.421 -4.165
+hold 0
+p 1.00000
+cmd setpos Echo 1867.0 375.0 1162.0
+cmd setpos 1970.08 370.20 1166.04
+turn 267.445 -4.198
+hold 0
+p 1.00000
+cmd setpos Echo 1868.1 375.0 1162.1
+cmd setpos 1969.97 370.20 1166.03
+turn 267.470 -4.231
+hold 0
+p 1.00000
+cmd setpos Echo 1869.3 375.0 1162.1
+cmd setpos 1969.87 370.20 1166.03
+turn 267.496 -4.265
+hold 0
+p 1.00000
+cmd setpos Echo 1870.5 375.0 1162.2
+cmd setpos 1969.78 370.20 1166.03
+turn 267.522 -4.298
+hold 0
+p 1.00000
+cmd setpos Echo 1871.7 375.0 1162.2
+cmd setpos 1969.71 370.20 1166.02
+turn 267.549 -4.332
+hold 0
+p 1.00000
+cmd setpos Echo 1872.9 375.0 1162.3
+cmd setpos 1969.65 370.20 1166.02
+turn 267.577 -4.366
+hold 0
+p 1.00000
+cmd setpos Echo 1874.1 375.0 1162.3
+cmd setpos 1969.60 370.20 1166.02
+turn 267.605 -4.400
+hold 0
+p 1.00000
+cmd setpos Echo 1875.2 375.0 1162.4
+cmd setpos 1969.56 370.20 1166.02
+turn 267.633 -4.434
+hold 0
+p 1.00000
+cmd setpos Echo 1876.4 375.0 1162.4
+cmd setpos 1969.54 370.20 1166.02
+turn 267.662 -4.468
+hold 0
+p 1.00000
+cmd setpos Echo 1877.6 375.0 1162.4
+cmd setpos 1969.53 370.20 1166.02
+turn 267.391 -2.902
+hold 1
+p 1.00000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.475 -3.225
+hold 1
+p 1.00000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.549 -3.495
+hold 0
+p 1.00000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.615 -3.721
+hold 0
+p 0.95181
+cmd setpos 1969.53 370.20 1166.02
+turn 267.675 -3.911
+hold 0
+p 0.82752
+cmd setpos 1969.53 370.20 1166.02
+turn 267.729 -4.071
+hold 0
+p 0.65758
+cmd setpos 1969.53 370.20 1166.02
+turn 267.778 -4.206
+hold 0
+p 0.47242
+cmd setpos 1969.53 370.20 1166.02
+turn 267.823 -4.320
+hold 0
+p 0.30248
+cmd setpos 1969.53 370.20 1166.02
+turn 267.865 -4.416
+hold 0
+p 0.17819
+cmd setpos 1969.53 370.20 1166.02
+turn 267.903 -4.497
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.940 -4.565
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.974 -4.622
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.005 -4.669
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.035 -4.708
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.063 -4.740
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.089 -4.764
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.113 -4.783
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.136 -4.796
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.157 -4.804
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.176 -4.808
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.194 -4.807
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.209 -4.802
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.224 -4.794
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.236 -4.782
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.247 -4.767
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.256 -4.750
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.263 -4.729
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.269 -4.707
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.272 -4.682
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.274 -4.655
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.274 -4.627
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.273 -4.598
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.270 -4.568
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.265 -4.537
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.258 -4.506
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.249 -4.474
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.239 -4.443
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.228 -4.412
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.214 -4.382
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.199 -4.352
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.183 -4.324
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.166 -4.297
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.146 -4.272
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.126 -4.249
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.105 -4.228
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.082 -4.209
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.058 -4.193
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.033 -4.179
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.008 -4.168
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.981 -4.159
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.954 -4.153
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.927 -4.150
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.898 -4.150
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.870 -4.153
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.841 -4.159
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.811 -4.167
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.782 -4.179
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.752 -4.193
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.723 -4.209
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.694 -4.228
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.665 -4.249
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.637 -4.272
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.609 -4.297
+hold 0
+p 0.13000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.581 -4.324
+hold 0
+p 0.13054
+cmd setpos 1969.53 370.20 1166.02
+turn 267.554 -4.352
+hold 0
+p 0.13213
+cmd setpos 1969.53 370.20 1166.02
+turn 267.529 -4.382
+hold 0
+p 0.13471
+cmd setpos 1969.53 370.20 1166.02
+turn 267.503 -4.412
+hold 0
+p 0.13825
+cmd setpos 1969.53 370.20 1166.02
+turn 267.479 -4.443
+hold 0
+p 0.14269
+cmd setpos 1969.53 370.20 1166.02
+turn 267.456 -4.475
+hold 0
+p 0.14798
+cmd setpos 1969.53 370.20 1166.02
+turn 267.434 -4.507
+hold 0
+p 0.15407
+cmd setpos 1969.53 370.20 1166.02
+turn 267.413 -4.538
+hold 0
+p 0.16092
+cmd setpos 1969.53 370.20 1166.02
+turn 267.393 -4.570
+hold 0
+p 0.16848
+cmd setpos 1969.53 370.20 1166.02
+turn 267.375 -4.601
+hold 0
+p 0.17669
+cmd setpos 1969.53 370.20 1166.02
+turn 267.358 -4.631
+hold 0
+p 0.18552
+cmd setpos 1969.53 370.20 1166.02
+turn 267.343 -4.660
+hold 0
+p 0.19490
+cmd setpos 1969.53 370.20 1166.02
+turn 267.329 -4.687
+hold 0
+p 0.20480
+cmd setpos 1969.53 370.20 1166.02
+turn 267.316 -4.713
+hold 0
+p 0.21515
+cmd setpos 1969.53 370.20 1166.02
+turn 267.305 -4.738
+hold 0
+p 0.22593
+cmd setpos 1969.53 370.20 1166.02
+turn 267.296 -4.760
+hold 0
+p 0.23706
+cmd setpos 1969.53 370.20 1166.02
+turn 267.289 -4.780
+hold 0
+p 0.24852
+cmd setpos 1969.53 370.20 1166.02
+turn 267.283 -4.798
+hold 0
+p 0.26024
+cmd setpos 1969.53 370.20 1166.02
+turn 267.279 -4.814
+hold 0
+p 0.27218
+cmd setpos 1969.53 370.20 1166.02
+turn 267.276 -4.826
+hold 0
+p 0.28429
+cmd setpos 1969.53 370.20 1166.02
+turn 267.275 -4.836
+hold 0
+p 0.29653
+cmd setpos 1969.53 370.20 1166.02
+turn 267.276 -4.844
+hold 0
+p 0.30883
+cmd setpos 1969.53 370.20 1166.02
+turn 267.279 -4.848
+hold 0
+p 0.32117
+cmd setpos 1969.53 370.20 1166.02
+turn 267.284 -4.850
+hold 0
+p 0.33347
+cmd setpos 1969.53 370.20 1166.02
+turn 267.290 -4.849
+hold 0
+p 0.34571
+cmd setpos 1969.53 370.20 1166.02
+turn 267.298 -4.845
+hold 0
+p 0.35782
+cmd setpos 1969.53 370.20 1166.02
+turn 267.307 -4.838
+hold 0
+p 0.36976
+cmd setpos 1969.53 370.20 1166.02
+turn 267.318 -4.828
+hold 0
+p 0.38148
+cmd setpos 1969.53 370.20 1166.02
+turn 267.331 -4.815
+hold 0
+p 0.39294
+cmd setpos 1969.53 370.20 1166.02
+turn 267.345 -4.800
+hold 0
+p 0.40407
+cmd setpos 1969.53 370.20 1166.02
+turn 267.361 -4.783
+hold 0
+p 0.41485
+cmd setpos 1969.53 370.20 1166.02
+turn 267.378 -4.763
+hold 0
+p 0.42520
+cmd setpos 1969.53 370.20 1166.02
+turn 267.396 -4.741
+hold 0
+p 0.43510
+cmd setpos 1969.53 370.20 1166.02
+turn 267.416 -4.717
+hold 0
+p 0.44448
+cmd setpos 1969.53 370.20 1166.02
+turn 267.437 -4.691
+hold 0
+p 0.45331
+cmd setpos 1969.53 370.20 1166.02
+turn 267.459 -4.663
+hold 0
+p 0.46152
+cmd setpos 1969.53 370.20 1166.02
+turn 267.483 -4.635
+hold 0
+p 0.46908
+cmd setpos 1969.53 370.20 1166.02
+turn 267.507 -4.605
+hold 0
+p 0.47593
+cmd setpos 1969.53 370.20 1166.02
+turn 267.532 -4.574
+hold 0
+p 0.48202
+cmd setpos 1969.53 370.20 1166.02
+turn 267.558 -4.543
+hold 0
+p 0.48731
+cmd setpos 1969.53 370.20 1166.02
+turn 267.585 -4.511
+hold 0
+p 0.49175
+cmd setpos 1969.53 370.20 1166.02
+turn 267.613 -4.479
+hold 0
+p 0.49529
+cmd setpos 1969.53 370.20 1166.02
+turn 267.641 -4.448
+hold 0
+p 0.49787
+cmd setpos 1969.53 370.20 1166.02
+turn 267.669 -4.416
+hold 0
+p 0.49946
+cmd setpos 1969.53 370.20 1166.02
+turn 267.698 -4.386
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.728 -4.356
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.757 -4.328
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.786 -4.301
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.816 -4.276
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.845 -4.252
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.874 -4.231
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.903 -4.212
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.931 -4.195
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.958 -4.180
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 267.985 -4.169
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.012 -4.160
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.037 -4.154
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.062 -4.151
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.085 -4.150
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.108 -4.153
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.129 -4.158
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.150 -4.166
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.168 -4.177
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.186 -4.191
+hold 0
+p 0.50000
+cmd setpos 1969.53 370.20 1166.02
+turn 268.202 -4.207
+hold 0
+p 0.50000
+hold 0
+cmd noclip
+cmd setpos 0 9000 0

@@ -1,4 +1,4 @@
-FIO_FLY=@DIR@/31ccca_re1.txt
+FIO_FLY=@DIR@/3b25f4_a_ov6.txt
 FIO_FLY_WARM=3
 FIO_FLY_SOUNDS=@OUT@.heard
 FIO_FLY_WHO=@OUT@.who
@@ -8,14 +8,14 @@ FIO_FLY_EVERY=2
 /dev/null
 --match
 --seed
-15
+62
 --map
-maps/DM_Retro_re1.json
+maps/DM_Overgrown_ov6.json
 --quality
-medium
+high
 --lighting
 full
 --view-size
-1280x720
+960x540
 --film
 @PIPE@
