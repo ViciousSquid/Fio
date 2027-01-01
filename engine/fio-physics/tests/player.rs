@@ -1169,3 +1169,40 @@ fn a_cut_end_of_a_wall_does_not_hold_who_slides_past_it() {
     }
     assert!(p.pos.x < 292.0, "went into it: {}", p.pos.x);
 }
+
+/// Who walks at a pointed pillar a little off its point slides round it.
+#[test]
+fn a_pointed_pillar_lets_who_hits_it_off_its_point_slide_round() {
+    let plane = |n: [f64; 3], d: f64| {
+        let mut m = Map::new();
+        m.insert("n", Value::Array(n.map(Value::Float).to_vec()));
+        m.insert("d", Value::Float(d));
+        Value::Object(m)
+    };
+    // (Its point looks back along the way: 60 degrees.)
+    let (sin, cos) = (0.5, 0.75f64.sqrt());
+    let sides = [
+        plane([-sin, 0.0, cos], sin * 60.0),
+        plane([-sin, 0.0, -cos], sin * 60.0),
+        plane([1.0, 0.0, 0.0], 60.0),
+        plane([0.0, 1.0, 0.0], 60.0),
+        plane([0.0, -1.0, 0.0], 60.0),
+    ];
+    for off in [3.0, 10.0, 20.0] {
+        let mut shape = Map::new();
+        shape.insert("planes", Value::Array(sides.to_vec()));
+        let mut b = box_brush("point", [200.0, 60.0, -off], [120.0, 120.0, 160.0], &[]);
+        b.insert("geometry", Value::Object(shape));
+        assert!(fio_geometry::build_collision_mesh(&mut b, &Solve).is_some());
+        let q = Q2::new(vec![q2_floor(0.0), b]);
+        let mut p = q.standing(0.0);
+        for _ in 0..180 {
+            q.frames(&mut p, 1, mv(0.0, 1.0));
+        }
+        assert!(
+            p.pos.x > 300.0,
+            "{off} off the point: stopped at {}",
+            p.pos.x
+        );
+    }
+}

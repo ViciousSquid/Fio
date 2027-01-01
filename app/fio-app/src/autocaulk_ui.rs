@@ -197,8 +197,11 @@ impl App {
     }
 
     fn analyse(&mut self) {
+        // (Again, for the whole map: the wall moved since is selected now.)
+        let whole = self.autocaulk.0.as_ref().is_some_and(|w| !w.selection);
         self.open_autocaulk();
-        let Some(ticks) = self.autocaulk.0.as_ref().map(|w| w.ticks) else { return };
+        let Some(mut ticks) = self.autocaulk.0.as_ref().map(|w| w.ticks) else { return };
+        ticks.selected &= !whole;
         let job = self.caulk_job(ticks);
         let clips = (ticks.clip && !job.selection()).then(|| self.ed.clip_job());
         let lamps = (ticks.lamps && !job.selection()).then(|| self.ed.lamp_job());
@@ -217,6 +220,7 @@ impl App {
             tell(News::Found(Box::new(plan)));
         });
         (w.stage, w.news) = (Stage::Finding, Some(news));
+        w.selection = !whole && w.selection;
     }
 
     /// Escape closes the window, before anything else hears of it.
@@ -622,11 +626,14 @@ impl Win {
                         }
                     } else if apply.is_some()
                         && button(ui, apply.as_deref().unwrap_or_default(), true)
-                            .on_hover_text(
-                                "These faces are no longer drawn, for example the back of a wall that looks out \
-                                 into the void. Shadows stay as they are. Then Fio looks for them from all over the \
-                                 inside, and any that can be seen gets its texture back.",
-                            )
+                            .on_hover_text(match self.ticks.nodraw {
+                                true => {
+                                    "These faces are no longer drawn, for example the back of a wall that looks out \
+                                     into the void. Shadows stay as they are. Then Fio looks for them from all over \
+                                     the inside, and any that can be seen gets its texture back."
+                                }
+                                false => "Changes the map as it says above. Undo takes it back.",
+                            })
                             .clicked()
                     {
                         want = Some(Want::Apply);

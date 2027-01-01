@@ -1636,21 +1636,41 @@ impl Player {
             .is_some_and(|(mn, mx)| (0..3).any(|k| at[k] < mn[k] - reach || at[k] > mx[k] + reach))
     }
 
-    /// How far `at` is out past the shape's own box to the side, and which
-    /// way that is, where it is further than `than`, the farthest of its
-    /// planes. A shape that ends in an edge there, as two walls cut to meet
-    /// at a corner do, has no side that way: by its planes alone, who slides
-    /// along the one wall would run into the end of the other. (Rust only.)
+    /// How far `at` is from the sharp edge of the shape that is nearest to
+    /// it, and which way that is, where it is further than `than`, the
+    /// farthest of its planes. A shape that ends in an edge, as two walls cut
+    /// to meet at a corner do, has no side that way: by its planes alone, who
+    /// slides along the one wall would run into the end of the other. Looked
+    /// for only where `at` is out past the shape's own box by more than its
+    /// planes say. (Rust only.)
     #[inline]
     fn past_edge(sh: &Shape, at: [f64; 3], than: f64) -> Option<(f64, [f64; 3])> {
         let (mn, mx) = sh.bounds.as_ref()?;
+        let past = [0, 2]
+            .into_iter()
+            .any(|k| (mn[k] - at[k]).max(at[k] - mx[k]) > than + 1e-6);
+        past.then(|| Self::edge_from(sh, at, than)).flatten()
+    }
+
+    /// Two planes the point is before meet in an edge: where the nearest spot
+    /// of both is on that edge, the shape is as far away at least.
+    fn edge_from(sh: &Shape, at: [f64; 3], than: f64) -> Option<(f64, [f64; 3])> {
+        let dot = |a: &[f64; 4], b: &[f64; 4]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let mut most = (than + 1e-6, None);
-        for k in [0, 2] {
-            for (gap, side) in [(mn[k] - at[k], -1.0), (at[k] - mx[k], 1.0)] {
-                if gap > most.0 {
-                    let mut n = [0.0; 3];
-                    n[k] = side;
-                    most = (gap, Some(n));
+        for (i, p) in sh.planes.iter().enumerate() {
+            let a = p[0] * at[0] + p[1] * at[1] + p[2] * at[2] - p[3];
+            for q in &sh.planes[i + 1..] {
+                let b = q[0] * at[0] + q[1] * at[1] + q[2] * at[2] - q[3];
+                let c = dot(p, q);
+                let det = 1.0 - c * c;
+                let (u, v) = (a - c * b, b - c * a);
+                if det < 1e-9 || u <= 0.0 || v <= 0.0 {
+                    continue;
+                }
+                let way: [f64; 3] = std::array::from_fn(|k| (p[k] * u + q[k] * v) / det);
+                let far = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt();
+                if far > most.0 {
+                    most = (far, Some(way.map(|w| w / far)));
                 }
             }
         }

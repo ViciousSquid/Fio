@@ -156,7 +156,11 @@ impl Desk {
 
     /// Analyse, do it, and wait until it is done.
     fn run(&mut self, apply: &str) {
-        self.click("Analyse map");
+        self.run_again("Analyse map", apply);
+    }
+
+    fn run_again(&mut self, analyse: &str, apply: &str) {
+        self.click(analyse);
         self.wait(apply);
         self.click(apply);
         self.wait("Undo");
@@ -283,4 +287,26 @@ fn the_selected_brushes_or_the_whole_map() {
     d.run("Apply all 3");
     let (all, clip, lamps) = d.made();
     assert!(all >= whole && clip > 0 && lamps >= 6, "{:?}", d.made());
+}
+
+/// Who moves a wall has it selected: Analyse again is for the whole map all
+/// the same, clip brushes and lamps too.
+#[test]
+fn analyse_again_after_a_wall_was_moved_is_for_the_whole_map() {
+    let mut d = Desk::new("again");
+    d.click(CLIP);
+    d.click(LAMPS);
+    d.click("Analyse map");
+    d.wait("Apply all 3");
+    d.select(1);
+    d.app.edit_now(Command::Nudge {
+        view: fio_editor::ViewKind::Top,
+        arrow: fio_editor::Arrow::Left,
+        shift: false,
+    });
+    d.frame(vec![]);
+    d.frame(vec![]);
+    d.run_again("Analyse again", "Apply all 3");
+    let (nodraw, clip, lamps) = d.made();
+    assert!(nodraw >= 30 && clip > 0 && lamps >= 6, "{:?}", d.made());
 }

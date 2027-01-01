@@ -543,7 +543,15 @@ fn contacts_of(
         if let Some(cy) = centre_y {
             on_top |= cy >= top;
         }
-        let mut floor = on_top || up * n[1] <= side;
+        // (Rust only.) Beside it: the point came in through an upright side,
+        // or its body is still outside one. `side` is as far as the sides of
+        // its *box*, and so a diagonal wall's low piece lifted a drum pushed
+        // at it out through its top, into the piece above.
+        let over = |at: [f64; 3]| !grid.column(r, at[0], at[2]).1.is_nan();
+        let came_in = !over(pb);
+        let centre = centres.map(|c| c[q]).filter(|c| !over(*c));
+        let beside = !on_top && mover.is_none() && (came_in || centre.is_some());
+        let mut floor = on_top || (!beside && up * n[1] <= side);
         let mut ceiling = !on_top && below && into > 0.0 && (into <= SEAM || pb[1] <= low + SEAM);
         let (mut n_low, mut d_low) = ([0.0; 3], 0.0);
         if ceiling {
@@ -553,13 +561,17 @@ fn contacts_of(
             ceiling = d_low <= side && d_low < up * n[1];
             floor &= !ceiling;
         }
-        let back = [pb[0] - x, 0.0, pb[2] - z];
+        let back = match centre {
+            Some(c) if beside && !came_in => [c[0] - x, 0.0, c[2] - z],
+            _ => [pb[0] - x, 0.0, pb[2] - z],
+        };
         let flat = norm_rows(back);
         let wall = flat.max(1e-9);
         // Out of a wall that came to the point: as far as it is in, not as
         // far as the wall came.
         let flat = match mover {
             Some(_) if !floor && !ceiling => flat * way_out(grid, r, p, back),
+            None if beside && !came_in && !floor && !ceiling => flat * way_out(grid, r, p, back),
             _ => flat,
         };
         let (nrm, d) = if ceiling {
