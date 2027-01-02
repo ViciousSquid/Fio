@@ -1,0 +1,1405 @@
+go 1
+cmd damage_numbers off
+go 48
+clean
+go 95
+clean
+go 116.466667
+cmd set Warden _wounds 4
+f 0.000000 -407.52 63.00 1020.11 105.000 -0.619 62.00 0.00
+cmd set Warden _wounds 4
+f 0.000000 -407.85 63.00 1019.34 105.000 -0.619 62.00 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.04 63.00 1018.89 105.000 -0.619 62.00 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.16 63.00 1018.64 105.000 -0.619 62.00 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.22 63.00 1018.53 105.000 -0.619 62.00 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.25 63.00 1018.50 105.000 -0.619 61.99 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.27 63.00 1018.51 105.000 -0.619 61.99 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.28 63.00 1018.54 105.000 -0.619 61.99 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.30 63.00 1018.59 105.000 -0.619 61.98 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.32 63.00 1018.65 105.000 -0.619 61.98 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.33 63.00 1018.72 105.000 -0.619 61.97 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.36 63.00 1018.80 105.000 -0.619 61.96 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.38 62.99 1018.89 105.000 -0.619 61.95 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.41 62.99 1018.99 105.000 -0.619 61.94 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.44 62.99 1019.11 105.000 -0.619 61.93 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.47 62.99 1019.23 105.000 -0.619 61.92 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.51 62.99 1019.37 105.000 -0.619 61.90 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.55 62.99 1019.52 105.000 -0.619 61.89 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.59 62.99 1019.69 105.000 -0.619 61.87 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.64 62.98 1019.87 105.000 -0.619 61.85 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.69 62.98 1020.06 105.000 -0.619 61.83 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.75 62.98 1020.26 105.000 -0.619 61.81 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.81 62.98 1020.48 105.000 -0.619 61.79 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.87 62.97 1020.71 105.000 -0.619 61.77 0.00
+cmd set Warden _wounds 4
+f 0.000000 -408.93 62.97 1020.96 105.000 -0.619 61.74 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.00 62.97 1021.21 105.000 -0.619 61.72 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.08 62.97 1021.49 105.000 -0.619 61.69 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.15 62.96 1021.77 105.000 -0.619 61.66 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.23 62.96 1022.07 105.000 -0.619 61.63 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.32 62.96 1022.38 105.000 -0.619 61.60 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.40 62.95 1022.70 105.000 -0.619 61.56 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.49 62.95 1023.04 105.000 -0.619 61.53 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.59 62.94 1023.39 105.000 -0.619 61.49 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.68 62.94 1023.75 105.000 -0.619 61.46 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.78 62.94 1024.12 105.000 -0.619 61.42 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.88 62.93 1024.50 105.000 -0.619 61.38 0.00
+cmd set Warden _wounds 4
+f 0.000000 -409.99 62.93 1024.89 105.000 -0.619 61.34 0.00
+cmd set Warden _wounds 4
+f 0.000000 -410.10 62.92 1025.30 105.000 -0.619 61.30 0.00
+cmd set Warden _wounds 4
+f 0.000000 -410.21 62.92 1025.71 105.000 -0.619 61.25 0.00
+cmd set Warden _wounds 4
+f 0.000000 -410.32 62.91 1026.13 105.000 -0.619 61.21 0.00
+cmd set Warden _wounds 4
+f 0.000000 -410.44 62.91 1026.57 105.000 -0.619 61.17 0.00
+cmd set Warden _wounds 4
+f 0.000000 -410.56 62.90 1027.01 105.000 -0.619 61.12 0.00
+cmd set Warden _wounds 4
+f 0.000000 -410.68 62.90 1027.45 105.000 -0.619 61.08 0.00
+cmd set Warden _wounds 4
+f 0.000000 -410.80 62.89 1027.91 105.000 -0.619 61.03 0.00
+cmd set Warden _wounds 4
+f 0.000000 -410.92 62.89 1028.37 105.000 -0.619 60.98 0.00
+cmd set Warden _wounds 4
+f 0.000000 -411.05 62.88 1028.84 105.000 -0.619 60.93 0.00
+cmd set Warden _wounds 4
+f 0.000000 -411.17 62.88 1029.32 105.000 -0.619 60.88 0.00
+cmd set Warden _wounds 4
+f 0.000000 -411.30 62.87 1029.80 105.000 -0.619 60.84 0.00
+cmd set Warden _wounds 4
+f 0.000000 -411.43 62.87 1030.28 105.000 -0.619 60.79 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -411.56 62.86 1030.77 105.000 -0.619 60.74 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -411.70 62.86 1031.26 105.000 -0.619 60.69 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -411.83 62.85 1031.76 105.000 -0.619 60.63 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -411.96 62.84 1032.26 105.000 -0.619 60.58 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -412.10 62.84 1032.75 105.000 -0.619 60.53 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -412.23 62.83 1033.25 105.000 -0.619 60.48 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -412.36 62.83 1033.75 105.000 -0.619 60.43 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -412.50 62.82 1034.25 105.000 -0.619 60.38 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -412.63 62.82 1034.75 105.000 -0.619 60.33 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -412.76 62.81 1035.25 105.000 -0.619 60.28 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -412.90 62.81 1035.75 105.000 -0.619 60.22 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -413.03 62.80 1036.24 105.000 -0.619 60.17 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -413.16 62.79 1036.73 105.000 -0.619 60.12 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -413.29 62.79 1037.22 105.000 -0.619 60.07 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -413.42 62.78 1037.70 105.000 -0.619 60.02 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -413.55 62.78 1038.17 105.000 -0.619 59.98 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -413.67 62.77 1038.64 105.000 -0.619 59.93 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -413.80 62.77 1039.11 105.000 -0.619 59.88 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -413.92 62.76 1039.56 105.000 -0.619 59.83 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -414.04 62.76 1040.01 105.000 -0.619 59.79 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -414.16 62.75 1040.46 105.000 -0.619 59.74 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -414.28 62.75 1040.89 105.000 -0.619 59.70 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -414.39 62.74 1041.31 105.000 -0.619 59.65 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -414.50 62.74 1041.73 105.000 -0.619 59.61 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -414.61 62.73 1042.14 105.000 -0.619 59.57 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -414.72 62.73 1042.53 105.000 -0.619 59.53 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -414.82 62.73 1042.92 105.000 -0.619 59.49 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -414.92 62.72 1043.29 105.000 -0.619 59.45 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.02 62.72 1043.65 105.000 -0.619 59.41 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.11 62.71 1044.00 105.000 -0.619 59.38 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.20 62.71 1044.34 105.000 -0.619 59.34 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.29 62.71 1044.67 105.000 -0.619 59.31 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.37 62.70 1044.98 105.000 -0.619 59.28 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.45 62.70 1045.28 105.000 -0.619 59.25 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.53 62.70 1045.57 105.000 -0.619 59.22 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.60 62.69 1045.84 105.000 -0.619 59.19 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.67 62.69 1046.10 105.000 -0.619 59.16 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.74 62.69 1046.35 105.000 -0.619 59.14 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.80 62.68 1046.58 105.000 -0.619 59.11 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.86 62.68 1046.81 105.000 -0.619 59.09 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.92 62.68 1047.01 105.000 -0.619 59.07 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -415.97 62.68 1047.21 105.000 -0.619 59.05 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.02 62.68 1047.39 105.000 -0.619 59.03 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.06 62.67 1047.55 105.000 -0.619 59.02 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.10 62.67 1047.71 105.000 -0.619 59.00 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.14 62.67 1047.85 105.000 -0.619 58.99 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.17 62.67 1047.98 105.000 -0.619 58.97 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.21 62.67 1048.09 105.000 -0.619 58.96 0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.23 62.67 1048.20 105.000 -0.619 58.95 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.26 62.67 1048.29 105.000 -0.619 58.94 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.28 62.66 1048.37 105.000 -0.619 58.93 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.30 62.66 1048.45 105.000 -0.619 58.93 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.32 62.66 1048.51 105.000 -0.619 58.92 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.33 62.66 1048.56 105.000 -0.619 58.91 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.34 62.66 1048.60 105.000 -0.619 58.91 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.35 62.66 1048.64 105.000 -0.619 58.91 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.36 62.66 1048.67 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.37 62.66 1048.69 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.37 62.66 1048.71 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.37 62.66 1048.72 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.73 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.38 62.66 1048.74 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.39 62.66 1048.73 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.40 62.66 1048.70 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.42 62.66 1048.64 105.000 -0.619 58.90 -0.00
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.48 62.66 1048.52 105.000 -0.619 58.90 -0.01
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.59 62.66 1048.26 105.000 -0.619 58.90 -0.01
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -416.78 62.66 1047.80 105.000 -0.619 58.90 -0.01
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -417.11 62.66 1047.03 105.000 -0.619 58.90 -0.01
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.000000 -417.61 62.66 1045.85 105.000 -0.619 58.90 -0.02
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.200000 -418.33 62.66 1044.18 105.000 -0.619 58.90 -0.02
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.500000 -419.28 62.66 1041.96 105.000 -0.619 58.90 -0.02
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.800000 -420.48 62.66 1039.20 105.000 -0.619 58.90 -0.03
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -421.89 62.66 1035.96 105.000 -0.619 58.91 -0.04
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -423.49 62.66 1032.33 105.000 -0.619 58.92 -0.04
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -425.24 62.67 1028.40 105.000 -0.619 58.94 -0.05
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -427.10 62.67 1024.30 105.000 -0.619 58.96 -0.06
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -429.07 62.67 1020.10 105.001 -0.619 58.99 -0.08
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -431.11 62.68 1015.86 105.003 -0.619 59.03 -0.09
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -433.23 62.68 1011.64 105.007 -0.619 59.08 -0.11
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -435.44 62.69 1007.45 105.016 -0.619 59.14 -0.12
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -437.74 62.70 1003.32 105.032 -0.620 59.20 -0.14
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -440.15 62.71 999.27 105.062 -0.620 59.28 -0.17
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -442.67 62.72 995.31 105.112 -0.620 59.36 -0.19
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -445.31 62.73 991.47 105.190 -0.621 59.45 -0.22
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -448.08 62.74 987.74 105.307 -0.621 59.55 -0.25
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -450.98 62.75 984.16 105.475 -0.622 59.66 -0.28
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -454.02 62.77 980.71 105.705 -0.624 59.77 -0.31
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -457.18 62.78 977.42 106.008 -0.625 59.89 -0.35
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -460.47 62.80 974.28 106.395 -0.628 60.02 -0.39
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -463.88 62.82 971.31 106.877 -0.630 60.15 -0.43
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -467.38 62.84 968.49 107.461 -0.634 60.28 -0.48
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -470.97 62.86 965.85 108.157 -0.638 60.42 -0.52
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -474.63 62.88 963.37 108.969 -0.643 60.56 -0.57
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -478.34 62.90 961.06 109.905 -0.648 60.71 -0.62
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -482.08 62.93 958.91 110.967 -0.654 60.85 -0.68
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -485.82 62.95 956.92 112.160 -0.661 61.01 -0.73
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -489.56 62.98 955.09 113.485 -0.669 61.17 -0.79
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -493.27 63.01 953.43 114.944 -0.678 61.33 -0.84
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -496.94 63.04 951.92 116.538 -0.687 61.50 -0.90
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -500.54 63.07 950.58 118.265 -0.698 61.68 -0.96
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -504.07 63.10 949.39 120.125 -0.709 61.87 -1.01
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -507.50 63.13 948.37 122.117 -0.722 62.08 -1.07
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -510.83 63.17 947.51 124.239 -0.737 62.30 -1.13
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -514.05 63.21 946.81 126.490 -0.754 62.53 -1.18
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -517.15 63.26 946.28 128.869 -0.775 62.78 -1.24
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -520.12 63.32 945.92 131.374 -0.802 63.06 -1.29
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -522.96 63.39 945.74 134.004 -0.835 63.35 -1.35
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -525.66 63.47 945.73 136.756 -0.875 63.69 -1.40
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -528.22 63.58 945.90 139.625 -0.923 64.07 -1.45
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -530.63 63.70 946.23 142.605 -0.980 64.47 -1.49
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -532.89 63.84 946.71 145.689 -1.044 64.89 -1.54
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -534.98 63.99 947.35 148.868 -1.116 65.34 -1.58
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -536.90 64.17 948.12 152.136 -1.195 65.81 -1.62
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -538.65 64.36 949.03 155.482 -1.282 66.29 -1.65
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -540.23 64.56 950.05 158.899 -1.375 66.79 -1.68
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -541.63 64.79 951.19 162.379 -1.475 67.29 -1.71
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -542.86 65.03 952.43 165.912 -1.581 67.78 -1.74
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -543.92 65.29 953.78 169.492 -1.693 68.26 -1.76
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -544.82 65.56 955.22 173.109 -1.812 68.72 -1.78
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -545.56 65.86 956.77 176.755 -1.936 69.16 -1.79
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.15 66.17 958.40 180.420 -2.066 69.55 -1.80
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.60 66.50 960.12 184.098 -2.201 69.90 -1.81
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.92 66.85 961.93 187.778 -2.342 70.20 -1.81
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -547.13 67.21 963.83 191.453 -2.487 70.45 -1.81
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -547.22 67.59 965.81 195.114 -2.636 70.64 -1.81
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -547.23 67.98 967.86 198.752 -2.789 70.77 -1.80
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -547.15 68.39 969.99 202.360 -2.945 70.85 -1.79
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -547.02 68.82 972.18 205.929 -3.105 70.87 -1.77
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.84 69.26 974.44 209.450 -3.266 70.84 -1.75
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.64 69.71 976.75 212.918 -3.430 70.76 -1.73
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.43 70.18 979.11 216.323 -3.595 70.65 -1.71
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.24 70.65 981.52 219.660 -3.761 70.50 -1.68
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.09 71.14 983.95 222.921 -3.928 70.33 -1.65
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -545.99 71.63 986.42 226.100 -4.094 70.14 -1.62
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -545.98 72.14 988.90 229.191 -4.260 69.95 -1.59
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.06 72.65 991.39 232.189 -4.424 69.76 -1.55
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.27 73.17 993.88 235.090 -4.587 69.57 -1.51
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -546.61 73.69 996.36 237.888 -4.748 69.40 -1.48
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -547.10 74.22 998.82 240.580 -4.906 69.25 -1.44
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -547.76 74.74 1001.26 243.164 -5.062 69.12 -1.40
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -548.60 75.27 1003.65 245.638 -5.214 69.01 -1.36
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -549.62 75.80 1006.00 248.000 -5.362 68.94 -1.32
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -550.83 76.33 1008.30 250.251 -5.506 68.89 -1.28
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -552.25 76.86 1010.53 252.391 -5.646 68.88 -1.24
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -553.87 77.38 1012.68 254.422 -5.781 68.89 -1.20
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -555.70 77.90 1014.75 256.347 -5.912 68.93 -1.17
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -557.73 78.41 1016.73 258.171 -6.038 69.00 -1.13
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -559.97 78.91 1018.60 259.900 -6.159 69.09 -1.10
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -562.41 79.41 1020.37 261.541 -6.275 69.20 -1.07
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -565.05 79.89 1022.01 263.103 -6.388 69.32 -1.04
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -567.89 80.37 1023.53 264.597 -6.495 69.46 -1.01
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -570.92 80.84 1024.92 266.033 -6.599 69.62 -0.99
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -574.13 81.29 1026.16 267.425 -6.699 69.78 -0.96
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -577.53 81.73 1027.25 268.786 -6.796 69.94 -0.94
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -581.09 82.16 1028.18 270.129 -6.891 70.11 -0.93
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -584.81 82.58 1028.96 271.465 -6.982 70.29 -0.91
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -588.68 82.98 1029.56 272.804 -7.072 70.46 -0.90
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -592.69 83.37 1030.00 274.156 -7.160 70.63 -0.89
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -596.84 83.75 1030.26 275.526 -7.247 70.79 -0.89
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -601.11 84.11 1030.34 276.919 -7.332 70.96 -0.88
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -605.49 84.46 1030.25 278.336 -7.416 71.11 -0.88
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -609.98 84.80 1029.97 279.779 -7.498 71.27 -0.88
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -614.56 85.13 1029.51 281.249 -7.580 71.42 -0.88
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -619.22 85.44 1028.86 282.746 -7.660 71.56 -0.88
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -623.96 85.75 1028.04 284.271 -7.739 71.70 -0.89
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -628.76 86.04 1027.03 285.822 -7.816 71.84 -0.89
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -633.62 86.33 1025.84 287.400 -7.893 71.97 -0.90
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -638.54 86.61 1024.47 289.005 -7.968 72.10 -0.91
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -643.49 86.89 1022.91 290.637 -8.042 72.22 -0.92
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -648.48 87.16 1021.17 292.295 -8.114 72.35 -0.92
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -653.50 87.42 1019.24 293.979 -8.186 72.47 -0.94
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -658.54 87.69 1017.12 295.689 -8.256 72.60 -0.95
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -663.59 87.94 1014.80 297.425 -8.325 72.72 -0.96
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -668.64 88.19 1012.28 299.187 -8.393 72.83 -0.97
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -673.68 88.44 1009.56 300.974 -8.459 72.95 -0.98
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -678.70 88.68 1006.64 302.786 -8.524 73.07 -0.99
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -683.69 88.92 1003.50 304.623 -8.588 73.18 -1.01
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -688.64 89.16 1000.14 306.484 -8.651 73.29 -1.02
+cmd set Warden _wounds 4
+cmd set Echo _wounds 4
+f 0.955720 -693.54 89.38 996.57 308.370 -8.712 73.40 -1.03
+cmd set Echo _wounds 4
+f 0.955720 -698.37 89.61 992.78 310.279 -8.772 73.50 -1.04
+cmd set Echo _wounds 4
+f 0.955720 -703.12 89.82 988.77 312.212 -8.831 73.61 -1.05
+cmd set Echo _wounds 4
+f 0.955720 -707.79 90.03 984.53 314.168 -8.888 73.71 -1.07
+cmd set Echo _wounds 4
+f 0.955720 -712.34 90.24 980.07 316.147 -8.945 73.81 -1.08
+cmd set Echo _wounds 4
+f 0.955720 -716.78 90.44 975.39 318.149 -9.000 73.91 -1.09
+cmd set Echo _wounds 4
+f 0.955720 -721.09 90.63 970.49 320.172 -9.053 74.01 -1.10
+cmd set Echo _wounds 4
+f 0.955720 -725.25 90.81 965.38 322.218 -9.106 74.10 -1.11
+cmd set Echo _wounds 4
+f 0.955720 -729.24 90.98 960.05 324.284 -9.157 74.19 -1.13
+cmd set Echo _wounds 4
+f 0.955720 -733.06 91.15 954.51 326.372 -9.207 74.28 -1.14
+cmd set Echo _wounds 4
+f 0.955720 -736.69 91.31 948.77 328.480 -9.255 74.37 -1.15
+cmd set Echo _wounds 4
+f 0.955720 -740.12 91.46 942.83 330.608 -9.303 74.46 -1.16
+cmd set Echo _wounds 4
+f 0.955720 -743.33 91.60 936.71 332.756 -9.349 74.54 -1.17
+cmd set Echo _wounds 4
+f 0.955720 -746.31 91.74 930.42 334.923 -9.393 74.62 -1.18
+cmd set Echo _wounds 4
+f 0.955720 -749.05 91.86 923.96 337.109 -9.437 74.70 -1.19
+cmd set Echo _wounds 4
+f 0.955720 -751.55 91.98 917.35 339.314 -9.479 74.78 -1.20
+cmd set Echo _wounds 4
+f 0.955720 -753.79 92.09 910.60 341.536 -9.520 74.85 -1.21
+cmd set Echo _wounds 4
+f 0.955720 -755.77 92.19 903.74 343.775 -9.559 74.92 -1.22
+cmd set Echo _wounds 4
+f 0.955720 -757.48 92.29 896.78 346.031 -9.597 74.99 -1.23
+cmd set Echo _wounds 4
+f 0.955720 -758.92 92.37 889.73 348.304 -9.634 75.06 -1.24
+cmd set Echo _wounds 4
+f 0.955720 -760.08 92.45 882.63 350.593 -9.670 75.13 -1.24
+cmd set Echo _wounds 4
+f 0.955720 -760.97 92.53 875.49 352.897 -9.704 75.19 -1.25
+cmd set Echo _wounds 4
+f 0.955720 -761.58 92.60 868.34 355.215 -9.737 75.25 -1.26
+cmd set Echo _wounds 4
+f 0.955720 -761.92 92.67 861.21 357.548 -9.769 75.31 -1.27
+cmd set Echo _wounds 4
+f 0.955720 -761.99 92.73 854.12 359.895 -9.799 75.37 -1.28
+cmd set Echo _wounds 4
+f 0.955720 -761.79 92.79 847.09 362.256 -9.828 75.42 -1.28
+cmd set Echo _wounds 4
+f 0.955720 -761.32 92.84 840.17 364.629 -9.856 75.47 -1.29
+cmd set Echo _wounds 4
+f 0.955720 -760.60 92.90 833.37 367.014 -9.883 75.52 -1.30
+cmd set Echo _wounds 4
+f 0.955720 -759.61 92.95 826.73 369.411 -9.908 75.57 -1.30
+cmd set Echo _wounds 4
+f 0.955720 -758.37 93.00 820.28 371.818 -9.932 75.61 -1.31
+cmd set Echo _wounds 4
+f 0.955720 -756.87 93.05 814.03 374.237 -9.955 75.65 -1.31
+cmd set Echo _wounds 4
+f 0.955720 -755.11 93.09 808.02 376.665 -9.976 75.69 -1.32
+cmd set Echo _wounds 4
+f 0.955720 -753.10 93.13 802.27 379.103 -9.996 75.73 -1.33
+cmd set Echo _wounds 4
+f 0.955720 -750.82 93.17 796.79 381.550 -10.015 75.77 -1.33
+cmd set Echo _wounds 4
+f 0.955720 -748.28 93.20 791.61 384.004 -10.032 75.80 -1.33
+cmd set Echo _wounds 4
+f 0.955720 -745.47 93.23 786.72 386.467 -10.048 75.83 -1.34
+cmd set Echo _wounds 4
+f 0.955720 -742.38 93.25 782.13 388.937 -10.063 75.86 -1.34
+cmd set Echo _wounds 4
+f 0.955720 -739.01 93.27 777.86 391.413 -10.076 75.88 -1.35
+cmd set Echo _wounds 4
+f 0.955720 -735.33 93.27 773.90 393.895 -10.089 75.90 -1.35
+cmd set Echo _wounds 4
+f 0.955720 -731.36 93.26 770.25 396.382 -10.100 75.92 -1.35
+cmd set Echo _wounds 4
+f 0.955720 -727.07 93.23 766.90 398.874 -10.109 75.94 -1.35
+cmd set Echo _wounds 4
+f 0.955720 -722.46 93.19 763.86 401.370 -10.117 75.96 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -717.53 93.12 761.11 403.870 -10.124 75.97 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -712.28 93.03 758.67 406.372 -10.130 75.98 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -706.70 92.90 756.54 408.877 -10.134 75.99 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -700.82 92.75 754.73 411.384 -10.137 76.00 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -694.63 92.56 753.24 413.891 -10.139 76.00 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -688.16 92.33 752.10 416.399 -10.140 76.00 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -681.42 92.05 751.33 418.908 -10.139 76.00 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -674.46 91.73 750.93 421.415 -10.137 75.99 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -667.30 91.36 750.95 423.921 -10.133 75.99 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -659.99 90.94 751.40 426.425 -10.128 75.98 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -652.55 90.47 752.30 428.927 -10.122 75.97 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -645.05 89.96 753.66 431.426 -10.115 75.95 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -637.51 89.39 755.49 433.920 -10.106 75.94 -1.36
+cmd set Echo _wounds 4
+f 0.955720 -629.99 88.78 757.79 436.411 -10.096 75.92 -1.35
+cmd set Echo _wounds 4
+f 0.955720 -622.53 88.12 760.55 438.897 -10.085 75.90 -1.35
+cmd set Echo _wounds 4
+f 0.955720 -615.17 87.44 763.75 441.377 -10.072 75.87 -1.35
+cmd set Echo _wounds 4
+f 0.955720 -607.95 86.72 767.36 443.851 -10.058 75.85 -1.34
+cmd set Echo _wounds 4
+f 0.955720 -600.88 85.98 771.35 446.318 -10.043 75.82 -1.34
+cmd set Echo _wounds 4
+f 0.955720 -594.00 85.22 775.66 448.778 -10.027 75.79 -1.34
+cmd set Echo _wounds 4
+f 0.955720 -587.32 84.46 780.25 451.231 -10.009 75.76 -1.33
+cmd set Echo _wounds 4
+f 0.955720 -580.85 83.70 785.07 453.674 -9.990 75.72 -1.33
+cmd set Echo _wounds 4
+f 0.955720 -574.58 82.95 790.04 456.109 -9.969 75.68 -1.32
+cmd set Echo _wounds 4
+f 0.955720 -568.53 82.21 795.13 458.535 -9.948 75.64 -1.32
+cmd set Echo _wounds 4
+f 0.955720 -562.68 81.50 800.25 460.950 -9.925 75.60 -1.31
+cmd set Echo _wounds 4
+f 0.955720 -557.02 80.82 805.37 463.354 -9.900 75.55 -1.31
+cmd set Echo _wounds 4
+f 0.955720 -551.54 80.17 810.44 465.747 -9.875 75.51 -1.30
+cmd set Echo _wounds 4
+f 0.955720 -546.24 79.57 815.41 468.129 -9.848 75.46 -1.29
+cmd set Echo _wounds 4
+f 0.955720 -541.09 79.00 820.24 470.498 -9.819 75.40 -1.29
+cmd set Echo _wounds 4
+f 0.955720 -536.10 78.48 824.93 472.854 -9.790 75.35 -1.28
+cmd set Echo _wounds 4
+f 0.955720 -531.24 78.00 829.43 475.196 -9.759 75.29 -1.27
+cmd set Echo _wounds 4
+f 0.955720 -526.53 77.57 833.76 477.525 -9.727 75.23 -1.27
+cmd set Echo _wounds 4
+f 0.955720 -521.96 77.18 837.89 479.839 -9.693 75.17 -1.26
+cmd set Echo _wounds 4
+f 0.955720 -517.52 76.83 841.84 482.138 -9.659 75.11 -1.25
+cmd set Echo _wounds 4
+f 0.955720 -513.24 76.52 845.61 484.422 -9.623 75.04 -1.24
+cmd set Echo _wounds 4
+f 0.955720 -509.11 76.24 849.21 486.689 -9.585 74.97 -1.23
+cmd set Echo _wounds 4
+f 0.955720 -505.14 76.00 852.65 488.940 -9.547 74.90 -1.22
+cmd set Echo _wounds 4
+f 0.955720 -501.33 75.78 855.96 491.174 -9.507 74.83 -1.22
+cmd set Echo _wounds 4
+f 0.955720 -497.70 75.60 859.14 493.390 -9.465 74.75 -1.21
+cmd set Echo _wounds 4
+f 0.955720 -494.25 75.44 862.21 495.589 -9.423 74.67 -1.20
+cmd set Echo _wounds 4
+f 0.955720 -490.97 75.30 865.18 497.769 -9.379 74.59 -1.19
+cmd set Echo _wounds 4
+f 0.955720 -487.86 75.18 868.07 499.930 -9.334 74.51 -1.18
+cmd set Echo _wounds 4
+f 0.955720 -484.93 75.08 870.89 502.072 -9.288 74.43 -1.17
+cmd set Echo _wounds 4
+f 0.955720 -482.15 74.99 873.65 504.194 -9.240 74.34 -1.16
+cmd set Echo _wounds 4
+f 0.955720 -479.50 74.93 876.36 506.295 -9.191 74.25 -1.14
+cmd set Echo _wounds 4
+f 0.955720 -476.98 74.88 879.02 508.376 -9.141 74.16 -1.13
+cmd set Echo _wounds 4
+f 0.955720 -474.56 74.86 881.65 510.436 -9.089 74.07 -1.12
+cmd set Echo _wounds 4
+f 0.955720 -472.21 74.85 884.26 512.475 -9.036 73.98 -1.11
+cmd set Echo _wounds 4
+f 0.955720 -469.90 74.87 886.85 514.491 -8.982 73.88 -1.10
+cmd set Echo _wounds 4
+f 0.955720 -467.60 74.91 889.43 516.486 -8.927 73.78 -1.09
+cmd set Echo _wounds 4
+f 0.955720 -465.29 74.97 892.02 518.457 -8.870 73.68 -1.07
+cmd set Echo _wounds 4
+f 0.955720 -462.94 75.06 894.62 520.406 -8.812 73.57 -1.06
+cmd set Echo _wounds 4
+f 0.955720 -460.53 75.19 897.27 522.332 -8.753 73.47 -1.05
+cmd set Echo _wounds 4
+f 0.955720 -458.02 75.34 899.98 524.233 -8.693 73.36 -1.04
+cmd set Echo _wounds 4
+f 0.955720 -455.41 75.52 902.78 526.111 -8.631 73.25 -1.02
+cmd set Echo _wounds 4
+f 0.955720 -452.69 75.74 905.68 527.965 -8.568 73.14 -1.01
+cmd set Echo _wounds 4
+f 0.955720 -449.85 75.98 908.73 529.794 -8.504 73.03 -1.00
+cmd set Echo _wounds 4
+f 0.955720 -446.90 76.26 911.95 531.598 -8.438 72.91 -0.98
+cmd set Echo _wounds 4
+f 0.955720 -443.84 76.56 915.37 533.377 -8.371 72.80 -0.97
+cmd set Echo _wounds 4
+f 0.955720 -440.71 76.89 919.04 535.131 -8.303 72.68 -0.96
+cmd set Echo _wounds 4
+f 0.955720 -437.52 77.24 922.96 536.858 -8.234 72.56 -0.94
+cmd set Echo _wounds 4
+f 0.955720 -434.31 77.61 927.19 538.560 -8.163 72.43 -0.93
+cmd set Echo _wounds 4
+f 0.955720 -431.12 77.99 931.73 540.236 -8.091 72.31 -0.92
+cmd set Echo _wounds 4
+f 0.955720 -427.99 78.38 936.61 541.886 -8.018 72.18 -0.90
+cmd set Echo _wounds 4
+f 0.955720 -424.99 78.76 941.83 543.509 -7.944 72.06 -0.89
+cmd set Echo _wounds 4
+f 0.955720 -422.14 79.14 947.40 545.106 -7.868 71.93 -0.87
+cmd set Echo _wounds 4
+f 0.955720 -419.51 79.50 953.32 546.675 -7.792 71.79 -0.86
+cmd set Echo _wounds 4
+f 0.955720 -417.13 79.85 959.57 548.218 -7.714 71.66 -0.85
+cmd set Echo _wounds 4
+f 0.955720 -415.05 80.17 966.13 549.733 -7.634 71.53 -0.83
+cmd set Echo _wounds 4
+f 0.955720 -413.30 80.45 972.97 551.222 -7.554 71.39 -0.82
+cmd set Echo _wounds 4
+f 0.955720 -411.92 80.71 980.05 552.683 -7.472 71.25 -0.80
+cmd set Echo _wounds 4
+f 0.955720 -410.91 80.92 987.34 554.116 -7.389 71.11 -0.79
+cmd set Echo _wounds 4
+f 0.955720 -410.30 81.09 994.78 555.522 -7.305 70.97 -0.77
+cmd set Echo _wounds 4
+f 0.955720 -410.08 81.22 1002.33 556.901 -7.220 70.83 -0.76
+cmd set Echo _wounds 4
+f 0.955720 -410.24 81.31 1009.94 558.252 -7.133 70.68 -0.74
+cmd set Echo _wounds 4
+f 0.955720 -410.78 81.35 1017.56 559.576 -7.046 70.54 -0.73
+cmd set Echo _wounds 4
+f 0.955720 -411.68 81.34 1025.15 560.872 -6.957 70.39 -0.71
+cmd set Echo _wounds 4
+f 0.955720 -412.90 81.30 1032.65 562.140 -6.867 70.24 -0.70
+cmd set Echo _wounds 4
+f 0.955720 -414.42 81.22 1040.04 563.381 -6.775 70.09 -0.68
+cmd set Echo _wounds 4
+f 0.955720 -416.22 81.10 1047.27 564.594 -6.683 69.94 -0.67
+cmd set Echo _wounds 4
+f 0.955720 -418.24 80.94 1054.33 565.780 -6.589 69.79 -0.66
+cmd set Echo _wounds 4
+f 0.955720 -420.47 80.76 1061.19 566.939 -6.495 69.63 -0.64
+cmd set Echo _wounds 4
+f 0.955720 -422.87 80.54 1067.84 568.071 -6.399 69.47 -0.63
+cmd set Echo _wounds 4
+f 0.955720 -425.42 80.31 1074.27 569.175 -6.302 69.32 -0.61
+cmd set Echo _wounds 4
+f 0.955720 -428.08 80.05 1080.49 570.253 -6.203 69.16 -0.60
+cmd set Echo _wounds 4
+f 0.955720 -430.84 79.77 1086.50 571.304 -6.104 69.00 -0.58
+cmd set Echo _wounds 4
+f 0.955720 -433.67 79.48 1092.32 572.329 -6.004 68.84 -0.57
+cmd set Echo _wounds 4
+f 0.955720 -436.56 79.17 1097.97 573.327 -5.902 68.68 -0.56
+cmd set Echo _wounds 4
+f 0.955720 -439.50 78.85 1103.46 574.299 -5.799 68.51 -0.54
+cmd set Echo _wounds 4
+f 0.955720 -442.48 78.52 1108.82 575.246 -5.696 68.35 -0.53
+cmd set Echo _wounds 4
+f 0.955720 -445.49 78.19 1114.07 576.166 -5.591 68.18 -0.51
+cmd set Echo _wounds 4
+f 0.955720 -448.52 77.84 1119.23 577.062 -5.485 68.02 -0.50
+cmd set Echo _wounds 4
+f 0.955720 -451.58 77.50 1124.33 577.933 -5.378 67.85 -0.49
+cmd set Echo _wounds 4
+f 0.955720 -454.66 77.14 1129.39 578.779 -5.270 67.68 -0.48
+cmd set Echo _wounds 4
+f 0.955720 -457.75 76.78 1134.42 579.601 -5.161 67.51 -0.46
+cmd set Echo _wounds 4
+f 0.955720 -460.85 76.42 1139.42 580.399 -5.051 67.34 -0.45
+cmd set Echo _wounds 4
+f 0.955720 -463.96 76.06 1144.41 581.174 -4.939 67.17 -0.44
+cmd set Echo _wounds 4
+f 0.955720 -467.06 75.69 1149.37 581.925 -4.827 66.99 -0.43
+cmd set Echo _wounds 4
+f 0.955720 -470.15 75.32 1154.31 582.654 -4.714 66.82 -0.41
+cmd set Echo _wounds 4
+f 0.955720 -473.23 74.95 1159.21 583.362 -4.600 66.65 -0.40
+cmd set Echo _wounds 4
+f 0.955720 -476.28 74.57 1164.06 584.047 -4.485 66.47 -0.39
+cmd set Echo _wounds 4
+f 0.955720 -479.29 74.20 1168.84 584.712 -4.369 66.30 -0.38
+cmd set Echo _wounds 4
+f 0.955720 -482.25 73.82 1173.52 585.356 -4.251 66.12 -0.37
+cmd set Echo _wounds 4
+f 0.955720 -485.14 73.44 1178.09 585.980 -4.133 65.94 -0.36
+cmd set Echo _wounds 4
+f 0.955720 -487.97 73.06 1182.51 586.585 -4.014 65.76 -0.35
+cmd set Echo _wounds 4
+f 0.955720 -490.71 72.67 1186.76 587.171 -3.895 65.58 -0.33
+cmd set Echo _wounds 4
+f 0.955720 -493.36 72.29 1190.82 587.739 -3.774 65.40 -0.32
+cmd set Echo _wounds 4
+f 0.955720 -495.91 71.91 1194.66 588.290 -3.652 65.23 -0.31
+cmd set Echo _wounds 4
+f 0.955720 -498.34 71.52 1198.27 588.824 -3.529 65.04 -0.30
+cmd set Echo _wounds 4
+f 0.955720 -500.67 71.13 1201.64 589.342 -3.406 64.86 -0.29
+cmd set Echo _wounds 4
+f 0.955720 -502.88 70.74 1204.75 589.845 -3.282 64.68 -0.28
+cmd set Echo _wounds 4
+f 0.955720 -504.98 70.35 1207.59 590.334 -3.157 64.50 -0.27
+cmd set Echo _wounds 4
+f 0.955720 -506.96 69.96 1210.17 590.809 -3.031 64.32 -0.26
+cmd set Echo _wounds 4
+f 0.955720 -508.82 69.57 1212.50 591.271 -2.904 64.13 -0.25
+cmd set Echo _wounds 4
+f 0.955720 -510.59 69.18 1214.57 591.722 -2.777 63.95 -0.24
+cmd set Echo _wounds 4
+f 0.955720 -512.25 68.79 1216.41 592.161 -2.648 63.77 -0.23
+cmd set Echo _wounds 4
+f 0.955720 -513.83 68.39 1218.03 592.589 -2.520 63.58 -0.22
+cmd set Echo _wounds 4
+f 0.955720 -515.32 68.00 1219.46 593.008 -2.391 63.40 -0.21
+cmd set Echo _wounds 4
+f 0.955720 -516.73 67.61 1220.70 593.415 -2.262 63.22 -0.20
+cmd set Echo _wounds 4
+f 0.955720 -518.07 67.23 1221.77 593.810 -2.135 63.03 -0.19
+cmd set Echo _wounds 4
+f 0.955720 -519.32 66.85 1222.70 594.188 -2.010 62.85 -0.17
+cmd set Echo _wounds 4
+f 0.955720 -520.48 66.49 1223.49 594.544 -1.891 62.66 -0.16
+cmd set Echo _wounds 4
+f 0.955720 -521.52 66.16 1224.15 594.871 -1.780 62.48 -0.15
+cmd set Echo _wounds 4
+f 0.955720 -522.44 65.87 1224.70 595.160 -1.681 62.29 -0.14
+cmd set Echo _wounds 4
+f 0.800000 -523.20 65.62 1225.13 595.404 -1.597 62.14 -0.13
+cmd set Echo _wounds 4
+f 0.500000 -523.81 65.42 1225.45 595.600 -1.529 62.04 -0.12
+cmd set Echo _wounds 4
+f 0.200000 -524.27 65.26 1225.68 595.747 -1.478 62.00 -0.11
+cmd set Echo _wounds 4
+f 0.000000 -524.59 65.16 1225.84 595.850 -1.441 62.00 -0.10
+cmd set Echo _wounds 4
+f 0.000000 -524.80 65.09 1225.93 595.917 -1.418 62.00 -0.09
+cmd set Echo _wounds 4
+f 0.000000 -524.93 65.04 1225.98 595.958 -1.404 62.00 -0.08
+cmd set Echo _wounds 4
+f 0.000000 -525.01 65.02 1226.00 595.980 -1.396 62.00 -0.07
+cmd set Echo _wounds 4
+f 0.000000 -525.05 65.01 1226.00 595.991 -1.392 62.00 -0.07
+cmd set Echo _wounds 4
+f 0.000000 -525.08 65.00 1225.98 595.997 -1.390 61.99 -0.06
+cmd set Echo _wounds 4
+f 0.000000 -525.11 65.00 1225.96 595.999 -1.389 61.99 -0.05
+cmd set Echo _wounds 4
+f 0.000000 -525.13 65.00 1225.93 596.000 -1.389 61.99 -0.04
+cmd set Echo _wounds 4
+f 0.000000 -525.16 64.99 1225.89 596.000 -1.389 61.98 -0.04
+cmd set Echo _wounds 4
+f 0.000000 -525.19 64.99 1225.84 596.000 -1.389 61.98 -0.03
+cmd set Echo _wounds 4
+f 0.000000 -525.23 64.99 1225.79 596.000 -1.389 61.97 -0.03
+cmd set Echo _wounds 4
+f 0.000000 -525.27 64.99 1225.72 596.000 -1.389 61.96 -0.02
+cmd set Echo _wounds 4
+f 0.000000 -525.32 64.99 1225.65 596.000 -1.389 61.95 -0.02
+cmd set Echo _wounds 4
+f 0.000000 -525.37 64.99 1225.57 596.000 -1.389 61.94 -0.02
+cmd set Echo _wounds 4
+f 0.000000 -525.43 64.98 1225.48 596.000 -1.389 61.93 -0.01
+cmd set Echo _wounds 4
+f 0.000000 -525.50 64.98 1225.39 596.000 -1.389 61.92 -0.01
+cmd set Echo _wounds 4
+f 0.000000 -525.57 64.98 1225.28 596.000 -1.389 61.90 -0.01
+cmd set Echo _wounds 4
+f 0.000000 -525.65 64.97 1225.16 596.000 -1.389 61.89 -0.01
+cmd set Echo _wounds 4
+f 0.000000 -525.74 64.97 1225.03 596.000 -1.389 61.87 -0.01
+cmd set Echo _wounds 4
+f 0.000000 -525.83 64.97 1224.89 596.000 -1.389 61.85 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -525.93 64.96 1224.74 596.000 -1.389 61.83 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -526.04 64.96 1224.59 596.000 -1.389 61.81 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -526.15 64.95 1224.42 596.000 -1.389 61.79 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -526.28 64.95 1224.24 596.000 -1.389 61.76 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -526.41 64.94 1224.04 596.000 -1.389 61.74 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -526.54 64.94 1223.84 596.000 -1.389 61.71 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -526.68 64.93 1223.63 596.000 -1.389 61.68 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -526.83 64.92 1223.41 596.000 -1.389 61.65 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -526.99 64.92 1223.18 596.000 -1.389 61.62 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -527.15 64.91 1222.94 596.000 -1.389 61.59 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -527.32 64.90 1222.68 596.000 -1.389 61.56 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -527.50 64.89 1222.42 596.000 -1.389 61.52 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -527.68 64.89 1222.15 596.000 -1.389 61.48 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -527.87 64.88 1221.87 596.000 -1.389 61.45 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -528.06 64.87 1221.58 596.000 -1.389 61.41 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -528.26 64.86 1221.29 596.000 -1.389 61.37 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -528.47 64.85 1220.98 596.000 -1.389 61.33 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -528.68 64.84 1220.67 596.000 -1.389 61.29 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -528.90 64.83 1220.35 596.000 -1.389 61.24 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -529.12 64.82 1220.02 596.000 -1.389 61.20 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -529.35 64.81 1219.69 596.000 -1.389 61.15 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -529.58 64.80 1219.34 596.000 -1.389 61.11 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -529.81 64.79 1219.00 596.000 -1.389 61.06 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -530.05 64.78 1218.64 596.000 -1.389 61.01 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -530.29 64.77 1218.29 596.000 -1.389 60.97 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -530.53 64.76 1217.92 596.000 -1.389 60.92 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -530.78 64.75 1217.55 596.000 -1.389 60.87 -0.00
+cmd set Echo _wounds 4
+f 0.000000 -531.03 64.74 1217.18 596.000 -1.389 60.82 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -531.29 64.73 1216.81 596.000 -1.389 60.77 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -531.54 64.72 1216.43 596.000 -1.389 60.72 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -531.80 64.71 1216.05 596.000 -1.389 60.67 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -532.06 64.70 1215.67 596.000 -1.389 60.62 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -532.31 64.68 1215.28 596.000 -1.389 60.56 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -532.57 64.67 1214.90 596.000 -1.389 60.51 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -532.83 64.66 1214.51 596.000 -1.389 60.46 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -533.09 64.65 1214.13 596.000 -1.389 60.41 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -533.35 64.64 1213.74 596.000 -1.389 60.36 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -533.61 64.63 1213.36 596.000 -1.389 60.31 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -533.87 64.62 1212.98 596.000 -1.389 60.25 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -534.13 64.61 1212.59 596.000 -1.389 60.20 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -534.38 64.60 1212.22 596.000 -1.389 60.15 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -534.64 64.58 1211.84 596.000 -1.389 60.10 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -534.89 64.57 1211.47 596.000 -1.389 60.05 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -535.14 64.56 1211.10 596.000 -1.389 60.00 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -535.38 64.55 1210.73 596.000 -1.389 59.95 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -535.63 64.54 1210.37 596.000 -1.389 59.91 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -535.87 64.53 1210.02 596.000 -1.389 59.86 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -536.10 64.52 1209.67 596.000 -1.389 59.81 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -536.33 64.51 1209.32 596.000 -1.389 59.76 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -536.56 64.50 1208.99 596.000 -1.389 59.72 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -536.79 64.49 1208.65 596.000 -1.389 59.67 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -537.00 64.48 1208.33 596.000 -1.389 59.63 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -537.22 64.47 1208.01 596.000 -1.389 59.59 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -537.43 64.46 1207.71 596.000 -1.389 59.55 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -537.63 64.45 1207.41 596.000 -1.389 59.51 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -537.83 64.45 1207.11 596.000 -1.389 59.47 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -538.02 64.44 1206.83 596.000 -1.389 59.43 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -538.20 64.43 1206.56 596.000 -1.389 59.39 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -538.38 64.42 1206.29 596.000 -1.389 59.36 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -538.55 64.41 1206.04 596.000 -1.389 59.32 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -538.72 64.41 1205.79 596.000 -1.389 59.29 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -538.88 64.40 1205.55 596.000 -1.389 59.26 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -539.03 64.39 1205.33 596.000 -1.389 59.23 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -539.17 64.39 1205.11 596.000 -1.389 59.20 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -539.31 64.38 1204.91 596.000 -1.389 59.17 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -539.44 64.38 1204.71 596.000 -1.389 59.15 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -539.57 64.37 1204.53 596.000 -1.389 59.12 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -539.69 64.37 1204.35 596.000 -1.389 59.10 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -539.80 64.36 1204.19 596.000 -1.389 59.08 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -539.90 64.36 1204.04 596.000 -1.389 59.06 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.00 64.35 1203.90 596.000 -1.389 59.04 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.09 64.35 1203.76 596.000 -1.389 59.02 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.17 64.34 1203.64 596.000 -1.389 59.00 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.24 64.34 1203.53 596.000 -1.389 58.99 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.31 64.34 1203.43 596.000 -1.389 58.98 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.37 64.34 1203.33 596.000 -1.389 58.96 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.43 64.33 1203.25 596.000 -1.389 58.95 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.48 64.33 1203.18 596.000 -1.389 58.94 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.53 64.33 1203.11 596.000 -1.389 58.94 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.56 64.33 1203.05 596.000 -1.389 58.93 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.60 64.33 1203.00 596.000 -1.389 58.92 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.63 64.32 1202.96 596.000 -1.389 58.92 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.65 64.32 1202.92 596.000 -1.389 58.91 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.67 64.32 1202.90 596.000 -1.389 58.91 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.69 64.32 1202.87 596.000 -1.389 58.91 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.70 64.32 1202.85 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.71 64.32 1202.84 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.72 64.32 1202.83 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.72 64.32 1202.82 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.72 64.32 1202.82 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.81 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.82 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.82 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.73 64.32 1202.84 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.74 64.32 1202.86 596.000 -1.389 58.90 -0.00
+cmd set Echo _wounds 4
+cmd set Drift _wounds 4
+f 0.000000 -540.74 64.32 1202.90 596.000 -1.389 58.90 -0.00
