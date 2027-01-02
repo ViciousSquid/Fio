@@ -102,6 +102,16 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/fio-app.exe" "$out/Fio.exe"
           foreach ($item in $env:FIO_DATA.Split(' ')) { Copy-Item -Recurse $item "$out/$item" }
+          # Microsoft's newer shader compiler, for PCs that draw with Direct3D
+          # 12: the one in Windows fails on Fio's shaders. wgpu takes it when
+          # it is beside the program.
+          $dxc = '1.8.2505.32'
+          $got = Join-Path $env:RUNNER_TEMP 'dxc'
+          curl.exe -sSfL --retry 3 -o "$got.zip" "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.dxc/$dxc/microsoft.direct3d.dxc.$dxc.nupkg"
+          if ((Get-FileHash "$got.zip").Hash -ne 'C6E82B70C14552F1DD58E4A79C93EEAB1567EEB0A9EE63A51564C410429BCE3E') { throw 'Another shader compiler than was asked for' }
+          Expand-Archive "$got.zip" $got
+          Copy-Item "$got/build/native/bin/${{ matrix.arch }}/dxcompiler.dll" $out
+          Get-Content "$got/LICENSE-MS.txt", "$got/LICENSE-LLVM.txt" | Set-Content "$out/LICENSE-dxcompiler.txt"
           Compress-Archive -Path $out -DestinationPath "dist/$name.zip"
           "PACKAGE=$name" | Out-File -Append $env:GITHUB_ENV
 
@@ -131,32 +141,46 @@ jobs:
           # It needs nothing of Microsoft's that a new PC has not got.
           $needs = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$test/Fio/Fio.exe"))
           if ($needs -match 'VCRUNTIME140.dll') { throw 'Fio.exe needs the Visual C++ runtime' }
-          # And with its window, as people start it: the launcher, the editor,
-          # a game. Each is still there, and answers, after a while.
+          # And with its window, as people start it, one after another: the
+          # launcher, the editor, two games. Each is still there after a
+          # while, and nothing went wrong in it.
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $seen = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/fio-seen"
           $ways = [ordered]@{
             launcher = @()
             editor = '--map', 'maps/CTF_Hexagon.json'
             play = '--map', 'maps/DM_Retro.json', '--play'
             game = , 'packages/Multiplayer.fiopak'
           }
-          $open = foreach ($way in $ways.Keys) {
+          $bad = @()
+          foreach ($way in $ways.Keys) {
             $a = @{ FilePath = "$test/Fio/Fio.exe"; WorkingDirectory = "$test/Fio"; PassThru = $true
-              RedirectStandardError = "$env:RUNNER_TEMP/$way-err.txt"; RedirectStandardOutput = "$env:RUNNER_TEMP/$way-out.txt" }
+              RedirectStandardError = "$seen/$way-err.txt"; RedirectStandardOutput = "$seen/$way-out.txt" }
             if ($ways[$way]) { $a.ArgumentList = $ways[$way] }
             $p = Start-Process @a; $null = $p.Handle
-            [pscustomobject]@{ way = $way; p = $p }
+            $null = $p.WaitForExit($(if ($way -eq 'launcher') { 10000 } else { 60000 }))
+            $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+            [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+            $picture.Save("$seen/$way.png")
+            $logs = Get-ChildItem "$env:APPDATA/Fio" -Filter 'fio_*.log' -ErrorAction Ignore
+            $closed = $p.HasExited
+            if ($closed) { "${way}: closed by itself, 0x{0:X8}" -f $p.ExitCode } else { "${way}: open"; Stop-Process $p; $p.WaitForExit() }
+            if ($closed -or $logs) {
+              $bad += $way
+              Get-Content "$seen/$way-err.txt" -Tail 20
+              $logs | Get-Content -Head 60
+              $logs | Remove-Item
+            }
           }
-          Start-Sleep 60
-          $bad = @()
-          foreach ($o in $open) {
-            if ($o.p.HasExited) {
-              $bad += $o.way
-              "$($o.way): closed by itself, 0x{0:X8}" -f $o.p.ExitCode
-              Get-Content "$env:RUNNER_TEMP/$($o.way)-err.txt" -Tail 20
-            } else { "$($o.way): open"; Stop-Process $o.p }
-          }
-          Get-Content "$env:APPDATA/Fio/fio_*.log" -ErrorAction Ignore
-          if ($bad) { throw "Fio.exe closed by itself: $bad" }
+          if ($bad) { throw "Fio.exe went wrong: $bad" }
+
+      - name: What the window check saw
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fio-windows-${{ matrix.arch }}-seen
+          path: ${{ runner.temp }}/fio-seen
 
       - uses: actions/upload-artifact@v7
         with:
