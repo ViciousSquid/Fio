@@ -1,18 +1,26 @@
-# Drafts and scenes of the trailers, a few side by side, with no window. It goes again when they are made.
-export RAYON_NUM_THREADS=3
-export OUTDIR=$1 J=$PWD/.github/draw/job CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 HOME="$RUNNER_TEMP/home" FIO_NO_AUDIO=1
-k=$RUNNER_WORKSPACE/rust/film-$(shasum "$J/code.tgz" | cut -c1-12); export APP=$k/fio-app
-if [ ! -x "$APP" ]; then
-  tar -xzmf "$J/code.tgz" && taskpolicy -c utility cargo build --release -j 6 -p fio-app > "$OUTDIR/build.txt" 2>&1 || { grep -E "^error" -A12 "$OUTDIR/build.txt" | head -80; exit 1; }
-  rm -rf "$RUNNER_WORKSPACE"/rust/film-*; mkdir -p "$k"; cp "$CARGO_TARGET_DIR/release/fio-app" "$APP"
+# Pictures: every line of cams.txt is `map name x,y,z,yaw,pitch`; the maps and what they need are in way.tar.xz. A film of each map that has a path_MAP.txt. Then speed.
+if [ -f .github/draw/job/job.sh ]; then exec bash .github/draw/job/job.sh "$1"; fi      # (another job than pictures)
+out=$1; export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+export HOME="$RUNNER_TEMP/home"
+cargo build --release -p fio-app > "$out/build_app.txt" 2>&1 || { grep -E "^error" -A12 "$out/build_app.txt" | head -80; exit 1; }
+app="$CARGO_TARGET_DIR/release/fio-app"
+tar -xJf .github/draw/way.tar.xz
+export FIO_NO_AUDIO=1
+maps=$(cut -d' ' -f1 .github/draw/cams.txt | sort -u)
+for m in $maps; do
+a=(); while read -r map name at; do [ "$map" = "$m" ] && a+=(--shot "$at=$out/$name.png"); done < .github/draw/cams.txt
+"$app" --no-window --play --map "maps/$m.json" --renderer Advanced --view-size 1920x1080 --frames 40 "${a[@]}" < /dev/null >> "$out/log.txt" 2>&1
+[ -f ".github/draw/path_$m.txt" ] || continue
+o="$out/film_$m"; mkdir -p "$o"; a=(); i=1000; while read -r at; do i=$((i+1)); a+=(--shot "$at=$o/f$i.png"); done < ".github/draw/path_$m.txt"
+"$app" --no-window --play --map "maps/$m.json" --seed 1234 --renderer Advanced --quality high --view-size 1280x720 --frames 3 "${a[@]}" < /dev/null >> "$out/log.txt" 2>&1
+sips -s format jpeg -s formatOptions 84 "$o"/*.png --out "$o" > /dev/null; rm -f "$o"/*.png; done
+# no film, no speed: pictures only
+if ls .github/draw/path_*.txt > /dev/null 2>&1; then
+now() { python3 -c 'import time;print(time.time())'; }
+for q in medium high; do for c in above=-453,478,-20,-33,-60 floor=0,6,-64,169,20 green=578,406,-257,175,-23; do for m in $maps; do
+a=$(now); "$app" --no-window --map maps/$m.json --play --seed 1234 --quality $q --view-size 1920x1080 --frames 60 --shot "${c#*=}=$out/t.png" < /dev/null > /dev/null 2>&1
+b=$(now); "$app" --no-window --map maps/$m.json --play --seed 1234 --quality $q --view-size 1920x1080 --frames 460 --shot "${c#*=}=$out/t.png" < /dev/null > /dev/null 2>&1; e=$(now)
+python3 -c "print('$q ${c%%=*} $m  %.2f ms a frame'%((($e-$b)-($b-$a))/400*1000))" >> "$out/play.txt"; done; done; done
+rm -f "$out/t.png"
 fi
-for v in $(cat "$J"/r/*/args | grep -oE '^FIO_FLY_[A-Z]+' | sort -u); do grep -aq "$v" "$APP" || { echo "the program does not know $v"; rm -rf "$k"; exit 1; }; done
-cp "$J/settings.ini" settings.ini    # all blood, no FPS mark, as in our own films
-swiftc -O "$J/encode.swift" -o "$RUNNER_TEMP/encode" && python3 "$J/maps.py" || exit 1
-echo "ready after $SECONDS s"; df -h . | tail -1
-load() { echo "$(date -u +%T) $1 $(sysctl -n vm.swapusage | tr -s ' ') | $(top -l 2 -n 0 -s 1 | grep -E '^(CPU usage|PhysMem)' | tail -2 | tr '\n' ' ')"; }
-load before; ( while sleep 25; do load during; done ) & watch=$!
-side=2; grep -q 3840x2160 "$J"/r/*/args && side=1
-ls -d "$J"/r/*/ | sed 's,/$,,' | xargs -P $side -n 1 taskpolicy -c utility bash "$J/one.sh"    # two at a time (4K: one) of four threads each, after the apps of whoever uses the Mac: two cores stay free
-kill $watch; sleep 5; load after
-rm -f "$OUTDIR"/*.sb-* "$RUNNER_TEMP/encode"; ls -la "$OUTDIR"
+sips -s format jpeg -s formatOptions 92 "$out"/*.png --out "$out" > /dev/null; rm -f "$out"/*.png
