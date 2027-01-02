@@ -104,17 +104,18 @@ pub const GUI_INPUTS: [(&str, &str, bool); 24] = [
     ("AddListItem", "Add a row to the end of a list (param: \"list,text\")", true),
     ("ClearList", "Remove every row of a list (param: list name)", true),
     ("SetGuiCharacter", "Have a button show a character (param: \"button,character\", such as \"Left,Marine, #c62828\"; none: a plain button)", true),
-    ("ChooseCharacter", "Mark a button as the chosen one of its group, or a button's character as that of its page (param: button name)", true),
+    ("ChooseCharacter", "Mark a button as the chosen one of its group, or a button's character as that of its page (param: button name; with a minus before it, none of them is chosen)", true),
     ("MoveElement", "Put an element elsewhere on the GUI, and make it another size (param: \"element,x,y\" or \"element,x,y,width,height\")", true),
     ("HighlightElement", "Show an element's text in another colour, which fades back when 2 seconds go by without another (param: \"element,#rrggbb\")", true),
 ];
 
 /// `GUI_COMMON_OUTPUTS`.
-pub const GUI_COMMON_OUTPUTS: [(&str, &str); 4] = [
+pub const GUI_COMMON_OUTPUTS: [(&str, &str); 5] = [
     ("OnGuiFocus", "Fired when the player starts aiming at the GUI"),
     ("OnGuiBlur", "Fired when the player stops aiming at the GUI"),
     ("OnGuiPage", "Fired when the GUI shows another page (value: its name)"),
     ("OnGuiPress", "Fired when any button is pressed or list row chosen, by the player or PressElement (value: the element's name)"),
+    ("OnGuiScroll", "Fired when the mouse wheel is turned over a GUI on the screen that takes the pointer (value: how many notches down, less than 0 for up)"),
 ];
 
 /// An element hit: `(index, row)`, row -1 for a button or a list's frame.
@@ -748,8 +749,8 @@ pub fn highlight_of(e: &Map) -> Option<([u8; 3], i64)> {
 }
 
 /// Element `index` is the chosen one of its group, or of the characters on
-/// its page. Whether that is news.
-fn choose_character(layout: &mut Map, index: usize) -> bool {
+/// its page; not `on`: none of those is. Whether that is news.
+fn choose_character(layout: &mut Map, index: usize, on: bool) -> bool {
     let of = |v: &Value| {
         let e = v.as_object().filter(|e| kind_of(e) == "button")?;
         let group = text_of(e.get(GROUP)).trim().to_lowercase();
@@ -770,8 +771,9 @@ fn choose_character(layout: &mut Map, index: usize) -> bool {
             continue;
         }
         if let Value::Object(e) = v {
-            if flag(e, CHOSEN, false) != (i == index) {
-                e.insert(CHOSEN, Value::Bool(i == index));
+            let chosen = on && i == index;
+            if flag(e, CHOSEN, false) != chosen {
+                e.insert(CHOSEN, Value::Bool(chosen));
                 news = true;
             }
         }
@@ -1420,7 +1422,7 @@ pub fn press_element(layout: &mut Map, index: usize, row: i64, lookup: &dyn Look
     let goto;
     match kind_of(&element) {
         "button" => {
-            choose_character(layout, index);
+            choose_character(layout, index, true);
             fired.push((button_output(&text_of(element.get("name"))), None));
             fired.extend(keypad_press(layout, &element));
             goto = text_of(element.get("goto"));
@@ -1723,8 +1725,11 @@ pub fn apply_input(layout: &mut Map, input_lower: &str, param: &str) -> bool {
             }
         }
         "choosecharacter" => {
+            let none = || find_element(layout, param.trim().strip_prefix('-')?);
             if let Some(i) = find_element(layout, param) {
-                changed = choose_character(layout, i);
+                changed = choose_character(layout, i, true);
+            } else if let Some(i) = none() {
+                changed = choose_character(layout, i, false);
             }
         }
         "moveelement" => {
@@ -2599,6 +2604,12 @@ mod tests {
         assert_eq!(chosen(&l), [false, true, true, false]);
         assert!(apply_input(&mut l, "choosecharacter", "a"));
         assert_eq!(chosen(&l), [true, false, true, false]);
+        // None of them, by any of them.
+        assert!(apply_input(&mut l, "choosecharacter", "-b"));
+        assert_eq!(chosen(&l), [false, false, true, false]);
+        assert!(!apply_input(&mut l, "choosecharacter", "-b"));
+        assert!(!apply_input(&mut l, "choosecharacter", "-nobody"));
+        assert!(apply_input(&mut l, "choosecharacter", "a"));
         assert!(apply_input(
             &mut l,
             "setguicharacter",

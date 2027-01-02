@@ -459,10 +459,18 @@ fn opacity(layout: &Map) -> u8 {
     (fio_sim::gui_on_screen::opacity_of(layout) * 255.0).round() as u8
 }
 
+/// Arrows that are drawn when the font has none (of Fio's own only the mono
+/// has any), so high and wide to the em.
+const ARROWS: [char; 4] = ['▲', '▼', '◀', '▶'];
+const ARROW: f32 = 0.62;
+
 /// Laid-out glyphs of one line.
 struct Line {
     glyphs: Vec<Glyph>,
     width: f32,
+    /// Those of [`ARROWS`] in it, and where; the em in pixels.
+    arrows: Vec<(char, f32)>,
+    em: f32,
 }
 
 impl Baker {
@@ -575,8 +583,16 @@ impl Baker {
         let mut x = 0.0;
         let mut glyphs = Vec::new();
         let mut prev = None;
+        let mut arrows = Vec::new();
+        let em = scale.y * font.units_per_em().unwrap_or(1000.0) / font.height_unscaled();
         for ch in text.chars() {
             let id = sf.glyph_id(ch);
+            if id.0 == 0 && ARROWS.contains(&ch) {
+                arrows.push((ch, x));
+                x += em * ARROW;
+                prev = None;
+                continue;
+            }
             if let Some(p) = prev {
                 x += sf.kern(p, id);
             }
@@ -584,7 +600,7 @@ impl Baker {
             x += sf.h_advance(id);
             prev = Some(id);
         }
-        Line { glyphs, width: x }
+        Line { glyphs, width: x, arrows, em }
     }
 
     /// The ink box `(left, top, right, bottom)` of a line laid out at
@@ -600,6 +616,10 @@ impl Baker {
                 });
             }
         }
+        for (_, x) in &line.arrows {
+            let r = (*x, -line.em * ARROW, x + line.em * ARROW, 0.0);
+            b = Some(b.map_or(r, |p| (p.0.min(r.0), p.1.min(r.1), p.2.max(r.2), p.3.max(r.3))));
+        }
         b
     }
 
@@ -611,6 +631,18 @@ impl Baker {
                 let r = o.px_bounds();
                 o.draw(|gx, gy, cov| pic.blend(r.min.x as i32 + gx as i32, r.min.y as i32 + gy as i32, c, cov));
             }
+        }
+        for (ch, at) in &line.arrows {
+            let wide = line.em * ARROW;
+            let (x0, y0, x1, y1) = (x + at, baseline - wide, x + at + wide, baseline);
+            let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            let three = match ch {
+                '▲' => [(mx, y0), (x1, y1), (x0, y1)],
+                '▼' => [(x0, y0), (x1, y0), (mx, y1)],
+                '◀' => [(x0, my), (x1, y0), (x1, y1)],
+                _ => [(x0, y0), (x1, my), (x0, y1)],
+            };
+            pic.fill_poly(&three, c);
         }
     }
 
@@ -1573,6 +1605,28 @@ mod tests {
 
     /// Each way it fills, its parts, and its colour when low; any size, and
     /// any nonsense, draws.
+    /// None of Fio's fonts for GUIs has these: they are drawn all the same,
+    /// each its own way round.
+    #[test]
+    fn arrows_are_drawn_though_no_font_has_them() {
+        let mut b = Baker::new(&fio_sim::assets::default_project_root());
+        for font in ["VT323", "Fio UI"] {
+            let mut ink = |ch: char| {
+                let l = layout(&format!(
+                    r##"{{"size":[100,100],"elements":[{{"type":"button","name":"B","rect":[0,0,100,100],"text":"{ch}","size":60,"font":"{font}","colour":[255,255,255],"fill":[0,0,0],"border":[0,0,0]}}]}}"##
+                ));
+                let p = b.bake(&l, &gui::resolve(&l, &gui::NoLookup));
+                let lit = |x0: u32, y0: u32| (0..50).flat_map(|x| (0..50).map(move |y| (x0 + x, y0 + y))).filter(|(x, y)| at(&p, *x, *y)[0] > 128).count();
+                [lit(0, 0) + lit(50, 0), lit(0, 50) + lit(50, 50), lit(0, 0) + lit(0, 50), lit(50, 0) + lit(50, 50)]
+            };
+            let [up, down, left, right] = ['▲', '▼', '◀', '▶'].map(&mut ink);
+            assert!(up[1] > 2 * up[0] && up[0] > 50, "{font}: {up:?}");
+            assert!(down[0] > 2 * down[1] && down[1] > 50, "{font}: {down:?}");
+            assert!(left[3] > 2 * left[2] && left[2] > 50, "{font}: {left:?}");
+            assert!(right[2] > 2 * right[3] && right[3] > 50, "{font}: {right:?}");
+        }
+    }
+
     #[test]
     fn a_bar_is_as_long_as_its_value() {
         let root = fio_sim::assets::default_project_root();

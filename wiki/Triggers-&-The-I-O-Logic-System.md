@@ -346,6 +346,7 @@ A type's I/O is the same for every entity of that type. A brush with a [GUI face
 | `OnGuiBlur` | The player stops aiming at the GUI |
 | `OnGuiPage` | The GUI shows another page (payload: its name) |
 | `OnGuiPress` | Any button is pressed or row chosen (payload: the element's name) |
+| `OnGuiScroll` | The mouse wheel is turned over a GUI on the screen that takes the pointer (payload: how many notches down, less than 0 for up) |
 | `OnUnlocked` / `OnLockedUse` | *New in 4.0*, on a GUI that needs a key: the player opens it with the key / uses it without |
 | one `On<Name>` per button | That button is pressed |
 | one `On<Name>Select` per list | A row of that list is chosen (payload: the row's text) |

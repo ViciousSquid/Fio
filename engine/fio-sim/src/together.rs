@@ -25,7 +25,7 @@ use crate::together_bodies::{Told, Turns, MOST_BODIES};
 /// Which way of writing a match's packets this is: one more whenever anything
 /// in a [`Frame`] or a packet is written otherwise. Two builds of one version
 /// of Fio that differ in it do not play together, and are told so.
-pub const WRITTEN: u32 = 2;
+pub const WRITTEN: u32 = 3;
 /// Ticks from one comparison to the next.
 pub const COMPARED_EVERY: u64 = 60;
 /// Frames a machine keeps waiting to be run, at most: over a minute of them.
@@ -52,6 +52,8 @@ pub struct SeatInput {
     pub held: bool,
     /// Arrow keys for a GUI, right and down.
     pub arrows: Vec<(i8, i8)>,
+    /// Notches of the mouse wheel over a GUI, down.
+    pub wheel: i8,
     /// A Zoom screen is left; a GUI is hidden, or the game's menu shown.
     pub leave: bool,
     pub close: bool,
@@ -134,7 +136,8 @@ const CLOSES: u16 = 1 << 10;
 const OPENS: u16 = 1 << 11;
 const VIEW: u16 = 1 << 12;
 const CLICK: u16 = 1 << 13;
-const KNOWN: u16 = (1 << 14) - 1;
+const WHEEL: u16 = 1 << 14;
+const KNOWN: u16 = (1 << 15) - 1;
 
 fn step(v: f64) -> i8 {
     (v.clamp(-1.0, 1.0) * STEPS).round() as i8
@@ -168,6 +171,7 @@ impl SeatInput {
             (self.open, OPENS),
             (self.view.is_some(), VIEW),
             (self.click, CLICK),
+            (self.wheel != 0, WHEEL),
         ] {
             has |= if is { bit } else { 0 };
         }
@@ -213,6 +217,9 @@ impl SeatInput {
                     .into_iter()
                     .for_each(|v| out.byte(v.signum() as u8));
             }
+        }
+        if has & WHEEL != 0 {
+            out.byte(self.wheel as u8);
         }
         if let Some(v) = &self.view {
             [v.aspect, v.fov_y, v.height_px]
@@ -272,6 +279,9 @@ impl SeatInput {
                 s.arrows.push((way()?, way()?));
             }
         }
+        if has & WHEEL != 0 {
+            s.wheel = from.byte()? as i8;
+        }
         if has & VIEW != 0 {
             let [aspect, fov_y, height_px] = [from.f32(100.0)?, from.f32(3.1)?, from.f32(1.0e5)?];
             if aspect < 0.01 || fov_y < 0.01 || height_px < 1.0 {
@@ -325,6 +335,7 @@ impl SeatInput {
             .chain(arrows)
             .take(MOST_SLOTS)
             .collect();
+        self.wheel = was.wheel.saturating_add(self.wheel);
         self.point = self.point.or(was.point);
         self.view = self.view.take().or(was.view);
         self.click |= was.click;
@@ -754,6 +765,7 @@ impl PlaySession {
         for way in seat.arrows {
             self.arrow_in_gui(place, way);
         }
+        self.scroll_in_gui(place, i32::from(seat.wheel));
         if seat.click {
             self.click_of(place);
         }
@@ -796,6 +808,7 @@ mod tests {
             point: Some((0.25, -0.5)),
             held: true,
             arrows: vec![(1, 0), (0, -1)],
+            wheel: -3,
             leave: true,
             close: true,
             open: true,

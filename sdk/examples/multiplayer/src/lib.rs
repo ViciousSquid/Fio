@@ -776,10 +776,9 @@ impl Multiplayer {
             Settings::read(&fio.data_text(settings::RULES).unwrap_or_default());
         let (arenas, more) = settings::arenas(&fio.data_text(settings::ARENAS).unwrap_or_default());
         wrong.extend(more);
-        let mut arenas = arenas;
         let own = fio.data_text(settings::OWN_MAPS).unwrap_or_default();
         let names = fio.data_text(settings::BY_NAME).unwrap_or_default();
-        arenas.extend(settings::own_maps(&own, &names));
+        let arenas = settings::all_maps(arenas, &own, &names);
         self.rules[0] = Rules::default();
         for (n, file) in [rules::BRAIN, rules::RIVAL].into_iter().enumerate() {
             let said = fio.data_text(file).unwrap_or_default();
@@ -803,6 +802,7 @@ impl Multiplayer {
             "OnAttack",
             "OnCollected",
             "OnGuiPress",
+            "OnGuiScroll",
             "OnGuiShown",
             "OnGuiHidden",
             "OnMapChange",
@@ -902,8 +902,9 @@ impl Multiplayer {
         }
         self.told = TEAMS.map(|team| of_team(fio, "logic_state", &team, "knows"));
         self.settings.arena = place.unwrap_or(self.arenas.len());
-        if let Some(only) = place.map(|i| &self.arenas[i]).filter(|a| a.only) {
-            self.settings.mode = only.mode;
+        let here = place.map(|i| &self.arenas[i]);
+        if let Some(here) = here.filter(|a| !a.plays(self.settings.mode)) {
+            self.settings.mode = here.mode;
         }
         self.chosen = self.settings.clone();
         // (One that plays a cutscene or follows a path is no such view.)
@@ -2555,12 +2556,12 @@ impl Multiplayer {
             put("ArenaDown", [x + w + 6, top + half, 54, half - 4]);
         }
         let chosen = open.iter().position(|&i| i == self.chosen.arena);
-        if let Some(n) = chosen
+        let chosen = chosen
             .and_then(|n| n.checked_sub(from))
-            .filter(|n| *n < seen)
-        {
-            fio.input(menu, "ChooseCharacter", &format!("Arena{}", n + 1));
-        }
+            .filter(|n| *n < seen);
+        // (It may be one that the list does not show just now.)
+        let line = chosen.map_or("-Arena1".into(), |n| format!("Arena{}", n + 1));
+        fio.input(menu, "ChooseCharacter", &line);
     }
 
     fn show_menu(&self, fio: &Fio) {
@@ -2838,6 +2839,20 @@ impl Multiplayer {
         }
         if who.is_some() {
             self.show(fio, BOARD, !self.looking.is_empty());
+        }
+    }
+
+    /// The mouse wheel, so many notches down: the open list of arenas goes
+    /// along by as many.
+    fn scrolled(&mut self, fio: &Fio, notches: &str) {
+        let (Some(from), Ok(by)) = (self.listed, notches.parse::<isize>()) else {
+            return;
+        };
+        let last = self.chosen.open(&self.arenas).len().saturating_sub(ARENAS_SHOWN);
+        let to = from.saturating_add_signed(by).min(last);
+        if to != from {
+            self.listed = Some(to);
+            self.show_menu(fio);
         }
     }
 
@@ -4197,6 +4212,7 @@ impl Game for Multiplayer {
                 }
             }
             "OnGuiPress" if source == self.screens[MENU] => self.pressed(fio, value),
+            "OnGuiScroll" if source == self.screens[MENU] => self.scrolled(fio, value),
             "OnMapChange" | "OnBotsChange" | "OnLimitChange" | "OnTimeChange"
                 if source == self.screens[MENU] =>
             {

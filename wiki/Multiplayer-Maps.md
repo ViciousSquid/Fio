@@ -13,9 +13,9 @@ What each map is like to play, and where to run first. How a match works, and wh
 | [**CTF Hexagon**](#ctf-hexagon) | Capture the Flag | 10 | Three routes that meet in a crystal cave |
 | [**CTF Tunnel**](#ctf-tunnel) | Capture the Flag | 7 | A scrum in the cave, and a way round through a portal |
 
-- **Every one can be played in every [mode](https://github.com/ViciousSquid/Fio/wiki/Multiplayer#how-it-begins-and-ends)**, except that the four DM maps have no flags. There, Capture the Flag is played as Team Deathmatch.
+- **Every one can be played in every [mode](https://github.com/ViciousSquid/Fio/wiki/Multiplayer#how-it-begins-and-ends)**, except that the four DM maps have no flags: with flags, the menu has only the CTF maps.
 - **How many players?** The bots are what the menu chooses for you. With friends, take out a bot for each.
-- **DM Space** and **DM Overgrown** are maps, not in the package: open them in the editor and press **Play**, or pick them in the menu's **ARENA** list under your own.
+- **DM Space** and **DM Overgrown** are maps, not in the package: pick them in the menu's **ARENA** list, or open them in the editor and press **Play**.
 - **North** is the top of the editor's Top view.
 - **A flight through each one:** there is a [cutscene](https://github.com/ViciousSquid/Fio/wiki/Cutscenes) for it in `cutscenes/`, such as `DM_Space_showcase.json`.
 
@@ -183,8 +183,8 @@ A tunnel boring machine broke through into a cave, and nobody came back for it. 
 
 ## The two others
 
-- **Crossfire** is small, with a flag at each end and not much between. Good for two or three a side, and for learning Capture the Flag.
-- **CTF Fortress** is for **Flying Capture the Flag** alone. Two nests circle a black hole, and a ring planet turns between them and carries health, ammo and a rocket launcher round with it. Everybody flies: nobody has a floor to stand on.
+- **Crossfire** is small, with a flag at each end and not much between. Good for two or three a side, and for learning Capture the Flag. It is not in the menu: type `map crossfire` in the console during a match.
+- **CTF Fortress** is for the two flying modes alone. Two nests circle a black hole, and a ring planet turns between them and carries health, ammo and a rocket launcher round with it. Everybody flies: nobody has a floor to stand on.
 
 ## Your own
 

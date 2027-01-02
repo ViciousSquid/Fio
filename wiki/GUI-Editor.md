@@ -333,6 +333,7 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `OnGuiBlur` | The player stops aiming at it | — |
 | `OnGuiPage` | The screen shows another page | The page's name |
 | `OnGuiPress` | Any button is pressed or row chosen | The element's name |
+| `OnGuiScroll` | The mouse wheel is turned over a [GUI on the player's screen](#a-gui-on-the-players-screen) that takes the pointer | How many notches down; less than 0 for up |
 | `OnCodeCorrect` / `OnCodeWrong` | The Enter key of a keypad is pressed with the right / a wrong code | What was typed |
 | `OnGuiShown` / `OnGuiHidden` | *New in 4.0.* A [GUI on the player's screen](#a-gui-on-the-players-screen) comes up / goes | — |
 | `OnUnlocked` / `OnLockedUse` | *New in 4.0.* A screen that needs a key is opened / used without the key | — |
@@ -347,7 +348,7 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `SetGuiBackground` | a texture, `maps/<name>`, or empty | The screen's background image. *New in 4.0:* `maps/fortress` is the [picture of that map](#a-picture-of-each-map) |
 | `SelectListItem` | `list,row` | Selects a row, by number from 0 or by its text |
 | `SetGuiCharacter` | `button,character` | *New in 4.0.* Has a button show a character: `Left,Marine, #c62828` |
-| `ChooseCharacter` | `button` | *New in 4.0.* Makes a button the chosen one of its [group](#one-of-a-group), or its character that of its page |
+| `ChooseCharacter` | `button` | *New in 4.0.* Makes a button the chosen one of its [group](#one-of-a-group), or its character that of its page. With a minus before the name, none of them is chosen |
 | `MoveElement` | `element,x,y` or `element,x,y,width,height` | *New in 4.0.* Puts an element elsewhere on the GUI, in GUI pixels |
 | `HighlightElement` | `element,#rrggbb` | *New in 4.0.* Shows an element's text in another colour. It fades back when 2 seconds go by without another: for a value that is being changed |
 | `SetGuiParam` | `name=value` | Sets a parameter |

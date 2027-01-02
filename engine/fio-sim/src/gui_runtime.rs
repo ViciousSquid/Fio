@@ -446,6 +446,8 @@ pub struct GuiHand {
     pub(crate) held: bool,
     /// The arrow keys pressed since the last tick.
     pub(crate) moves: Vec<(i8, i8)>,
+    /// Notches of the mouse wheel since the last tick, down.
+    pub(crate) wheel: i32,
     /// The slider that is dragged.
     pub(crate) sliding: Option<((ObjectRef, String), usize)>,
     pub(crate) close_asked: bool,

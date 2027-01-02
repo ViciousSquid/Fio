@@ -40,6 +40,8 @@ pub(crate) struct PlayGui {
     pub(crate) held: bool,
     /// Arrow keys: right and down.
     arrows: Vec<(i8, i8)>,
+    /// The mouse wheel in notches, down; what is no whole one yet stays.
+    wheel: f32,
     /// As of the last hand-off: the game has its own menu, and it is not up.
     opens: bool,
     /// As of the last hand-off: the use prompt, and whether a Zoom screen
@@ -93,6 +95,22 @@ impl PlayGui {
         self.pointer
     }
 
+    /// The mouse wheel, `notches` up: whether a GUI on the screen has the
+    /// pointer, and so the wheel.
+    pub(crate) fn scroll(&mut self, notches: f32) -> bool {
+        if self.pointer && notches.is_finite() {
+            self.wheel -= notches;
+        }
+        self.pointer
+    }
+
+    /// The whole notches of it since the last tick.
+    fn notches(&mut self) -> i8 {
+        let whole = self.wheel.trunc();
+        self.wheel -= whole;
+        whole as i8
+    }
+
     /// Queue one use action from Play's right mouse button.
     pub(crate) fn use_button(&mut self) {
         self.use_key = true;
@@ -122,6 +140,7 @@ impl PlayGui {
         for way in self.arrows.drain(..) {
             s.arrow_in_gui(0, way);
         }
+        s.scroll_in_gui(0, i32::from(self.notches()));
         if let Some(size) = size {
             s.set_gui_view(0, shape(size, fov_y));
         }
@@ -136,6 +155,7 @@ impl PlayGui {
         does.open = std::mem::take(&mut self.open);
         (does.point, does.held) = (self.at.take(), self.held);
         does.arrows.append(&mut self.arrows);
+        does.wheel = does.wheel.saturating_add(self.notches());
     }
 
     /// Read what the frame draws from the session.

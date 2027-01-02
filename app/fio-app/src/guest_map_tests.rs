@@ -140,24 +140,23 @@ fn bots_play_in_maps_that_were_made_for_something_else() {
 fn a_map_of_ones_own_is_chosen_in_the_menu() {
     let _one = one_package();
     let dir = folder("guest-menu");
-    let own = [("My_hall", "Simple_Map_Test"), ("crossfire", "Glass_Test")];
+    let own = [("DM_My_hall", "Simple_Map_Test"), ("DM_Retro", "Glass_Test")];
     let mut a = game(&dir, &["_SHOWCASE", "Simple_Map_Test"], &own, &[]);
     run(&mut a, 10);
     press(&mut a, "Host");
-    // Six arenas; one's own called as one of them is not among the rest.
+    // Four arenas are played on foot; one's own called as one of them is not
+    // among the rest, and what is called neither DM_ nor CTF_ is in no list.
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("COURTYARD"));
     let all = arenas(&mut a);
-    assert_eq!(all.len(), 9, "{all:?}");
-    choose_arena(&mut a, "SIMPLE MAP TEST");
-    assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("SIMPLE MAP TEST"));
-    choose_arena(&mut a, "MY HALL");
-    assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("MY HALL"));
+    assert_eq!(all, ["DM RETRO", "DM FAN", "CTF TUNNEL", "CTF HEXAGON", "DM MY HALL"]);
+    choose_arena(&mut a, "DM MY HALL");
+    assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("DM MY HALL"));
     press(&mut a, "Next");
     press(&mut a, "Play");
     plays(&mut a, 70);
-    assert_eq!(here(&a), guest("My_hall"));
+    assert_eq!(here(&a), guest("DM_My_hall"));
     assert_eq!(a.ed.path, None, "nothing is saved over it");
-    assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 4);
+    assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 7);
     assert_eq!(set_to(&mut a, "ARENA"), None);
 
     // Saved, gone away from and loaded: it is this one, as it was.
@@ -170,7 +169,7 @@ fn a_map_of_ones_own_is_chosen_in_the_menu() {
     command(&mut a, "map courtyard");
     assert_eq!(here(&a), ("courtyard.json".into(), "courtyard".into()));
     command(&mut a, "load there");
-    assert_eq!(here(&a), guest("My_hall"));
+    assert_eq!(here(&a), guest("DM_My_hall"));
     assert_eq!(everything(&mut a), was);
     run(&mut a, 5 * SECOND);
     assert_eq!(everything(&mut a), on);
@@ -179,17 +178,17 @@ fn a_map_of_ones_own_is_chosen_in_the_menu() {
     // (The app looks each frame which keys are the game's; a load is new.)
     key(&mut a, KeyCode::KeyM, false);
     tap(&mut a, KeyCode::KeyM);
-    assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("MY HALL"));
-    choose_arena(&mut a, "CROSSFIRE");
+    assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("DM MY HALL"));
+    choose_arena(&mut a, "DM FAN");
     press(&mut a, "Next");
     press(&mut a, "Play");
     a.poll_saves(true);
     run(&mut a, 30);
-    assert_eq!(here(&a), ("crossfire.json".into(), "crossfire".into()));
+    assert_eq!(here(&a), ("DM_Fan.json".into(), "DM_Fan".into()));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// The list has the six arenas, each once.
+/// The list has the arenas that are played on foot, each once.
 #[test]
 fn the_list_goes_along_the_arenas_too() {
     let _one = one_package();
@@ -197,9 +196,36 @@ fn the_list_goes_along_the_arenas_too() {
     let mut a = game(&dir, &[], &[], &[]);
     run(&mut a, 10);
     press(&mut a, "Host");
-    assert_eq!(arenas(&mut a).len(), 6);
+    assert_eq!(arenas(&mut a), ["DM RETRO", "DM FAN", "CTF TUNNEL", "CTF HEXAGON"]);
     choose_arena(&mut a, "DM RETRO");
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("DM RETRO"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The mouse wheel goes along a list that is longer than what it shows at
+/// once, no further than to its ends; what is no whole notch yet waits.
+#[test]
+fn the_wheel_goes_along_the_list_of_arenas() {
+    let _one = one_package();
+    let dir = folder("guest-wheel");
+    let own = ["DM_A", "CTF_B", "DM_C", "Hall"].map(|n| (n, "Glass_Test"));
+    let mut a = game(&dir, &[], &own, &[]);
+    run(&mut a, 10);
+    press(&mut a, "Host");
+    choose_arena(&mut a, "DM RETRO");
+    press(&mut a, "ArenaPick");
+    press(&mut a, "ArenaUp");
+    let first = |a: &mut App| crate::example_game_tests::on_screen(a, "Menu", "Arena1Name").unwrap();
+    assert_eq!(first(&mut a), "DM RETRO");
+    a.gui_play.read(a.session.as_ref().unwrap());
+    for (up, name) in [(-0.5, "DM RETRO"), (-0.5, "DM FAN"), (-9.0, "DM FAN"), (1.0, "DM RETRO"), (3.0, "DM RETRO")] {
+        assert!(a.gui_play.scroll(up));
+        a.gui_play.feed(a.session.as_mut().unwrap(), None, 60.0);
+        run(&mut a, 6);
+        assert_eq!(first(&mut a), name, "{up}");
+        // DM Retro is the chosen one only while it is to be seen.
+        assert_eq!(crate::multiplayer_tests::is_chosen(&mut a, "Arena1"), name == "DM RETRO", "{up}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

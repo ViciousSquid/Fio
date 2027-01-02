@@ -1,10 +1,17 @@
-# The arenas in the menu: a map's file name, the mode and the number of bots it
-# is best with, what it is called and, after a colon, a few words on it. With
-# "only" after the mode, it is in the menu in that mode and in no other. Its
-# picture is beside the map, by its name: maps/DM_Fan.jpg.
+# The arenas in the menu, in this order: a map's file name, the mode and the
+# number of bots it is best with, what it is called and, after a colon, a few
+# words on it. The menu has only maps whose names begin with DM_ or CTF_: every
+# one of them in the deathmatches, those with CTF_ alone where there are flags.
+# With "only" after the mode, it is for flyers only (or for those on foot), as
+# that mode is. With "own", it is not in the package but in Fio's maps folder,
+# and is in the menu when it is there. Its picture is beside the map, by its
+# name: maps/DM_Fan.jpg.
 DM_Retro   free    7  DM Retro: An office tower of 1976, two floors
 DM_Fan     free    7  DM Fan: A building site over a pit, a giant fan
+DM_Space   free own 7 DM Space: A bright station over the Earth, RAGE in the middle
+DM_Overgrown free own 7 DM Overgrown: A hunt through yards, halls and ponds
 CTF_Tunnel flags   7  CTF Tunnel: A boring machine broke into a cave
 CTF_Hexagon flags 10  CTF Hexagon: Three routes, most of them through a crystal cave
-crossfire  flags  5  Crossfire: Small, a flag at each end
 CTF_Fortress flying_flags only 7 CTF Fortress: Flyers only, two nests and a turning ring in space
+# (Not in the menu by its name; the console's "map crossfire" goes there.)
+crossfire  flags  5  Crossfire: Small, a flag at each end

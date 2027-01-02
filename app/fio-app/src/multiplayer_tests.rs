@@ -600,6 +600,18 @@ fn picks(a: &mut App, row: &str) -> (Vec<String>, usize) {
     (all, at)
 }
 
+/// Whether the button `name` of the menu is the chosen one of its group.
+pub(crate) fn is_chosen(a: &mut App, name: &str) -> bool {
+    let carrier = named(a, "Menu");
+    let s = a.session.as_mut().unwrap();
+    let guis = s.screen_guis(&a.ed.world, 0);
+    let g = guis.iter().find(|g| g.carrier == carrier).unwrap();
+    let elements = g.layout.get("elements").and_then(|e| e.as_array()).unwrap();
+    let is = |e: &&Value| e.get("name").and_then(|n| n.as_str()) == Some(name);
+    let e = elements.iter().find(is).and_then(|e| e.as_object());
+    e.is_some_and(|e| fio_sim::gui::flag(e, fio_sim::gui::CHOSEN, false))
+}
+
 /// How far along the slider `name` is, if it is shown: 0 to 1.
 fn along(a: &mut App, name: &str) -> Option<f64> {
     let carrier = named(a, "Menu");
@@ -1319,26 +1331,26 @@ fn another_arena_goes_on_with_what_was_chosen() {
     // An arena made for flags is as good for a deathmatch: the mode stays.
     choose_arena(&mut a, "CTF TUNNEL");
     assert_eq!(set_to(&mut a, "MODE").as_deref(), Some("DEATHMATCH"));
-    choose_arena(&mut a, "CROSSFIRE");
+    choose_arena(&mut a, "CTF HEXAGON");
     turn(&mut a, "MODE", "More");
     turn(&mut a, "MODE", "More");
     let shown: Vec<_> = ["ARENA", "MODE", "BOTS"]
         .map(|r| set_to(&mut a, r).unwrap())
         .into();
-    assert_eq!(shown, ["CROSSFIRE", "CAPTURE THE FLAG", "5"]);
+    assert_eq!(shown, ["CTF HEXAGON", "CAPTURE THE FLAG", "10"]);
     turn(&mut a, "BOTS", "Less");
     press(&mut a, "Next");
     press(&mut a, "Play");
     a.poll_saves(true);
     run(&mut a, 30);
     assert!(a.playing(), "{}", a.ui.status);
-    assert_eq!(arena(&a), "crossfire");
+    assert_eq!(arena(&a), "CTF_Hexagon");
     assert_eq!(set_to(&mut a, "MODE"), None);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
         Some("First to 10")
     );
-    assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 4);
+    assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 9);
     assert!(
         state(&mut a).contains("now\tskill hard"),
         "{}",
@@ -1346,9 +1358,11 @@ fn another_arena_goes_on_with_what_was_chosen() {
     );
     // R stays there, and the way back is as good.
     tap(&mut a, KeyCode::KeyR);
-    assert_eq!(arena(&a), "crossfire");
+    assert_eq!(arena(&a), "CTF_Hexagon");
     tap(&mut a, KeyCode::KeyM);
-    choose_arena(&mut a, "COURTYARD");
+    // (With flags there are only the arenas called CTF.)
+    assert_eq!(arenas(&mut a), ["CTF TUNNEL", "CTF HEXAGON"]);
+    choose_arena(&mut a, "CTF TUNNEL");
     press(&mut a, "Next");
     press(&mut a, "Play");
     a.poll_saves(true);
@@ -1358,7 +1372,7 @@ fn another_arena_goes_on_with_what_was_chosen() {
             &*arena(&a),
             rows(&mut a).iter().filter(|r| r.bot && !r.out).count()
         ),
-        ("courtyard", 4)
+        ("CTF_Tunnel", 7)
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -1567,7 +1581,7 @@ fn twelve_bots_are_begun_with_by_a_button() {
 fn every_arena_is_gone_to_from_the_menu() {
     let _one = one_package();
     let dir = folder("multiplayer-goes-on");
-    for name in ["CTF HEXAGON", "CTF TUNNEL", "CTF FORTRESS", "CROSSFIRE", "DM RETRO", "DM FAN"] {
+    for name in ["CTF HEXAGON", "CTF TUNNEL", "CTF FORTRESS", "DM RETRO", "DM FAN"] {
         let mut a = package(&dir, "courtyard", &[]);
         run(&mut a, 5);
         press(&mut a, "Host");
@@ -1604,6 +1618,7 @@ fn everybody_flies_in_the_flying_modes() {
         ("courtyard", "flying", 60, "no", 0.0, 384.0),
         ("crossfire", "flying_flags", 90, "no", 0.0, 384.0),
         ("CTF_Fortress", "flying_flags", 90, "yes", -1150.0, 1150.0),
+        ("CTF_Fortress", "flying", 90, "no", -1150.0, 1150.0),
     ] {
         let rules = [
             ("menu", "no"),
@@ -1658,7 +1673,9 @@ fn everybody_flies_in_the_flying_modes() {
                 highest = highest.max(r.at[1]);
             }
         }
-        assert!(highest > 200.0, "{map}: they keep to the floor: {highest}");
+        // (Without flags nobody has to leave the nests' height, which is -72.)
+        let from = if (map, mode) == ("CTF_Fortress", "flying") { -72.0 } else { 0.0 };
+        assert!(highest - from > 200.0, "{map}: they keep to the floor: {highest}");
         let rows = rows(&mut a);
         assert!(rows.iter().map(|r| r.deaths).sum::<i32>() >= 4, "{rows:?}");
         assert!(taken, "{map}: nobody took anything");
@@ -1727,7 +1744,10 @@ fn every_arena_has_one_haste() {
         .collect();
     assert!(arenas.len() >= 3);
     for arena in arenas {
-        let map = std::fs::read_to_string(of.join(format!("maps/{arena}.json"))).unwrap();
+        // (Some are not the package's, but in Fio's folder of maps.)
+        let maps = [of.clone(), fio_sim::assets::default_project_root()];
+        let mut maps = maps.iter().map(|at| at.join(format!("maps/{arena}.json")));
+        let map = std::fs::read_to_string(maps.find(|m| m.is_file()).unwrap()).unwrap();
         let map = fio_json::parse(&map).unwrap();
         let things = map.get("things").unwrap().as_array().unwrap();
         let name = |t: &&Value| {

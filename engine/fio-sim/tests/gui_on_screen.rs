@@ -423,7 +423,11 @@ fn with_sliders() -> (World, PlaySession) {
             {"type":"button","name":"Easy","rect":[0,100,50,50],"text":"Easy","group":"Skill","chosen":true},
             {"type":"button","name":"Hard","rect":[60,100,50,50],"text":"Hard","group":"Skill"},
             {"type":"button","name":"Other","rect":[120,100,50,50],"text":"Other","group":"Else","chosen":true}]}"#,
-        &wire("OnBotsChange", "Log", "SetGuiText", "said,{value}"),
+        &[
+            wire("OnBotsChange", "Log", "SetGuiText", "said,{value}"),
+            wire("OnGuiScroll", "Log", "SetGuiText", "said,wheel {value}"),
+        ]
+        .join(","),
     );
     let doc = format!(
         r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}},{log},{menu}],
@@ -482,6 +486,24 @@ fn a_slider_is_pressed_dragged_and_moved_by_the_arrow_keys() {
     assert_eq!(text(&w, MENU, "Bots"), "5");
     s.fire_input(&mut w, "Menu", "PressElement", "Bots,7");
     assert_eq!(to(&mut s, &mut w, 100.0, 199.0, false), is("7"));
+}
+
+#[test]
+fn the_wheel_over_a_menu_is_told_in_notches_down() {
+    let (mut w, mut s) = with_sliders();
+    let mut to = |at: (f64, f64), notches: &[i32]| {
+        s.fire_input(&mut w, "Log", "SetGuiText", "said,nothing");
+        s.point_at_gui(0, Some(at), false);
+        s.tick_on(&mut w);
+        notches.iter().for_each(|n| s.scroll_in_gui(0, *n));
+        (0..3).for_each(|_| s.tick_on(&mut w));
+        text(&w, 1, "said")
+    };
+    assert_eq!(to(on_view(100.0, 190.0), &[1, 2]), "wheel 3");
+    assert_eq!(to(on_view(100.0, 190.0), &[-1]), "wheel -1");
+    assert_eq!(to(on_view(100.0, 190.0), &[]), "nothing");
+    // Beside it there is nothing to turn.
+    assert_eq!(to(on_view(260.0, 190.0), &[1]), "nothing");
 }
 
 #[test]

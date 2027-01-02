@@ -29,7 +29,7 @@ Fio's first official extension: five kinds of match on eight arenas, or on maps 
 | :--- | :--- |
 | **GAME** | **Single Player**, **Local** or **Internet** |
 | **PLAYERS HERE** | 1, or 2 in split screen. Only with **Local** |
-| **ARENA** | A list with a picture of each. An arena brings the number of bots that suits it; the mode stays as you have it |
+| **ARENA** | A list with a picture of each. Scroll it with the mouse wheel or the arrows beside it. An arena brings the number of bots that suits it; the mode stays as you have it |
 | **MODE** | One of the five [below](#how-it-begins-and-ends) |
 | **YOUR TEAM** | **Orange** or **Avocado**. Only with teams |
 | **FRIENDLY FIRE** | Whether you can hurt your friends. Only with teams |
@@ -55,9 +55,10 @@ Fio's first official extension: five kinds of match on eight arenas, or on maps 
 | **CTF Fortress** | Flying Capture the Flag | 7 | Two nests in orbit round a black hole, a flag in each, and a ring planet that turns between them |
 
 - The number is how many bots suit it.
-- **DM Space** and **DM Overgrown** come with Fio as maps: open them in the editor and press **Play**. In the menu's list they stand with your own maps, marked **From your maps folder**. The others are in the package.
-- **CTF Fortress** is for Flying CTF alone: it is in the list when that is the **MODE**. Its ring turns once in 30 seconds and takes the health, ammo and rocket launcher on it round. What falls out of the bottom of the sky is caught: a flag is home again at once, a body is gone.
-- Every other arena can be played in every mode. A map without flags is played as Team Deathmatch instead of Capture the Flag.
+- **DM Space** and **DM Overgrown** come with Fio as maps: open them in the editor and press **Play**. The others are in the package.
+- **Which are in the menu's list?** Only maps whose names begin with `DM_` or `CTF_`, your own too. The deathmatches have all of them, Capture the Flag only those with `CTF_`. So **Crossfire** is not in it: type `map crossfire` in the console during a match.
+- **CTF Fortress** is for flyers alone: it is in the list when the **MODE** is Flying Deathmatch or Flying CTF. Its ring turns once in 30 seconds and takes the health, ammo and rocket launcher on it round. What falls out of the bottom of the sky is caught: a flag is home again at once, a body is gone.
+- Every other CTF arena can be played in every mode, and every DM arena in those without flags.
 
 ## Keys
 
@@ -264,7 +265,7 @@ More about how they think and learn: [Bots](https://github.com/ViciousSquid/Fio/
 
 - **Play with** on the primary Player Start sets the kind of match and the number of bots. **Play without Multiplayer**, beside **Play** (Shift+F5), plays just the map.
 - **Some things only for the flags:** two LogicRelays called `Flags on` and `Flags off`. One of them is set off as each match begins. Example: `Flags on` shows a fence.
-- In the menu your map is in the **ARENA** list, when it is in your `maps` folder.
+- In the menu your map is in the **ARENA** list, when it is in your `maps` folder and its name begins with `DM_` or `CTF_`.
 - To roll an arena instead of building one: the **Multiplayer** tab of **Tools > Procedural Map Generator** ([Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)).
 - From the console: `map DM_Something with kit` begins a match on it.
 

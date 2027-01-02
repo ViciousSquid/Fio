@@ -70,6 +70,8 @@ pub const MARGIN: f64 = 0.02;
 
 pub const ON_SHOWN: &str = "OnGuiShown";
 pub const ON_HIDDEN: &str = "OnGuiHidden";
+/// The mouse wheel over one, with how many notches down.
+pub const ON_SCROLL: &str = "OnGuiScroll";
 pub const OUTPUTS: [(&str, &str); 2] = [
     (ON_SHOWN, "Fired when the GUI comes up on the screen"),
     (
@@ -529,6 +531,11 @@ impl GuiHand {
         self.moves.push(way);
     }
 
+    /// The mouse wheel, so many notches down (less than 0: up).
+    pub fn scroll(&mut self, notches: i32) {
+        self.wheel = self.wheel.saturating_add(notches);
+    }
+
     /// Escape, when no GUI has the pointer: show the one it opens, at the
     /// next tick.
     pub(crate) fn request_open(&mut self) {
@@ -583,7 +590,7 @@ pub(crate) fn tick_pointer(
     }
     if takers.is_empty() {
         let hand = &mut cx.players.gui;
-        (hand.pointer, hand.close_asked) = (None, false);
+        (hand.pointer, hand.close_asked, hand.wheel) = (None, false, 0);
         return None;
     }
     if cx.players.gui.zoom.is_some() {
@@ -591,6 +598,7 @@ pub(crate) fn tick_pointer(
     }
     let hand = &mut cx.players.gui;
     let moves = std::mem::take(&mut hand.moves);
+    let wheel = std::mem::take(&mut hand.wheel);
     let (aspect, height) = (hand.view.aspect, hand.view.height_px.max(1.0));
     // One that has just come up has the pointer in the middle.
     let fresh = hand.pointer.is_none();
@@ -656,6 +664,9 @@ pub(crate) fn tick_pointer(
     let current = cx.players.gui.focus.clone();
     GuiRuntime::announce(cx, previous.as_ref(), current.as_ref());
     GuiRuntime::beep_on_new_button(cx, previous.as_ref(), current.as_ref());
+    if let Some(on) = current.filter(|_| wheel != 0) {
+        cx.fire(on.carrier, ON_SCROLL, Some(&wheel.to_string()));
+    }
     if use_pressed {
         run.press(cx);
     }

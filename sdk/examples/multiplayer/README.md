@@ -79,8 +79,9 @@ All of them, with the numbers, are in [RULES.md](RULES.md).
 
 ## In any map
 
-**ALL MAPS** in the menu goes along every arena, and then along the maps in Fio's `maps` folder and in the player's own (`own_maps` in
-`src/settings.rs`). They need nothing but a Player Start. Fio puts `maps/kit.json` into the map as it reads it; no file is changed.
+The menu's **ARENA** list has every arena, and then the maps in Fio's `maps` folder and in the player's own (`all_maps` in
+`src/settings.rs`). Only maps whose names begin with `DM_` or `CTF_` are in it, and with flags only those with `CTF_`; the console's
+`map <name> with kit` plays any other. They need nothing but a Player Start. Fio puts `maps/kit.json` into the map as it reads it; no file is changed.
 
 * The map's own monsters are put away and take no part. Its pickups are supplies; one that does not respawn is gone until the next match.
 * A map with fewer than six Player Starts gets more places to come back at, up to eight (`more` in `src/spots.rs`): on the floor, where one can

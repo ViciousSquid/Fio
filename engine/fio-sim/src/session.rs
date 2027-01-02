@@ -3892,6 +3892,14 @@ impl PlaySession {
         }
     }
 
+    /// The mouse wheel, `notches` down, for that GUI.
+    pub fn scroll_in_gui(&mut self, place: usize, notches: i32) {
+        let p = self.players.get_mut(place);
+        if let Some(p) = p.filter(|p| p.gui.pointer.is_some()) {
+            p.gui.scroll(notches);
+        }
+    }
+
     /// Whether Escape opens a GUI of the player at `place` now: the game's
     /// own menu ([`crate::gui_on_screen::ESCAPE_OPENS`]), not up yet.
     pub fn escape_opens_gui(&self, place: usize) -> bool {

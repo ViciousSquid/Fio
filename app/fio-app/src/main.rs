@@ -2263,6 +2263,18 @@ impl ApplicationHandler for App {
                     self.sync_look();
                 }
             }
+            // The wheel is for the game's own menu while that is up.
+            WindowEvent::MouseWheel { delta, .. } if play_look => {
+                let notches = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                    winit::event::MouseScrollDelta::PixelDelta(by) => {
+                        (by.y / window.scale_factor()) as f32 / 50.0
+                    }
+                };
+                if self.gui_play.scroll(notches) {
+                    window.request_redraw();
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.point(position);
                 // No raw motion on this platform: look by re-centring the
