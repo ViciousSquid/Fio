@@ -10,8 +10,6 @@ Build a world, press **Play**, and the world you just edited becomes the running
 
 There is no import, compile or bake stage between authoring and execution. **The editor and runtime operate on the same world state.**
 
-Designed on low-power ARM hardware with an efficiency-first philosophy.
-
 ### What makes Fio different
 
 
@@ -26,7 +24,6 @@ Designed on low-power ARM hardware with an efficiency-first philosophy.
 * **Procedural world generation** and experimental map-generation tools.
 * **Continuous camera system** with first-person and top-down modes.
 * **Physics, movers, triggers, timers, logic gates and pathfinding** as native world systems.
-* **Fully extensible plugin architecture** with example plugins included.
 * **Portable world packaging** through `.fiopak`.
 * **Local split-screen multiplayer.**
 * **Designed to bring back the immediacy of classic Radiant/Worldcraft workflows.**
@@ -37,7 +34,7 @@ Designed on low-power ARM hardware with an efficiency-first philosophy.
 
 #### Or [run from source](https://github.com/ViciousSquid/Fio#-quickstart) or use the included Dockerfile.
 
-<img src="https://github.com/user-attachments/assets/a68a33ac-1da7-4626-8796-46a6435cf95c" width="800">
+<img src="https://github.com/ViciousSquid/Fio/wiki/images/getting-started/editor-toolbar-top.png" width="800">
 
 ---
 
@@ -143,54 +140,11 @@ The spatial system maintains world locality through a grid-based spatial index. 
 * entity lookup
 * culling
 
-BigWorld builds on this infrastructure to control how much of the world needs to remain actively simulated.
-
 World entities can move between different simulation-distance states rather than requiring every object in a large world to receive identical processing every frame.
 
 This makes large worlds a **simulation problem**, not simply a rendering problem.
 
 ---
-
-## Numerical Core
-
-Fio is deliberately designed around bulk numerical processing where the workload benefits from it.
-
-Large collections of homogeneous world data can be represented as dense arrays and transformed together using NumPy rather than repeatedly traversing thousands of Python objects.
-
-This architecture is used for areas such as:
-
-* spatial calculations
-* distance/culling operations
-* transformations
-* physics synchronisation
-* entity indexing
-* bulk world-state operations
-
-The goal is simple:
-
-> **Don't make the CPU repeatedly perform work that can be expressed as a bulk data transformation.**
-
-Scalar Python remains appropriate for small, irregular or highly stateful operations. Fio does not attempt to turn every part of the engine into an array.
-
----
-
-##  Rendering
-
-- Lean **OpenGL 3.3 Core** renderer designed with low-power hardware in mind.
-- Operates directly on NumpY arrays
-
-Features include:
-
-* dynamic lighting
-* dynamic shadows
-* fog
-* glass
-* water
-* frustum culling
-* distance culling
-* world portals
-* GLB assets
-* first-person and top-down camera modes
 
 ### Native world portals
 
@@ -208,50 +162,17 @@ The editor and simulation operate on the same live world representation.
 
 Pressing **Play** does not require Fio to compile or bake the level into another runtime representation.
 
-### Data-oriented where it matters
-
-Fio combines Python's high-level flexibility with C-accelerated numerical processing through NumPy.
-
-Large homogeneous datasets are processed in bulk, while irregular gameplay and editor operations remain straightforward Python.
-
 ### Spatially aware simulation
 
 The spatial system provides a common foundation for visibility, culling, entity lookup and large-world simulation.
 
 BigWorld uses this infrastructure to determine which parts of a world need full, reduced or dormant simulation.
 
-### Extensible architecture
-
-Fio is open-source and modular, with a plugin API for extending the editor and runtime.
-
-The goal is not to hide the engine behind layers of abstraction, but to make experimentation with the world machine straightforward.
-
 ---
 
 ## 📦 Portable Worlds
 
 Fio can package worlds and their associated resources into `.fiopak` archives.
-
-The eventual goal is simple:
-
-> **A complete Fio world should be something you can hand to another Fio runtime and run.**
-
-The same engine architecture is also being developed toward a dedicated player for portable platforms.
-
----
-
-## 🚀 Quickstart
-
-Fio requires CPython 3.13 or newer (GIL-enabled); releases are built with 3.14. Free-threaded Python is not supported.
-
-```bash
-git clone https://github.com/ViciousSquid/Fio.git
-cd Fio
-python -m venv venv
-source venv/bin/activate  # or venv\Scripts\activate on Windows
-pip install -r requirements.txt
-python main.py
-```
 
 ---
 
