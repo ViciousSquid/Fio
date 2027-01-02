@@ -5,7 +5,7 @@ name: Fio binaries
 # Linux x64.
 #
 # Each package is the executable with the project data it reads beside it
-# (assets, maps, cutscenes, the games in packages, the default settings.ini); on macOS that data
+# (assets, maps, their navigation, cutscenes, the games in packages, the default settings.ini); on macOS that data
 # is in Fio.app/Contents/Resources. A built Fio (`--features
 # fio-app/packaged`) keeps the user's settings in their own data folder, never in the install (fio-app/src/user_paths.rs).
 #
@@ -56,7 +56,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # The data every package carries beside the executable.
-  FIO_DATA: assets maps cutscenes packages settings.ini LICENSE
+  FIO_DATA: assets maps navigation cutscenes packages settings.ini LICENSE
 
 jobs:
   windows:
@@ -118,6 +118,10 @@ jobs:
           # own data and plays the default map headless.
           $test = Join-Path $env:RUNNER_TEMP 'fio-check'
           Expand-Archive "dist/$env:PACKAGE.zip" $test
+          # Every map's navigation is in it.
+          foreach ($file in Get-ChildItem navigation -File) {
+            if (-not (Test-Path "$test/Fio/navigation/$($file.Name)")) { throw "navigation/$($file.Name) is not in the package" }
+          }
           $log = Join-Path $env:RUNNER_TEMP 'fio-check.log'
           $p = Start-Process -FilePath "$test/Fio/Fio.exe" -ArgumentList '--ticks', '60' `
             -WorkingDirectory $env:RUNNER_TEMP -RedirectStandardOutput $log -Wait -PassThru -NoNewWindow
@@ -246,6 +250,8 @@ jobs:
           archs="$(lipo -archs dist/Fio.app/Contents/MacOS/Fio)"
           echo "Architectures: $archs"
           [[ $archs == *arm64* && $archs == *x86_64* ]] || { echo "Fio is not universal"; exit 1; }
+          # Every map's navigation is in it.
+          diff -r navigation dist/Fio.app/Contents/Resources/navigation
           cd "$RUNNER_TEMP"
           "$GITHUB_WORKSPACE/dist/Fio.app/Contents/MacOS/Fio" --ticks 60 | tee fio-check.log
           grep -q '60 ticks' fio-check.log
@@ -332,6 +338,8 @@ jobs:
           test="$RUNNER_TEMP/fio-check"
           mkdir -p "$test"
           tar -C "$test" -xzf "dist/$PACKAGE.tar.gz"
+          # Every map's navigation is in it.
+          diff -r navigation "$test/Fio/navigation"
           cd "$RUNNER_TEMP"
           "$test/Fio/fio" --ticks 60 | tee fio-check.log
           grep -q '60 ticks' fio-check.log
