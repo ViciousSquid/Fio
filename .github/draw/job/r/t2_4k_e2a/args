@@ -1,0 +1,14 @@
+FIO_FLY_GLOW=2
+FIO_STAGE=@DIR@/b76dd2_e2a.tick
+FIO_STAGE_OUT=@PIPE@
+FIO_STAGE_SIZE=3840x2160
+FIO_STAGE_EVERY=1
+--no-window
+--view-shot
+/dev/null
+--map
+maps/c075ab_DM_Retro_t2.json
+--quality
+ultra
+--lighting
+full
