@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fio 4.0</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      max-width: 760px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      line-height: 1.6;
+    }
+    .badges {
+      margin: 0.75rem 0 1.25rem;
+    }
+    .video-wrap {
+      position: relative;
+      padding-bottom: 56.25%;
+      height: 0;
+      overflow: hidden;
+      margin: 1.25rem 0;
+    }
+    .video-wrap iframe {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+    pre {
+      background: #f4f4f6;
+      padding: 0.85rem 1rem;
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <img src="https://github.com" width="375" alt="Fio 4.0">
+
+  <div class="badges">
+    <img src="https://shields.io" alt="MIT License">
+    <img src="https://shields.io" alt="Status">
+  </div>
+
+  <div class="video-wrap">
+    <iframe
+      src="https://youtube.com"
+      title="YouTube video player"
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+      referrerpolicy="strict-origin-when-cross-origin"
+      allowfullscreen>
+    </iframe>
+  </div>
+
+  <p>Fio 4.0, written in Rust. Unstable, work in progress.</p>
+
+  <pre><code>cargo run --release -p fio-app -- --map maps/_SHOWCASE.json</code></pre>
+
+  <p>
+    <strong>Multiplayer</strong> (<code>packages/Multiplayer.fiopak</code>) comes with Fio and is its first official extension:
+    double click it in the Asset Browser's <strong>Packages</strong> list, or <strong>Tools &gt; Play Game Package</strong>.
+    Deathmatch, teams and Capture the Flag against bots, on foot or flying.
+  </p>
+
+  <p>
+    The maps are in <code>maps/</code>; <code>Office_1970s</code>, the Big World demonstration, is in
+    <code>assets/theme_1970s.fiopak</code> and is opened from inside Fio.
+  </p>
+</body>
+</html>
