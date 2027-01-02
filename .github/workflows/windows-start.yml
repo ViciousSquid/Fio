@@ -1,0 +1,71 @@
+name: Start the download on Windows
+
+# A built Windows package, started with its window, one way at a time, with
+# and without Microsoft's newer shader compiler beside it. What it said and
+# a picture of the screen are kept.
+
+on:
+  push:
+    paths: [".github/workflows/windows-start.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN: "53293033142"
+
+jobs:
+  start:
+    name: ${{ matrix.way }}, ${{ matrix.dxc && 'DXC' || 'FXC' }} (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, ARM64]
+        way: [editor, play, game]
+        dxc: [true, false]
+        exclude:
+          - { arch: ARM64, dxc: false }
+    runs-on: ${{ matrix.arch == 'x64' && 'windows-latest' || 'windows-11-vs2026-arm' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: fio-windows-${{ matrix.arch }}
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/got
+      - name: Start it
+        shell: pwsh
+        run: |
+          $t = $env:RUNNER_TEMP; $out = "$t/out"; New-Item -ItemType Directory -Force $out | Out-Null
+          tar -xf (Get-ChildItem "$t/got/*.zip")[0].FullName -C $t
+          $dir = "$t/Fio"
+          if ('${{ matrix.dxc }}' -eq 'true') {
+            curl.exe -sSfL -o "$t/dxc.zip" https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.dxc/1.8.2505.32/microsoft.direct3d.dxc.1.8.2505.32.nupkg
+            New-Item -ItemType Directory "$t/dxc" | Out-Null; tar -xf "$t/dxc.zip" -C "$t/dxc"
+            Copy-Item "$t/dxc/build/native/bin/${{ matrix.arch }}/dxcompiler.dll" $dir
+          }
+          $more = switch ('${{ matrix.way }}') {
+            'editor' { '--map', 'maps/CTF_Hexagon.json' }
+            'play' { '--map', 'maps/DM_Retro.json', '--play' }
+            'game' { 'packages/Multiplayer.fiopak' }
+          }
+          $p = Start-Process -FilePath "$dir/Fio.exe" -ArgumentList $more -WorkingDirectory $dir -PassThru -RedirectStandardError "$out/err.txt" -RedirectStandardOutput "$out/out.txt"
+          $null = $p.Handle
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          foreach ($n in 1..3) {
+            Start-Sleep 30
+            $i = [Drawing.Bitmap]::new($b.Width, $b.Height)
+            [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$out/screen$n.png")
+          }
+          if ($p.HasExited) { "CLOSED 0x{0:X8}" -f $p.ExitCode } else { "OPEN, answers: $($p.Responding)"; Stop-Process $p }
+          Start-Sleep 1
+          '== said'; Get-Content "$out/out.txt", "$out/err.txt" -Tail 60
+          Get-ChildItem "$env:APPDATA/Fio/*.log" -ErrorAction Ignore | ForEach-Object { "== LOG $($_.Name)"; Get-Content $_.FullName -Head 30; Copy-Item $_.FullName $out }
+          exit 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: start-${{ matrix.arch }}-${{ matrix.way }}-${{ matrix.dxc }}
+          path: ${{ runner.temp }}/out
