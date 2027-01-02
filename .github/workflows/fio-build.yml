@@ -128,6 +128,35 @@ jobs:
           Get-Content $log
           if ($p.ExitCode -ne 0) { throw "Fio.exe --ticks exited with $($p.ExitCode)" }
           if (-not (Select-String -Path $log -Pattern '60 ticks' -Quiet)) { throw "Fio.exe did not play the map" }
+          # It needs nothing of Microsoft's that a new PC has not got.
+          $needs = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$test/Fio/Fio.exe"))
+          if ($needs -match 'VCRUNTIME140.dll') { throw 'Fio.exe needs the Visual C++ runtime' }
+          # And with its window, as people start it: the launcher, the editor,
+          # a game. Each is still there, and answers, after a while.
+          $ways = [ordered]@{
+            launcher = @()
+            editor = '--map', 'maps/CTF_Hexagon.json'
+            play = '--map', 'maps/DM_Retro.json', '--play'
+            game = , 'packages/Multiplayer.fiopak'
+          }
+          $open = foreach ($way in $ways.Keys) {
+            $a = @{ FilePath = "$test/Fio/Fio.exe"; WorkingDirectory = "$test/Fio"; PassThru = $true
+              RedirectStandardError = "$env:RUNNER_TEMP/$way-err.txt"; RedirectStandardOutput = "$env:RUNNER_TEMP/$way-out.txt" }
+            if ($ways[$way]) { $a.ArgumentList = $ways[$way] }
+            $p = Start-Process @a; $null = $p.Handle
+            [pscustomobject]@{ way = $way; p = $p }
+          }
+          Start-Sleep 60
+          $bad = @()
+          foreach ($o in $open) {
+            if ($o.p.HasExited) {
+              $bad += $o.way
+              "$($o.way): closed by itself, 0x{0:X8}" -f $o.p.ExitCode
+              Get-Content "$env:RUNNER_TEMP/$($o.way)-err.txt" -Tail 20
+            } else { "$($o.way): open"; Stop-Process $o.p }
+          }
+          Get-Content "$env:APPDATA/Fio/fio_*.log" -ErrorAction Ignore
+          if ($bad) { throw "Fio.exe closed by itself: $bad" }
 
       - uses: actions/upload-artifact@v7
         with:
