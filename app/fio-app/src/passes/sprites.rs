@@ -545,7 +545,7 @@ struct SO {
     @location(6) @interpolate(flat) edge: vec3<f32>,
     @location(7) @interpolate(flat) light: vec3<f32>,
     @location(8) @interpolate(flat) pick: vec4<f32>,
-    @location(9) @interpolate(flat) wound: vec2<f32>,
+    @location(9) @interpolate(flat) wound: vec3<f32>,
     // Where the water's light finds it (`water_light`).
     @location(10) across: vec2<f32>,
     // Its right hand side in the world: a body is rounded about it.
@@ -596,11 +596,15 @@ struct SO {
     o.wp = wp;
     // Wound amount/pattern share the opacity attribute; ordinary sprites
     // carry a value in 0..1 and therefore decode to zero wounds.
-    let packed_wound = floor(alpha * 0.5);
+    var packed_wound = floor(alpha * 0.5);
     o.alpha = alpha - 2.0 * packed_wound;
-    o.wound = vec2<f32>(
+    // 256 more: an Angel's.
+    let eyed = step(255.5, packed_wound);
+    packed_wound -= 256.0 * eyed;
+    o.wound = vec3<f32>(
         (packed_wound - 16.0 * floor(packed_wound / 16.0)) / 15.0,
-        floor(packed_wound / 16.0)
+        floor(packed_wound / 16.0),
+        eyed
     );
     o.local = local;
     o.spin = spin;
@@ -631,7 +635,7 @@ fn wound_noise(p: vec2<f32>) -> f32 {
     let b = mix(wound_hash(cell + vec2<f32>(0.0, 1.0)), wound_hash(cell + vec2<f32>(1.0, 1.0)), f.x);
     return mix(a, b, f.y);
 }
-fn wounded_colour(colour: vec3<f32>, uv: vec2<f32>, wound: vec2<f32>) -> vec3<f32> {
+fn wounded_colour(colour: vec3<f32>, uv: vec2<f32>, wound: vec3<f32>) -> vec3<f32> {
     let amount = wound.x;
     let seed = vec2<f32>(wound.y * 7.31, wound.y * 3.17);
     // (Its outline is drawn along the threads of the cloth, and runs down.)
@@ -650,7 +654,10 @@ fn wounded_colour(colour: vec3<f32>, uv: vec2<f32>, wound: vec2<f32>) -> vec3<f3
     let through = mix(vec3<f32>(0.66, 0.085, 0.07), vec3<f32>(0.36, 0.022, 0.02), wet);
     let shade = dot(colour, vec3<f32>(0.299, 0.587, 0.114));
     let blood = mix(colour, vec3<f32>(shade), 0.6) * through + vec3<f32>(0.022, 0.001, 0.001) * wet;
-    return mix(colour, blood, clamp(damp, 0.0, 1.0));
+    // An Angel's eye and its lids stay clean.
+    let eye = length((uv - vec2<f32>(0.504, 0.513)) / vec2<f32>(0.088, 0.128));
+    let clean = wound.z * (1.0 - smoothstep(0.95, 1.3, eye));
+    return mix(colour, blood, clamp(damp, 0.0, 1.0) * (1.0 - clean));
 }
 // The dancing light water casts (its caustics), as it falls on a body: a
 // monster, a player or a lit pickup. (Also finds whether a door of light

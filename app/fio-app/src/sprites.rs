@@ -105,6 +105,8 @@ const BODY: f32 = 2.0;
 /// ... one that shines of itself (`lit_by_world` off): drawn bright, but
 /// water's caustics fall on it.
 const BRIGHT_BODY: f32 = 3.0;
+/// More on an Angel's packed wound: 256 steps of 2 (the shader).
+const ANGELS_WOUND: f32 = 512.0;
 /// How many balls of spit shine at once, and how many with the splats.
 const SPIT_LIGHTS: usize = 24;
 const SPIT_GLOWS: usize = 40;
@@ -1809,6 +1811,12 @@ impl Sprites {
             let bright = table.class_bits(slot) & ENT_BRIGHT != 0;
             spin[3] = if bright { BRIGHT_BODY } else { BODY };
         }
+        // (An Angel's eye stays clean: the shader is told whose wounds they are.)
+        let mut wound = table.sprite_wound(slot);
+        let path = kind.and_then(|k| self.monster_by_recipe.get(k)?.as_ref());
+        if wound > 0.0 && path.is_some_and(|(p, _)| p.contains("/angel/")) {
+            wound += ANGELS_WOUND;
+        }
         let mut at = pos;
         if let (Some(f), true) = (frame, pickup.is_some_and(|p| p.waves)) {
             at[1] += self.waves.rise(row, f.clock, self.waves_eye);
@@ -1817,7 +1825,7 @@ impl Sprites {
             pos: at.map(|v| v as f32),
             size,
             fixed_yaw: yaw,
-            alpha: alpha + table.sprite_wound(slot),
+            alpha: alpha + wound,
             tex: tex?,
             spin,
             edge,
@@ -3140,6 +3148,38 @@ mod tests {
         let drawn = Sprites::default().figures(&[figure], [0.0, 0.0, 300.0], 0.0, Some(&mut t));
         assert_eq!(drawn.len(), 1);
         assert!(!t.layers[t.layers.len() - 1].mips.is_empty() || !t.ready.is_empty());
+    }
+
+    /// The blood on an Angel is told from that on others, so that it leaves
+    /// its eye clean; one without wounds has no such mark.
+    #[test]
+    fn an_angels_wounds_are_marked() {
+        let flyer = |id: &str, more: &str| {
+            format!(
+                r#"{{"type":"monster","pos":[0,0,0],"properties":{{"name":"{id}","id":"{id}","monster_type":"flying"{more}}}}}"#
+            )
+        };
+        let doc = format!(
+            r#"{{"version":5,"brushes":[],"things":[{},{}]}}"#,
+            flyer("a", r#","variant":"angel""#),
+            flyer("b", "")
+        );
+        let mut w = fio_world::World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let both = [0, 1].map(|row| w.things.handle(row));
+        let (mut t, mut s) = (EntityTable::default(), Sprites::default());
+        let mut marked = |w: &fio_world::World, play| {
+            t.begin_frame(w, None);
+            s.update(&t, play, [0.0, 0.0, 900.0], |_| Some(7));
+            let is = s.instances();
+            assert_eq!(is.len(), 2);
+            is.iter().filter(|i| i.alpha >= ANGELS_WOUND).count()
+        };
+        assert_eq!(marked(&w, true), 0);
+        for h in both {
+            w.set_thing_property(h, "_wounds", fio_json::Value::Int(15));
+        }
+        assert_eq!(marked(&w, true), 1);
+        assert_eq!(marked(&w, false), 1);
     }
 
     /// An Angel that dies in Play goes in on itself once, and is not drawn
